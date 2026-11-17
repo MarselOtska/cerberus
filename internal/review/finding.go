@@ -42,4 +42,7 @@ type Finding struct {
 	Message string
 	// Evidence is the offending text from the pull request.
 	Evidence Untrusted
+	// Reviewers are the code owners whose approval the finding asks for. They
+	// come from the base branch's CODEOWNERS, never from the pull request.
+	Reviewers []string
 }

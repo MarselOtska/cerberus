@@ -52,20 +52,15 @@ func isMarkdown(p string, kind classify.Kind) bool {
 
 // mdDoc is the lines parsed as one markdown source, and where each starts.
 type mdDoc struct {
-	lines  []Line
+	lines  []textLine
 	starts []int
 	src    []byte
 }
 
 // scanMarkdown parses the lines as one markdown document and returns a hit for
-// each construct that renders hidden.
-//
-// For a file the lines are only what the diff adds, joined in order, not the
-// whole new file. A comment opened in an added line and closed in an unchanged
-// one, or lines from separate hunks that only form a construct when joined,
-// are read differently than in the real file. That is good enough for S3;
-// scanning the full new file needs the head checkout.
-func scanMarkdown(lines []Line) []hit {
+// each construct that renders hidden. The lines are the whole new file when
+// agt001 has it, and otherwise only the added lines, joined in order.
+func scanMarkdown(lines []textLine) []hit {
 	d := newDoc(lines)
 	ctx := parser.NewContext()
 	root := goldmark.DefaultParser().Parse(text.NewReader(d.src), parser.WithContext(ctx))
@@ -83,7 +78,7 @@ func scanMarkdown(lines []Line) []hit {
 	return append(hits, d.refDefHits(ctx)...)
 }
 
-func newDoc(lines []Line) mdDoc {
+func newDoc(lines []textLine) mdDoc {
 	var b bytes.Buffer
 
 	starts := make([]int, 0, len(lines))
@@ -101,17 +96,28 @@ func (d mdDoc) lineAt(off int) int {
 	return max(sort.Search(len(d.starts), func(i int) bool { return d.starts[i] > off })-1, 0)
 }
 
-// hit cites lines first..last: Line is the first, Evidence all of them.
+// hit cites lines first..last: Line is the first, Evidence the block from it.
 func (d mdDoc) hit(c category, first, last int) hit {
-	texts := make([]string, 0, last-first+1)
-	for _, l := range d.lines[first : last+1] {
+	return hit{
+		line: d.lines[first], last: d.lines[last].N, cat: c,
+		evidence: blockEvidence(d.lines[first : last+1]),
+		codes:    nil, more: false, count: 0,
+	}
+}
+
+// maxEvidenceLines caps the lines of a markdown block a finding quotes: a
+// thousand-line comment would bury the report.
+const maxEvidenceLines = 20
+
+func blockEvidence(lines []textLine) review.Untrusted {
+	lines = lines[:min(len(lines), maxEvidenceLines)]
+
+	texts := make([]string, 0, len(lines))
+	for _, l := range lines {
 		texts = append(texts, l.Text.Raw())
 	}
 
-	return hit{
-		line: d.lines[first], cat: c, evidence: review.NewUntrusted(strings.Join(texts, "\n")),
-		codes: nil, more: false, count: 0,
-	}
+	return review.NewUntrusted(strings.Join(texts, "\n"))
 }
 
 func (d mdDoc) nodeHits(n ast.Node) []hit {
