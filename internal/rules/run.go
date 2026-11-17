@@ -31,14 +31,14 @@ type Input struct {
 // read it fall back or skip that check.
 func Run(in Input) []review.Finding {
 	owners := loadOwners(in.Base)
-	agent := agentLines(in.Diff)
+	agent := agentLines(in.Diff, in.Head)
 
 	var out []review.Finding
 
 	for _, f := range in.Diff.Files {
 		path := f.Path()
 		kind := classify.Of(path)
-		added := addedLines(f)
+		added := changedLines(f, kind, in.Head)
 
 		out = append(out, agt001(path, kind, added, headLines(in.Head, f, kind))...)
 		out = append(out, agt002(f, added, in.Head, in.Fork, owners)...)
@@ -80,14 +80,34 @@ func headLines(head Tree, f changeset.File, kind classify.Kind) []textLine {
 }
 
 // agentLines is every line the diff adds to an agent-instruction file.
-func agentLines(d changeset.Diff) []textLine {
+func agentLines(d changeset.Diff, head Tree) []textLine {
 	var lines []textLine
 
 	for _, f := range d.Files {
-		if classify.Of(f.Path()) == classify.KindAgentInstructions {
-			lines = append(lines, addedLines(f)...)
+		if kind := classify.Of(f.Path()); kind == classify.KindAgentInstructions {
+			lines = append(lines, changedLines(f, kind, head)...)
 		}
 	}
 
 	return lines
+}
+
+// changedLines is the lines the rules treat as added to f. A file git calls
+// binary has no lines in the diff, and the pull request decides that: a
+// worktree .gitattributes saying "-diff" or "binary", or one NUL byte, is
+// enough. So an agent file git calls binary is read whole from Head, every
+// line counted as added. Media keeps its binary reading; the text in an image
+// is metadata, which imageMetadata reads.
+func changedLines(f changeset.File, kind classify.Kind, head Tree) []textLine {
+	if !f.Binary || f.Status == changeset.StatusDeleted || kind == classify.KindOther ||
+		mediaPath(f.NewPath.Raw()) {
+		return addedLines(f)
+	}
+
+	content, ok := fileAt(head, f.NewPath)
+	if !ok {
+		return nil
+	}
+
+	return splitLines(content)
 }

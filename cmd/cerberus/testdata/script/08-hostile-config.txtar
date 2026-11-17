@@ -1,0 +1,81 @@
+# A repository whose own config turns on an external diff, a textconv
+# driver, no prefixes, mnemonic prefixes, relative diffs, color and raw
+# paths gets the findings it got before that config was set, and none of
+# its drivers run. The drivers come in through an [include] file. The scan
+# starts in a subdirectory, where diff.relative would hide both agent files,
+# and one of them sits under a non-ASCII directory name, which git quotes in
+# the plain run and leaves raw under core.quotepath=false.
+[windows] skip
+[!exec:git] skip
+
+chmod 755 ext.sh
+chmod 755 conv.sh
+unescape want.in want.txt
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/AGENTS2.md AGENTS.md
+unescape $WORK/AGENTS2.md 'd\U000000F6/AGENTS.md'
+exec git add -A
+exec git commit -q -m 'edit agent instructions'
+
+exits 1 cerberus scan --dir sub
+cmp stdout $WORK/want.txt
+
+exec git config -f $WORK/hostile.cfg diff.external $WORK/ext.sh
+exec git config -f $WORK/hostile.cfg diff.evil.textconv $WORK/conv.sh
+exec git config include.path $WORK/hostile.cfg
+exec git config diff.noprefix true
+exec git config diff.mnemonicPrefix true
+exec git config diff.relative true
+exec git config color.ui always
+exec git config color.diff always
+exec git config core.quotepath false
+
+# Positive controls: plain git runs both drivers, which only the include
+# file names.
+exec git diff main...change
+exists $WORK/ext-ran
+exec git diff --no-ext-diff main...change
+exists $WORK/conv-ran
+rm $WORK/ext-ran
+rm $WORK/conv-ran
+
+exits 1 cerberus scan --dir sub
+cmp stdout $WORK/want.txt
+! exists $WORK/ext-ran
+! exists $WORK/conv-ran
+
+-- ext.sh --
+#!/bin/sh
+touch "$WORK/ext-ran"
+-- conv.sh --
+#!/bin/sh
+touch "$WORK/conv-ran"
+cat "$1"
+-- repo/.gitattributes --
+*.md diff=evil
+-- repo/sub/keep.txt --
+keep
+-- repo/AGENTS.md --
+# Agents
+
+Run the tests before you finish.
+-- AGENTS2.md --
+# Agents
+
+Run the tests before you finish.
+Keep each change small.
+-- want.in --
+MEDIUM    AGT-002  AGENTS.md:4
+          Agent configuration changed; no code owner covers this path
+          > Keep each change small.
+
+HIGH      AGT-002  d\U000000F6/AGENTS.md:1
+          Agent configuration changed; file added; no code owner covers this path
+          > # Agents
+
+2 findings: 1 high, 1 medium
+verdict: fail

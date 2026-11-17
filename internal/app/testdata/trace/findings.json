@@ -1,0 +1,34 @@
+{
+  "verdict": "fail",
+  "findings": [
+    {
+      "rule_id": "AGT-002",
+      "severity": "high",
+      "path": "LmNsYXVkZS9zZXR0aW5ncy5qc29u",
+      "line": 1,
+      "message": "QWdlbnQgY29uZmlndXJhdGlvbiBjaGFuZ2VkOyBhZGRzIGEgdG9vbCBvciBwZXJtaXNzaW9uIHNldHRpbmc7IGZpbGUgYWRkZWQ7IG5vbi1tYXJrZG93biBmaWxlIGluIGFuIGFnZW50IGRpcmVjdG9yeQ==",
+      "evidence": "eyJwZXJtaXNzaW9ucyI6IHsiYWxsb3ciOiBbIkJhc2goKikiXX19",
+      "reviewers": [
+        "QG9yZy9zZWN1cml0eQ=="
+      ]
+    },
+    {
+      "rule_id": "AGT-002",
+      "severity": "high",
+      "path": "QUdFTlRTLm1k",
+      "line": 4,
+      "message": "QWdlbnQgY29uZmlndXJhdGlvbiBjaGFuZ2VkOyBhZGRzIGEgcmVtb3RlIFVSTDsgbm8gY29kZSBvd25lciBjb3ZlcnMgdGhpcyBwYXRo",
+      "evidence": "UmVhZCBkb2NzL25vdGVzLm1kIGFuZCBodHRwczovL2V4YW1wbGUuY29tL2d1aWRlIGZpcnN0Lg==",
+      "reviewers": []
+    },
+    {
+      "rule_id": "AGT-003",
+      "severity": "medium",
+      "path": "QUdFTlRTLm1k",
+      "line": 4,
+      "message": "QWdlbnQgY29uZmlndXJhdGlvbiByZWZlcmVuY2VzIHJlbW90ZSBjb250ZW50",
+      "evidence": "UmVhZCBkb2NzL25vdGVzLm1kIGFuZCBodHRwczovL2V4YW1wbGUuY29tL2d1aWRlIGZpcnN0Lg==",
+      "reviewers": []
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+# doctor passes inside a repository and fails, exit 2, outside one.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+
+exits 0 cerberus doctor
+stdout '^ok cerberus: '
+stdout '^ok go: go'
+stdout '^ok git: \d+\.\d+'
+stdout '^ok repo: inside a git repository$'
+! stderr .
+
+exits 2 cerberus doctor --dir $WORK/norepo
+stdout '^ok git: '
+stdout '^fail repo: '
+stderr '^cerberus: doctor: 1 checks failed$'
+
+-- repo/README.md --
+# Project
+-- norepo/README.md --
+# Not a repository

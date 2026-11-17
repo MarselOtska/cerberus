@@ -1,0 +1,29 @@
+# A ref that does not exist, or one that git could read as an option, is
+# exit 2 with a fixed message, and git never acts on the option.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exits 2 cerberus scan --base nope
+! stdout .
+cmp stderr $WORK/unknown.txt
+
+exits 2 cerberus scan --base=--output=x
+! stdout .
+cmp stderr $WORK/option.txt
+! exists x
+! exists $WORK/x
+
+exits 2 cerberus scan --head=--output=x
+! stdout .
+! exists x
+
+-- repo/README.md --
+# Project
+-- unknown.txt --
+cerberus: base: ref does not name a commit
+-- option.txt --
+cerberus: base: invalid ref

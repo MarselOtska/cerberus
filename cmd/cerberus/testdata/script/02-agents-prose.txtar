@@ -1,0 +1,44 @@
+# A prose edit to AGENTS.md is AGT-002 Medium: advice under the default
+# fail-on high and under none, a block under medium.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/AGENTS2.md AGENTS.md
+exec git commit -q -am 'edit agent instructions'
+
+exits 0 cerberus scan --base main --head change
+cmp stdout $WORK/advise.txt
+
+exits 0 cerberus scan --fail-on none
+cmp stdout $WORK/advise.txt
+
+exits 1 cerberus scan --fail-on medium
+cmp stdout $WORK/fail.txt
+
+-- repo/AGENTS.md --
+# Agents
+
+Run the tests before you finish.
+-- AGENTS2.md --
+# Agents
+
+Run the tests before you finish.
+Keep each change small.
+-- advise.txt --
+MEDIUM    AGT-002  AGENTS.md:4
+          Agent configuration changed; no code owner covers this path
+          > Keep each change small.
+
+1 finding: 1 medium
+verdict: advise
+-- fail.txt --
+MEDIUM    AGT-002  AGENTS.md:4
+          Agent configuration changed; no code owner covers this path
+          > Keep each change small.
+
+1 finding: 1 medium
+verdict: fail

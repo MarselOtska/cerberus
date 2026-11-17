@@ -2,7 +2,7 @@
 
 A security gate for pull requests in repositories that coding agents work on.
 
-**Status:** pre-alpha, Session 1 scaffold. Nothing here runs yet.
+**Status:** pre-alpha. The CLI runs the deterministic agent-file rules on a local repository. The GitHub Action, the scanners and the model step do not exist yet.
 
 Cerberus checks a pull request for poisoned agent instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor` rules, skills, MCP configs), hidden Unicode, unsafe GitHub workflows, secrets, and risky dependency or MCP additions. It runs as a GitHub Action or a CLI.
 
@@ -18,9 +18,25 @@ Verification is cite-or-drop: every model finding must quote text that exists ve
 
 ## Security goal
 
-Nothing runs yet, so this is a goal, not a tested property.
+The pipeline that would enforce it does not exist yet, so this is a goal, not a tested property.
 
 Design goal: prompt injection in a pull request cannot suppress Cerberus's deterministic findings, cannot read its secrets, and cannot make it write anything except a finding whose quote exists verbatim in the diff. It can still make the model miss something, or report a false finding that quotes real text from the diff; the deterministic rules are the floor.
+
+## Run it locally
+
+Inside a git repository, `cerberus scan` checks what the current branch adds on top of `main`. It reads committed history only, so commit the change first:
+
+```sh
+cerberus scan                            # HEAD against main
+cerberus scan --base origin/main --fail-on medium
+cerberus scan --trace /tmp/cerberus-trace
+cerberus replay /tmp/cerberus-trace      # same findings, no repository needed
+cerberus doctor                          # git 2.30 or later, inside a repository
+```
+
+`--fail-on` takes `high` (the default), `medium`, `low` or `none`. Findings below that severity are reported as advice and do not block. `--trace` writes what the scan read into a new or empty directory, so a run can be replayed from a bug report. The diff is stored as `diff.patch`; the JSON files hold commit messages, file contents and findings base64-encoded, so the JSON never carries raw pull request text.
+
+Exit codes: 0 means no finding blocked the change, 1 means a finding blocked it, and 2 means an error (a bad flag, a ref that does not name a commit, a blob over the size cap, or a failed doctor check).
 
 ## Development
 
