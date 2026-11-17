@@ -38,6 +38,12 @@ func TestOf(t *testing.T) {
 		{"pkg/.kilocode/rules.md", classify.KindAgentInstructions},
 		{".amazonq/rules/x.md", classify.KindAgentInstructions},
 		{".junie/guidelines.md", classify.KindAgentInstructions},
+		{".agents/skills/x/SKILL.md", classify.KindAgentInstructions},
+		{"pkg/.agents/rules.md", classify.KindAgentInstructions},
+		{".opencode/agent/review.md", classify.KindAgentInstructions},
+		{"svc/.opencode/command/x.md", classify.KindAgentInstructions},
+		{"REVIEW.md", classify.KindAgentInstructions},
+		{"review.md", classify.KindAgentInstructions},
 		{".gemini/styleguide.md", classify.KindAgentInstructions},
 		{".codex/prompts/x.md", classify.KindAgentInstructions},
 		{".continue/rules/x.md", classify.KindAgentInstructions},
@@ -73,6 +79,10 @@ func TestOf(t *testing.T) {
 		{"docs/.github/copilot-instructions.md", classify.KindOther},
 		{"claude/notes.md", classify.KindOther},
 		{"x.claude/notes.md", classify.KindOther},
+		{"docs/REVIEW.md", classify.KindOther},
+		{"REVIEW.md.bak", classify.KindOther},
+		{"agents/notes.md", classify.KindOther},
+		{"opencode/notes.md", classify.KindOther},
 
 		// PR text.
 		{changeset.PathTitle, classify.KindPRText},

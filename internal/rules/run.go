@@ -1,0 +1,93 @@
+package rules
+
+import (
+	"cmp"
+	"slices"
+	"strings"
+
+	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/classify"
+	"github.com/MarselOtska/cerberus/internal/review"
+)
+
+// Input is what Run reads: the diff, the PR text, and the two trees the diff
+// goes between.
+type Input struct {
+	Diff changeset.Diff
+	Text []changeset.Text
+	// Base is the base branch, the only source of trusted config (CODEOWNERS),
+	// since a pull request can rewrite any file in Head (threat T5).
+	Base Tree
+	// Head is the pull request's head commit. It is attacker-controlled and is
+	// read only as content to scan.
+	Head Tree
+	// Fork is set when the pull request comes from a fork.
+	Fork bool
+}
+
+// Run applies every rule to the pull request. Findings are sorted by path,
+// line and rule ID, and findings that tie keep the order their rule gave them.
+// A nil Base or Head means that tree's content is unavailable: the rules that
+// read it fall back or skip that check.
+func Run(in Input) []review.Finding {
+	owners := loadOwners(in.Base)
+	agent := agentLines(in.Diff)
+
+	var out []review.Finding
+
+	for _, f := range in.Diff.Files {
+		path := f.Path()
+		kind := classify.Of(path)
+		added := addedLines(f)
+
+		out = append(out, agt001(path, kind, added, headLines(in.Head, f, kind))...)
+		out = append(out, agt002(f, added, in.Head, in.Fork, owners)...)
+		out = append(out, agt003(path, kind, added)...)
+		out = append(out, imageMetadata(f, in.Head, agent)...)
+	}
+
+	for _, t := range in.Text {
+		path := review.NewUntrusted(t.Path)
+		out = append(out, agt001(path, classify.Of(path), textLines(t), nil)...)
+	}
+
+	// Sorting compares paths byte by byte; nothing is printed.
+	slices.SortStableFunc(out, func(a, b review.Finding) int {
+		return cmp.Or(
+			strings.Compare(a.Path.Raw(), b.Path.Raw()),
+			cmp.Compare(a.Line, b.Line),
+			strings.Compare(a.RuleID, b.RuleID),
+		)
+	})
+
+	return out
+}
+
+// headLines is the whole new file for agt001's markdown parse, or nil when
+// agt001 would not parse it or Head does not have it.
+func headLines(head Tree, f changeset.File, kind classify.Kind) []textLine {
+	if f.Status == changeset.StatusDeleted || kind != classify.KindAgentInstructions ||
+		!isMarkdown(f.NewPath.Raw(), kind) {
+		return nil
+	}
+
+	content, ok := fileAt(head, f.NewPath)
+	if !ok {
+		return nil
+	}
+
+	return splitLines(content)
+}
+
+// agentLines is every line the diff adds to an agent-instruction file.
+func agentLines(d changeset.Diff) []textLine {
+	var lines []textLine
+
+	for _, f := range d.Files {
+		if classify.Of(f.Path()) == classify.KindAgentInstructions {
+			lines = append(lines, addedLines(f)...)
+		}
+	}
+
+	return lines
+}
