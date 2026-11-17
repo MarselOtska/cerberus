@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `docs/adr/`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `docs/adr/`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -30,6 +30,8 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `docs/adr/`. Everything else is
 | `internal/changeset/` | Collect: the PR diff and changed files |
 | `internal/classify/` | Classify changed files (agent instructions, workflows, manifests) |
 | `internal/rules/` | Deterministic rules, including AGT-001..008 |
+| `internal/imagetext/` | Text from PNG and JPEG metadata (tEXt, zTXt, iTXt, EXIF, XMP, comments); pure and fuzzed |
+| `internal/render/` | Terminal output of findings, with T10 escaping of every string |
 | `internal/scanners/` | Wrappers for zizmor, actionlint, gitleaks, osv-scanner; `sandbox/` runs them |
 | `internal/pack/` | Pack the context the model reads |
 | `internal/reason/` | Model call; holds the model key; its GITHUB_TOKEN has no permissions |

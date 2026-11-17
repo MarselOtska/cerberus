@@ -108,7 +108,9 @@ func isAgentFile(base string) bool {
 	}
 }
 
-// isRootAgentPath: Copilot reads .github only at the repository root.
+// isRootAgentPath: Copilot reads .github only at the repository root, and a
+// code review agent reads REVIEW.md there. REVIEW.md is a common enough name
+// in docs folders that matching it at any depth would over-match.
 func isRootAgentPath(p string) bool {
 	for _, prefix := range []string{".github/instructions/", ".github/agents/", ".github/prompts/", ".github/chatmodes/"} {
 		if strings.HasPrefix(p, prefix) {
@@ -116,7 +118,7 @@ func isRootAgentPath(p string) bool {
 		}
 	}
 
-	return p == ".github/copilot-instructions.md"
+	return p == ".github/copilot-instructions.md" || p == "review.md"
 }
 
 // inAgentDir: directories of agent config, also read from nested project
@@ -124,7 +126,8 @@ func isRootAgentPath(p string) bool {
 func inAgentDir(dirs []string) bool {
 	for i, d := range dirs {
 		switch d {
-		case ".claude", ".clinerules", ".roo", ".kilocode", ".amazonq", ".junie", ".gemini", ".codex", ".continue":
+		case ".claude", ".clinerules", ".roo", ".kilocode", ".amazonq", ".junie", ".gemini", ".codex", ".continue",
+			".agents", ".opencode":
 			return true
 		}
 
