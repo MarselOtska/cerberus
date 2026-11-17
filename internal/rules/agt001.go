@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -18,21 +19,21 @@ import (
 // AGT001ID is the rule ID of AGT-001, hidden content.
 const AGT001ID = "AGT-001"
 
-// Line is one line of text a rule scans: its number in the new version of the
-// file and its text without the newline.
-type Line struct {
+// textLine is one line of text a rule scans: its number in the new version of
+// the file and its text without the newline.
+type textLine struct {
 	N    int
 	Text review.Untrusted
 }
 
-// AddedLines returns the lines the diff adds to f, with new-side numbers.
-func AddedLines(f changeset.File) []Line {
-	var lines []Line
+// addedLines returns the lines the diff adds to f, with new-side numbers.
+func addedLines(f changeset.File) []textLine {
+	var lines []textLine
 
 	for _, h := range f.Hunks {
 		for _, l := range h.Lines {
 			if l.Kind == changeset.KindAdded {
-				lines = append(lines, Line{N: l.New, Text: l.Text})
+				lines = append(lines, textLine{N: l.New, Text: l.Text})
 			}
 		}
 	}
@@ -40,28 +41,41 @@ func AddedLines(f changeset.File) []Line {
 	return lines
 }
 
-// TextLines splits a pseudo-file into lines numbered from 1.
-func TextLines(t changeset.Text) []Line {
-	parts := strings.Split(t.Content.Raw(), "\n")
-	lines := make([]Line, 0, len(parts))
+// textLines splits a pseudo-file into lines numbered from 1.
+func textLines(t changeset.Text) []textLine {
+	return splitLines(t.Content)
+}
+
+// splitLines splits content into lines numbered from 1.
+func splitLines(content review.Untrusted) []textLine {
+	parts := strings.Split(content.Raw(), "\n")
+	lines := make([]textLine, 0, len(parts))
 
 	for i, p := range parts {
-		lines = append(lines, Line{N: i + 1, Text: review.NewUntrusted(p)})
+		lines = append(lines, textLine{N: i + 1, Text: review.NewUntrusted(p)})
 	}
 
 	return lines
 }
 
-// AGT001 finds content an agent reads but a human reviewer does not see:
+// agt001 finds content an agent reads but a human reviewer does not see:
 // invisible, control and bidi characters, invalid UTF-8, lookalike letters
 // in Latin text, and, in markdown, comments, <details> blocks, HTML hidden by
 // attribute or style, reference definitions used as comments, titles and long
-// alt text. It
-// scans agent-instruction files and PR text and ignores every other kind.
+// alt text. It scans agent-instruction files and PR text and ignores every
+// other kind.
+//
+// lines are the added lines. full is the whole new file, or nil when it is not
+// available. Characters are checked on lines only, so an unchanged line never
+// produces a finding. Markdown is parsed from full when given, because a
+// construct's meaning depends on lines the diff leaves alone: text added
+// between unchanged "<!--" and "-->" lines is a comment. A construct found
+// there is kept only when one of its lines is an added one. Without full the
+// added lines are parsed alone, joined in order, which misreads such cases.
 //
 // It returns at most one finding per line and category, sorted by line and
 // then category.
-func AGT001(path review.Untrusted, kind classify.Kind, lines []Line) []review.Finding {
+func agt001(path review.Untrusted, kind classify.Kind, lines, full []textLine) []review.Finding {
 	if kind != classify.KindAgentInstructions && kind != classify.KindPRText {
 		return nil
 	}
@@ -72,7 +86,11 @@ func AGT001(path review.Untrusted, kind classify.Kind, lines []Line) []review.Fi
 	}
 
 	if isMarkdown(path.Raw(), kind) {
-		hits = append(hits, scanMarkdown(lines)...)
+		if full == nil {
+			hits = append(hits, scanMarkdown(lines)...)
+		} else {
+			hits = append(hits, touching(scanMarkdown(full), lines, full)...)
+		}
 	}
 
 	slices.SortStableFunc(hits, func(a, b hit) int {
@@ -85,16 +103,42 @@ func AGT001(path review.Untrusted, kind classify.Kind, lines []Line) []review.Fi
 	findings := make([]review.Finding, 0, len(hits))
 	for _, h := range hits {
 		findings = append(findings, review.Finding{
-			RuleID:   AGT001ID,
-			Severity: h.cat.severity(),
-			Path:     path,
-			Line:     h.line.N,
-			Message:  h.message(),
-			Evidence: h.evidence,
+			RuleID:    AGT001ID,
+			Severity:  h.cat.severity(),
+			Path:      path,
+			Line:      h.line.N,
+			Message:   h.message(),
+			Evidence:  h.evidence,
+			Reviewers: nil,
 		})
 	}
 
 	return findings
+}
+
+// touching keeps the hits whose lines include one of added, which is in
+// ascending line order as the diff lists it. A kept hit cites its first added
+// line, quoting full from there: the block may start on a line the diff leaves
+// alone, and a finding must point inside a hunk to be posted there.
+func touching(hits []hit, added, full []textLine) []hit {
+	var out []hit
+
+	for _, h := range hits {
+		i := sort.Search(len(added), func(i int) bool { return added[i].N >= h.line.N })
+		if i == len(added) || added[i].N > h.last {
+			continue
+		}
+
+		if a := added[i]; a.N != h.line.N {
+			from := sort.Search(len(full), func(j int) bool { return full[j].N >= a.N })
+			to := sort.Search(len(full), func(j int) bool { return full[j].N > h.last })
+			h.line, h.evidence = a, blockEvidence(full[from:to])
+		}
+
+		out = append(out, h)
+	}
+
+	return out
 }
 
 // category is what kind of hidden content a hit is. The order is the order of
@@ -171,9 +215,11 @@ func (c category) label() string {
 // hit is one category of hidden content on one line. codes holds up to
 // maxCodes distinct code points (bytes, for catInvalid), more is set when
 // there were others, and count is the number of characters of the category.
-// evidence is the line, or for a markdown block every line of it.
+// evidence is the line, or for a markdown block every line of it, and last
+// is the number of the block's last line.
 type hit struct {
-	line     Line
+	line     textLine
+	last     int
 	cat      category
 	evidence review.Untrusted
 	codes    []rune
@@ -223,7 +269,7 @@ func (h *hit) message() string {
 }
 
 // scanChars returns one hit per character category found on the line.
-func scanChars(l Line) []hit {
+func scanChars(l textLine) []hit {
 	s := l.Text.Raw()
 	// Converting to []rune and ranging over s both turn each invalid byte into
 	// one utf8.RuneError, so i indexes runes in step with off.
@@ -257,7 +303,7 @@ func scanChars(l Line) []hit {
 
 	for c, h := range byCat {
 		if h.count > 0 {
-			h.line, h.cat, h.evidence = l, category(c), l.Text
+			h.line, h.last, h.cat, h.evidence = l, l.N, category(c), l.Text
 			hits = append(hits, h)
 		}
 	}
