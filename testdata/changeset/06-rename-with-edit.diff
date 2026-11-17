@@ -1,0 +1,16 @@
+diff --git a/before.txt b/after.txt
+similarity index 94%
+rename from before.txt
+rename to after.txt
+index c4352f8..be8344c 100644
+--- a/before.txt
++++ b/after.txt
+@@ -7,7 +7,7 @@ line 6
+ line 7
+ line 8
+ line 9
+-line 10
++line ten
+ line 11
+ line 12
+ line 13

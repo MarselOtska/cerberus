@@ -1,0 +1,6 @@
+file copied "src.txt" -> "copy.txt" mode 100644 -> 100644 binary=false
+  @@ -18,3 +18,4 @@ "line 17"
+       18  18 "line 18"
+       19  19 "line 19"
+       20  20 "line 20"
+    +   0  21 "line 21"

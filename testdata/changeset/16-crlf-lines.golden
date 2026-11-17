@@ -1,0 +1,6 @@
+file modified "win.txt" -> "win.txt" mode 100644 -> 100644 binary=false
+  @@ -1,3 +1,3 @@ ""
+        1   1 "a\r"
+    -   2   0 "b\r"
+    +   0   2 "B\r"
+        3   3 "c\r"

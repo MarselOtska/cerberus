@@ -1,0 +1,7 @@
+diff --git a/vendor/sub b/vendor/sub
+new file mode 160000
+index 0000000..0123456
+--- /dev/null
++++ b/vendor/sub
+@@ -0,0 +1 @@
++Subproject commit 0123456789abcdef0123456789abcdef01234567

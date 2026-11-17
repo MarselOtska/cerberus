@@ -1,0 +1,8 @@
+diff --git a/link b/link
+new file mode 120000
+index 0000000..acca00f
+--- /dev/null
++++ b/link
+@@ -0,0 +1 @@
++../outside/secret
+\ No newline at end of file

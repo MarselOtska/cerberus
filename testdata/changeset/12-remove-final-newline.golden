@@ -1,0 +1,6 @@
+file modified "eof.txt" -> "eof.txt" mode 100644 -> 100644 binary=false
+  @@ -1,3 +1,3 @@ ""
+        1   1 "a"
+        2   2 "b"
+    -   3   0 "c"
+    +   0   3 "c" (no newline)

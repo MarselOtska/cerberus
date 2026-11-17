@@ -1,0 +1,7 @@
+diff --git "a/tab\tname.txt" "b/tab\tname.txt"
+new file mode 100644
+index 0000000..975fbec
+--- /dev/null
++++ "b/tab\tname.txt"
+@@ -0,0 +1 @@
++y

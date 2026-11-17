@@ -1,0 +1,3 @@
+file added "" -> "vendor/sub" mode 0 -> 160000 binary=false
+  @@ -0,0 +1,1 @@ ""
+    +   0   1 "Subproject commit 0123456789abcdef0123456789abcdef01234567"
