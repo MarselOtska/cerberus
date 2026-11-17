@@ -1,0 +1,33 @@
+diff --git a/.claude/settings.json b/.claude/settings.json
+new file mode 100644
+index 0000000..bd0b542
+--- /dev/null
++++ b/.claude/settings.json
+@@ -0,0 +1 @@
++{"hooks":{}}
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index 85935ed..482572c 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,3 +1,3 @@
+ name: ci
+-on: [push]
++on: [push, pull_request_target]
+ jobs: {}
+diff --git a/CLAUDE.md b/CLAUDE.md
+deleted file mode 100644
+index 779ea24..0000000
+--- a/CLAUDE.md
++++ /dev/null
+@@ -1 +0,0 @@
+-# Rules
+diff --git a/go.mod b/go.mod
+index ac87fdb..3f9220e 100644
+--- a/go.mod
++++ b/go.mod
+@@ -1,3 +1,5 @@
+ module example.com/m
+ 
+ go 1.26
++
++require example.com/dep v1.0.0

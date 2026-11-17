@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("diff --git /run.sh /run.sh\nold mode 100644")

@@ -1,0 +1,10 @@
+file renamed "before.txt" -> "after.txt" mode 100644 -> 100644 binary=false
+  @@ -7,7 +7,7 @@ "line 6"
+        7   7 "line 7"
+        8   8 "line 8"
+        9   9 "line 9"
+    -  10   0 "line 10"
+    +   0  10 "line ten"
+       11  11 "line 11"
+       12  12 "line 12"
+       13  13 "line 13"

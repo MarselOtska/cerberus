@@ -1,0 +1,5 @@
+file modified "a.txt" -> "a.txt" mode 100644 -> 100644 binary=false
+  @@ -3,0 +4,1 @@ "line 3"
+    +   0   4 "added"
+  @@ -8,1 +8,0 @@ "line 7"
+    -   8   0 "line 8"

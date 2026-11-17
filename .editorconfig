@@ -13,3 +13,8 @@ indent_style = tab
 
 [justfile]
 indent_size = 4
+
+# Diff fixtures are byte-exact git output.
+[testdata/changeset/*.{diff,golden}]
+trim_trailing_whitespace = false
+insert_final_newline = unset

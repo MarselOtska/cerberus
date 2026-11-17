@@ -1,0 +1,8 @@
+diff --git a/a.txt b/a.txt
+index 624b469..ec53cd3 100644
+--- a/a.txt
++++ b/a.txt
+@@ -3,0 +4 @@ line 3
++added
+@@ -8 +8,0 @@ line 7
+-line 8

@@ -136,6 +136,11 @@ linters:
         linters:
           - exhaustruct_v5
           - wrapcheck
+      # Tests read fixtures from paths they build themselves.
+      - path: _test\.go
+        linters:
+          - gosec
+        text: G304
 
 formatters:
   enable:

@@ -1,0 +1,19 @@
+file added "" -> ".claude/settings.json" mode 0 -> 100644 binary=false
+  @@ -0,0 +1,1 @@ ""
+    +   0   1 "{\"hooks\":{}}"
+file modified ".github/workflows/ci.yml" -> ".github/workflows/ci.yml" mode 100644 -> 100644 binary=false
+  @@ -1,3 +1,3 @@ ""
+        1   1 "name: ci"
+    -   2   0 "on: [push]"
+    +   0   2 "on: [push, pull_request_target]"
+        3   3 "jobs: {}"
+file removed "CLAUDE.md" -> "" mode 100644 -> 0 binary=false
+  @@ -1,1 +0,0 @@ ""
+    -   1   0 "# Rules"
+file modified "go.mod" -> "go.mod" mode 100644 -> 100644 binary=false
+  @@ -1,3 +1,5 @@ ""
+        1   1 "module example.com/m"
+        2   2 ""
+        3   3 "go 1.26"
+    +   0   4 ""
+    +   0   5 "require example.com/dep v1.0.0"
