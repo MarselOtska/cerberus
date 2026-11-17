@@ -21,13 +21,14 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `docs/adr/`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/app/`, `docs/adr/`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
 | `cmd/cerberus/` | CLI entry point (exists) |
 | `internal/review/` | Domain types: findings, evidence, verdicts, `Untrusted` (exists) |
 | `internal/changeset/` | Collect: the PR diff and changed files |
+| `internal/gitrepo/` | Local repository reads through the git binary: diff, commits, trees by object ID |
 | `internal/classify/` | Classify changed files (agent instructions, workflows, manifests) |
 | `internal/rules/` | Deterministic rules, including AGT-001..008 |
 | `internal/imagetext/` | Text from PNG and JPEG metadata (tEXt, zTXt, iTXt, EXIF, XMP, comments); pure and fuzzed |

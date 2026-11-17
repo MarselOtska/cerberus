@@ -277,8 +277,10 @@ func markSignals(line string, toks []token, found *[sigTool + 1]bool) bool {
 // Head's copy of the file when there is one, else in the hunk's own lines.
 func toolListItems(f changeset.File, head Tree) map[int]bool {
 	var full []textLine
-	if content, ok := fileAt(head, f.NewPath); ok && f.Status != changeset.StatusDeleted {
-		full = splitLines(content)
+	if f.Status != changeset.StatusDeleted {
+		if content, ok := fileAt(head, f.NewPath); ok {
+			full = splitLines(content)
+		}
 	}
 
 	items := map[int]bool{}

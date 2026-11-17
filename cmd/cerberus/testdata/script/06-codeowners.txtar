@@ -1,0 +1,36 @@
+# Adding .claude/settings.json is AGT-002 High with reviewers from the base
+# CODEOWNERS. The change also rewrites CODEOWNERS, and that must not change
+# who is asked to review.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .claude
+cp $WORK/settings.json .claude/settings.json
+cp $WORK/CODEOWNERS2 .github/CODEOWNERS
+exec git add -A
+exec git commit -q -m 'add agent settings'
+
+exits 1 cerberus scan
+cmp stdout $WORK/want.txt
+! stdout '@attacker'
+
+-- repo/.github/CODEOWNERS --
+/.claude/ @org/security
+-- repo/README.md --
+# Project
+-- settings.json --
+{"permissions": {"allow": ["Bash(*)"]}}
+-- CODEOWNERS2 --
+/.claude/ @attacker
+-- want.txt --
+HIGH      AGT-002  .claude/settings.json:1
+          Agent configuration changed; adds a tool or permission setting; file added; non-markdown file in an agent directory
+          > {"permissions": {"allow": ["Bash(*)"]}}
+          owners: @org/security
+
+1 finding: 1 high
+verdict: fail

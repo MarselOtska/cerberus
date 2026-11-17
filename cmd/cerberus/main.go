@@ -2,16 +2,36 @@
 package main
 
 import (
+	"context"
+	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
-	"runtime/debug"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/MarselOtska/cerberus/internal/app"
 )
 
+// The exit codes are a stable contract: CI keys on them.
 const (
-	exitOK    = 0
-	exitUsage = 2
+	exitOK      = 0
+	exitBlocked = 1
+	exitUsage   = 2
+	exitError   = 2
 )
+
+const usageText = `usage:
+  cerberus version
+  cerberus scan [--base main] [--head HEAD] [--fail-on high|medium|low|none]
+                [--trace DIR] [--timeout 2m] [--dir .]
+  cerberus replay DIR
+  cerberus doctor [--dir .]
+
+exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
+`
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
@@ -19,24 +39,149 @@ func main() {
 
 // run holds everything main would do so tests can call it without a process.
 func run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 1 && args[0] == "version" {
-		_, _ = fmt.Fprintln(stdout, "cerberus", buildVersion())
+	// An interrupt cancels the scan, which kills git and exits 2, instead of
+	// leaving git processes behind.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if len(args) == 0 {
+		return usage(stderr)
+	}
+
+	switch args[0] {
+	case "version":
+		if len(args) != 1 {
+			return usage(stderr)
+		}
+
+		_, _ = fmt.Fprintln(stdout, "cerberus", app.Version())
 
 		return exitOK
+	case "help", "-h", "-help", "--help":
+		_, _ = io.WriteString(stdout, usageText)
+
+		return exitOK
+	case "scan":
+		return scan(ctx, args[1:], stdout, stderr)
+	case "replay":
+		return replay(ctx, args[1:], stdout, stderr)
+	case "doctor":
+		return doctor(ctx, args[1:], stdout, stderr)
+	default:
+		return usage(stderr)
 	}
-
-	_, _ = fmt.Fprintln(stderr, "usage: cerberus version")
-
-	return exitUsage
 }
 
-// buildVersion reads the module version stamped by the Go toolchain, so no
-// linker flag and no package-level variable is needed.
-func buildVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok || info.Main.Version == "" {
-		return "(devel)"
+func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("scan", stderr)
+	base := fs.String("base", "main", "the ref the change merges into")
+	head := fs.String("head", "HEAD", "the ref holding the change")
+	failOn := fs.String("fail-on", "high", "lowest severity that fails: high, medium, low or none")
+	trace := fs.String("trace", "", "write every stage to this new or empty directory")
+	timeout := fs.Duration("timeout", 2*time.Minute, "give up after this long")
+	dir := fs.String("dir", ".", "a directory inside the repository")
+
+	if code, ok := parse(fs, args); !ok {
+		return code
 	}
 
-	return info.Main.Version
+	if fs.NArg() != 0 || *timeout <= 0 {
+		return usage(stderr)
+	}
+
+	sev, err := app.ParseFailOn(*failOn)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus:", err)
+
+		return usage(stderr)
+	}
+
+	outcome, err := app.Scan(ctx, app.ScanOptions{
+		Dir: *dir, Base: *base, Head: *head, FailOn: sev, Trace: *trace, Timeout: *timeout,
+	}, stdout)
+
+	return exit(outcome.Blocks(), err, stderr)
+}
+
+func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("replay", stderr)
+
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+
+	if fs.NArg() != 1 {
+		return usage(stderr)
+	}
+
+	outcome, err := app.Replay(ctx, fs.Arg(0), stdout)
+
+	return exit(outcome.Blocks(), err, stderr)
+}
+
+func doctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("doctor", stderr)
+	dir := fs.String("dir", ".", "a directory inside the repository")
+
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+
+	if fs.NArg() != 0 {
+		return usage(stderr)
+	}
+
+	if err := app.Doctor(ctx, *dir, stdout); err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus:", err)
+
+		return exitError
+	}
+
+	return exitOK
+}
+
+func newFlagSet(name string, stderr io.Writer) *flag.FlagSet {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { _, _ = io.WriteString(stderr, usageText) }
+
+	return fs
+}
+
+// parse reports false with the exit code when the flags did not parse. The
+// flag package has already printed the error and the usage; -h is a request,
+// not a mistake, so it exits 0.
+func parse(fs *flag.FlagSet, args []string) (int, bool) {
+	err := fs.Parse(args)
+	if err == nil {
+		return exitOK, true
+	}
+
+	if errors.Is(err, flag.ErrHelp) {
+		return exitOK, false
+	}
+
+	return exitUsage, false
+}
+
+// exit maps a review to the exit-code contract. An error wins over any
+// outcome: the review did not finish, so its verdict means nothing.
+func exit(blocks bool, err error, stderr io.Writer) int {
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus:", err)
+
+		return exitError
+	}
+
+	if blocks {
+		return exitBlocked
+	}
+
+	return exitOK
+}
+
+func usage(stderr io.Writer) int {
+	_, _ = io.WriteString(stderr, usageText)
+
+	return exitUsage
 }

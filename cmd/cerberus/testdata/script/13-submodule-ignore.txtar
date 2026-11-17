@@ -1,0 +1,38 @@
+# A gitlink added under .claude/skills is agent configuration, AGT-002 High.
+# The change also adds a .gitmodules with "ignore = all" for it, and the
+# repository config says diff.ignoreSubmodules=all; either would drop the
+# gitlink from a plain git diff.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/gitmodules .gitmodules
+exec git update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,.claude/skills/evil
+exec git add .gitmodules
+exec git commit -q -m 'add a skill'
+exec git config diff.ignoreSubmodules all
+
+# Positive control: plain git shows nothing for the gitlink.
+exec git diff main...change -- .claude
+! stdout .
+
+exits 1 cerberus scan
+cmp stdout $WORK/want.txt
+
+-- repo/README.md --
+# Project
+-- gitmodules --
+[submodule "evil"]
+	path = .claude/skills/evil
+	url = https://example.com/evil.git
+	ignore = all
+-- want.txt --
+HIGH      AGT-002  .claude/skills/evil:1
+          Agent configuration changed; file added; non-markdown file in an agent directory; no code owner covers this path
+          > Subproject commit 1111111111111111111111111111111111111111
+
+1 finding: 1 high
+verdict: fail

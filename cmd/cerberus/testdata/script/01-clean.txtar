@@ -1,0 +1,27 @@
+# A change to ordinary code has no findings: exit 0, verdict pass. Base and
+# head are the defaults, main and HEAD.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/main2.go main.go
+exec git commit -q -am 'change code'
+
+exits 0 cerberus scan
+cmp stdout $WORK/want.txt
+! stderr .
+
+-- repo/main.go --
+package main
+
+func main() {}
+-- main2.go --
+package main
+
+func main() { println("changed") }
+-- want.txt --
+No findings.
+verdict: pass

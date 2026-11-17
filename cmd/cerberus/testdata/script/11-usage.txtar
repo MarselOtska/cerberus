@@ -1,0 +1,26 @@
+# Usage errors are exit 2 with the usage on stderr and nothing on stdout.
+[!exec:git] skip
+
+exits 2 cerberus
+! stdout .
+stderr '^usage:'
+
+exits 2 cerberus nope
+! stdout .
+stderr '^usage:'
+
+exits 2 cerberus scan --fail-on critical
+! stdout .
+stderr '^cerberus: fail-on must be high, medium, low or none$'
+stderr '^usage:'
+
+exits 2 cerberus scan --nope
+! stdout .
+stderr 'flag provided but not defined'
+
+exits 2 cerberus replay
+stderr '^usage:'
+
+exits 0 cerberus help
+stdout '^usage:'
+stdout '^exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error$'
