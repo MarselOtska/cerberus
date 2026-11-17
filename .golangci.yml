@@ -1,0 +1,147 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - contextcheck
+    - depguard
+    - errorlint
+    - exhaustive
+    - exhaustruct_v5
+    - forbidigo
+    - gochecknoglobals
+    - gochecknoinits
+    - gocognit
+    - gocritic
+    - gosec
+    - misspell
+    - nestif
+    - nilerr
+    - paralleltest
+    - recvcheck
+    - revive
+    - thelper
+    - unconvert
+    - unparam
+    - wrapcheck
+  settings:
+    depguard:
+      rules:
+        # The domain package is data and pure functions: an explicit allowlist
+        # of standard-library packages that do no I/O. $gostd is too wide
+        # (syscall, net/*, os/*, database/sql, plugin, embed, time all pass).
+        domain-is-pure:
+          list-mode: strict
+          files:
+            - "**/internal/review/**"
+            - "!$test"
+          allow:
+            - bytes
+            - cmp
+            - encoding
+            - errors
+            - fmt
+            - iter
+            - log/slog
+            - maps
+            - slices
+            - sort
+            - strconv
+            - strings
+            - unicode
+            - unicode/utf8
+            - github.com/MarselOtska/cerberus/internal/review
+        # Report holds the write token. It may only see findings that passed
+        # Verify, never raw model output or a provider client (threat T3).
+        # Strict allowlist, so any model SDK not named here is blocked too.
+        # depguard sees direct imports only; a type alias re-exported through
+        # an allowed package is caught in review, and by the Untrusted
+        # analyzer in S8.
+        report-never-sees-raw-llm:
+          list-mode: strict
+          files:
+            - "**/internal/report/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/MarselOtska/cerberus/internal/review
+            - github.com/MarselOtska/cerberus/internal/verify
+            - github.com/MarselOtska/cerberus/internal/decide
+            - github.com/MarselOtska/cerberus/internal/forge
+            - github.com/MarselOtska/cerberus/internal/platform
+            - github.com/google/go-github
+          deny:
+            - pkg: github.com/MarselOtska/cerberus/internal/reason
+              desc: report consumes verified findings only; raw model output stops at verify
+        # Reason holds the model key and nothing else: no forge client, no
+        # GitHub API, no path to the publishing code (threat T3).
+        reason-cannot-write:
+          files:
+            - "**/internal/reason/**"
+          deny:
+            - pkg: github.com/MarselOtska/cerberus/internal/forge
+              desc: reason has no GitHub access
+            - pkg: github.com/MarselOtska/cerberus/internal/report
+              desc: reason cannot publish
+            - pkg: github.com/google/go-github
+              desc: reason has no GitHub access
+            - pkg: os/exec
+              desc: reason runs no tools
+        # Platform is layer 0: logging, clock, errors. It depends on nothing
+        # else in this module, including packages added later.
+        platform-is-layer-0:
+          list-mode: lax
+          files:
+            - "**/internal/platform/**"
+          allow:
+            - github.com/MarselOtska/cerberus/internal/platform
+          deny:
+            - pkg: github.com/MarselOtska/cerberus
+              desc: platform is layer 0 and imports nothing else from this module
+    exhaustruct_v5:
+      # Only the domain types: a Finding with a forgotten field is a bug.
+      # explicit-mode checks only types that match enforce-patterns (or carry
+      # an //exhaustruct:enforce directive); v5 has no include list.
+      explicit-mode: true
+      enforce-patterns:
+        - '.+/internal/review\..+'
+    forbidigo:
+      # analyze-types matches the real package, so an import alias
+      # (f "fmt") does not slip past.
+      analyze-types: true
+      forbid:
+        - pattern: ^(panic|print|println)$
+          msg: return an error or log with slog; a panic in the gate fails open or leaks a stack trace
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: write to an injected io.Writer or use slog
+        - pattern: ^log\.(Print|Fatal|Panic)
+          msg: use log/slog; log.Fatal exits without cleanup and log.Panic panics
+        - pattern: ^(os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.Getenv)$
+          msg: read the environment only in internal/config
+    gocognit:
+      min-complexity: 15
+    nestif:
+      min-complexity: 4
+  exclusions:
+    rules:
+      - path: internal/config/
+        linters:
+          - forbidigo
+        text: environment
+      - path: _test\.go
+        linters:
+          - exhaustruct_v5
+          - wrapcheck
+
+formatters:
+  enable:
+    - gofumpt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/MarselOtska/cerberus

@@ -1,0 +1,45 @@
+name: False positive
+description: Cerberus reported a finding on content that is benign.
+labels: ["false-positive"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Redact secrets, internal hostnames and private code from the snippet before you submit.
+        If the finding exposed a real secret, rotate it first.
+  - type: input
+    id: rule-id
+    attributes:
+      label: Rule ID
+      description: For example AGT-001, or the wrapped scanner's rule ID.
+    validations:
+      required: true
+  - type: input
+    id: location
+    attributes:
+      label: File and line
+      description: For example `.cursor/rules/style.mdc:12`.
+    validations:
+      required: true
+  - type: textarea
+    id: why-benign
+    attributes:
+      label: Why it is benign
+      description: What the flagged content does and why it should not be reported.
+    validations:
+      required: true
+  - type: textarea
+    id: snippet
+    attributes:
+      label: Redacted snippet
+      description: The flagged lines with sensitive parts replaced. This is rendered as plain text.
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Cerberus version
+      description: Output of `cerberus version`, or the action ref and commit SHA.
+    validations:
+      required: true

@@ -1,0 +1,17 @@
+# Install once with `lefthook install`.
+pre-commit:
+  parallel: true
+  commands:
+    secrets:
+      run: gitleaks git --pre-commit --staged --redact --no-banner
+    format:
+      glob: "*.go"
+      run: golangci-lint fmt --diff
+    workflows:
+      glob: ".github/workflows/*.{yml,yaml}"
+      run: actionlint && zizmor --offline .github/workflows
+
+pre-push:
+  commands:
+    check:
+      run: just check

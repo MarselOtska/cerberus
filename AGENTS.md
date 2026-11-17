@@ -1,0 +1,80 @@
+# AGENTS.md
+
+Instructions for coding agents working in this repository.
+
+## What this is
+
+Cerberus is a security gate for pull requests in repositories that coding agents work on.
+It runs as a GitHub Action and a CLI, and finds poisoned agent instructions, hidden Unicode, unsafe workflows, secrets and risky dependency or MCP additions.
+It runs as three jobs with split privileges: Analyze (no secrets), Reason (model key only) and Report (GitHub write token only).
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `just check` | Runs the same checks as CI: format check, lint, tests, govulncheck, workflow lint, secret scan. Run before you say you are done. |
+| `just test` | `go test -race -shuffle=on -count=1 ./...` |
+| `just lint` | `golangci-lint run` |
+| `just fmt` | Format Go code in place (gofumpt, goimports). |
+| `just vuln` | govulncheck on reachable code. |
+| `lefthook install` | Installs the pre-commit (gitleaks, format, workflow lint) and pre-push (`just check`) hooks. |
+
+## Layout
+
+Exists now: `cmd/cerberus/`, `internal/review/`, `docs/adr/`. Everything else is planned.
+
+| Path | Purpose |
+|---|---|
+| `cmd/cerberus/` | CLI entry point (exists) |
+| `internal/review/` | Domain types: findings, evidence, verdicts, `Untrusted` (exists) |
+| `internal/changeset/` | Collect: the PR diff and changed files |
+| `internal/classify/` | Classify changed files (agent instructions, workflows, manifests) |
+| `internal/rules/` | Deterministic rules, including AGT-001..008 |
+| `internal/scanners/` | Wrappers for zizmor, actionlint, gitleaks, osv-scanner; `sandbox/` runs them |
+| `internal/pack/` | Pack the context the model reads |
+| `internal/reason/` | Model call; holds the model key; its GITHUB_TOKEN has no permissions |
+| `internal/verify/` | Cite-or-drop: drop any model finding whose quote is not in the diff |
+| `internal/decide/` | Pass, advise or fail |
+| `internal/report/` | Post verified findings; holds the write token, no model key |
+| `internal/forge/github/` | GitHub API client |
+| `internal/config/` | Config and environment; the only place `os.Getenv` is allowed |
+| `internal/app/` | Wiring of the pipeline |
+| `internal/platform/` | Layer 0: logging, clock, errors |
+| `internal/mcp/` | MCP config parsing |
+| `bench/` | CerberusBench |
+| `site/` | Docs site (Next.js + Fumadocs) |
+| `testdata/` | Fixtures |
+| `docs/adr/` | Architecture decision records (exists) |
+
+## Tiers
+
+Declare the tier of a change before your first edit.
+
+- **T0**: typo or one-line change.
+- **T1**: one file.
+- **T2**: several files, or new behaviour.
+- **T3**: security core. Any change that touches a T3 path is T3, whatever its size.
+
+T3 paths:
+
+- `internal/reason/`, `internal/report/`, `internal/verify/`, `internal/forge/`, `internal/scanners/sandbox/`
+- `.github/workflows/review.yml`, `.github/workflows/post-fork.yml`
+- the depguard rules in `.golangci.yml`
+- `internal/review/untrusted.go`
+
+Rules for T3:
+
+1. Declare the tier before the first edit.
+2. Check the change against threats T1 to T10 and say which ones it touches. The threat model lands in `docs/threat-model.md` in S9; until then, name the threats you considered in the PR.
+3. A different model reviews the change than the one that wrote it. Opus builds; Fable 5.2 reviews.
+4. A change to a system prompt needs a new bench run and an updated `bench/RESULTS.md` (D11).
+
+## Hard rules
+
+- Never log or format PR content. Text from the PR is `review.Untrusted`; only the sanitizer path calls `Raw()`.
+- Report never directly imports `internal/reason` or a model SDK; depguard enforces an allowlist for `internal/report`.
+- No `panic`. No `fmt.Print*`; write to an injected `io.Writer` or use `slog`.
+- `os.Getenv` only in `internal/config`.
+- No testify and no DI frameworks. Write table tests and compare with `go-cmp`.
+- Pin every GitHub Action by full commit SHA, with the version in a trailing comment.
+- No third-party AI review bots on this repository.

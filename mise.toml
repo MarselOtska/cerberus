@@ -1,0 +1,10 @@
+# Tool versions for local development. CI pins the same versions in
+# .github/workflows/ci.yml; change both together.
+[tools]
+go = "1.26"
+golangci-lint = "2.15.0"
+just = "1.59.0"
+lefthook = "2.2.2"
+actionlint = "1.7.12"
+zizmor = "1.29.0"
+gitleaks = "8.30.1"

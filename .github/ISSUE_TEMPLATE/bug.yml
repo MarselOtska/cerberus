@@ -1,0 +1,45 @@
+name: Bug
+description: Cerberus crashed, errored, or did something it should not.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For a security vulnerability, do not use this form. See SECURITY.md.
+        For a finding you think is wrong, use the "False positive" form.
+  - type: input
+    id: version
+    attributes:
+      label: Cerberus version
+      description: Output of `cerberus version`, or the action ref and commit SHA.
+    validations:
+      required: true
+  - type: dropdown
+    id: mode
+    attributes:
+      label: How you ran it
+      options:
+        - GitHub Action
+        - CLI
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: Include the error message or log output. Redact secrets and private code.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: The smallest input that shows the problem, if you can share one.
+    validations:
+      required: false
