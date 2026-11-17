@@ -78,3 +78,11 @@ Rules for T3:
 - No testify and no DI frameworks. Write table tests and compare with `go-cmp`.
 - Pin every GitHub Action by full commit SHA, with the version in a trailing comment.
 - No third-party AI review bots on this repository.
+
+## Pull requests
+
+- The body follows `.github/pull_request_template.md`: What, Why, Changes, Scope, Gates run, How to test, Risk & rollout, Notes for reviewers.
+- Every bullet under Changes names a `file:line` and the decision made there.
+- Gates run lists only the workflows, skills and reviews that actually ran, and the models that built and reviewed the change.
+- How to test holds real command output. Never a result you did not see.
+- No emoji, no tool footer (for example "Generated with ...") and no AI `Co-Authored-By` trailer in titles, bodies or commits. `Signed-off-by` stays (DCO).
