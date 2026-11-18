@@ -543,6 +543,32 @@ func TestTreePaths(t *testing.T) {
 
 // TestTreeBlobOverCap checks that a file over MaxBlobBytes fails the tree
 // instead of reading as missing, and that the tree serves nothing after.
+func TestTreeListsPaths(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	writeFile(t, dir, "z.txt", []byte("z\n"))
+	writeFile(t, dir, "a/b.txt", []byte("b\n"))
+	writeFile(t, dir, ".github/workflows/ci.yml", []byte("on: push\n"))
+	oid := commitAll(t, dir, "files")
+
+	tree, err := openRepo(t, dir).Tree(t.Context(), oid)
+	if err != nil {
+		t.Fatalf("Tree: %v", err)
+	}
+	defer tree.Close()
+
+	var got []string
+	for _, p := range tree.Paths() {
+		got = append(got, p.Raw())
+	}
+
+	want := []string{".github/workflows/ci.yml", "a/b.txt", "z.txt"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Paths() mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestTreeBlobOverCap(t *testing.T) {
 	t.Parallel()
 

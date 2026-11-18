@@ -6,7 +6,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"os/exec"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,6 +67,21 @@ func (r *Repo) Tree(ctx context.Context, commit string) (*Tree, error) {
 		maxBlob:  MaxBlobBytes,
 		maxTotal: MaxTreeBytes,
 	}, nil
+}
+
+// Paths lists every file of the commit, sorted bytewise.
+func (t *Tree) Paths() []review.Untrusted {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	names := slices.Sorted(maps.Keys(t.blobs))
+
+	out := make([]review.Untrusted, 0, len(names))
+	for _, name := range names {
+		out = append(out, review.NewUntrusted(name))
+	}
+
+	return out
 }
 
 // parseList reads ls-tree -z output: "<mode> <type> <id>\t<path>\x00" per
