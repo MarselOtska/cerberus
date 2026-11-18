@@ -9,6 +9,6 @@ Each record follows the Nygard format: status, date, context, decision, conseque
 | 0003 | Planned, see build plan | Planned |
 | 0004 | Planned, see build plan | Planned |
 | 0005 | Planned, see build plan | Planned |
-| 0006 | Planned, see build plan | Planned |
+| [0006](0006-sandboxed-subprocess-scanners.md) | Scanners run as sandboxed subprocesses | Accepted |
 | 0007 | Planned, see build plan | Planned |
 | 0008 | Planned, see build plan | Planned |
