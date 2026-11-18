@@ -1,0 +1,13 @@
+#!/bin/sh
+# Reports one finding on the last file it was given, and fails if that file
+# was not materialized. The annotation carries a terminal escape (T10).
+for last in "$@"; do :; done
+[ -f "$last" ] || exit 2
+cat <<JSON
+[{"ident":"excessive-permissions","desc":"overly broad permissions",
+  "determinations":{"confidence":"High","severity":"High","persona":"Regular"},
+  "locations":[{"symbolic":{"key":{"Local":{"verbatim_path":"$last"}},
+    "annotation":"evil\u001b[2Jtext","kind":"Primary"},
+    "concrete":{"location":{"start_point":{"row":4,"column":0}}}}],
+  "ignored":false}]
+JSON

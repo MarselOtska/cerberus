@@ -1,0 +1,2 @@
+#!/bin/sh
+printf 'scanner \033[31mred\n'

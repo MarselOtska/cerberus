@@ -1,0 +1,8 @@
+#!/bin/sh
+# Reports one finding per file it was given, and records nothing else.
+for last in "$@"; do :; done
+[ -f "$last" ] || exit 3
+cat <<JSON
+[{"message":"bad expression","filepath":"$last","line":9,"column":3,"kind":"expression"}]
+JSON
+exit 1
