@@ -232,6 +232,20 @@ func isIdent(s string) bool {
 	return true
 }
 
+// Message returns the fixed message of a scanner rule ID, or "" for any other
+// ID. Replay uses it because a message is printed as trusted text, so it cannot
+// come from a trace.
+func Message(id string) string {
+	switch {
+	case !ValidRuleID(id):
+		return ""
+	case strings.HasPrefix(id, prefixZizmor):
+		return messageZizmor
+	default:
+		return messageActionlint
+	}
+}
+
 // ValidRuleID reports whether id is a rule ID this package can produce.
 func ValidRuleID(id string) bool {
 	rest, ok := strings.CutPrefix(id, prefixZizmor)
