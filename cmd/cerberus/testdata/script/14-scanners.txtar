@@ -27,6 +27,11 @@ exits 0 cerberus scan --base main --head change --no-scanners
 ! stdout 'actionlint/'
 ! stdout '^note: '
 
+exec cerberus doctor
+stdout '^(ok|warn) sandbox: '
+stdout '^ok zizmor: [0-9]'
+stdout '^ok actionlint: [0-9]'
+
 -- repo/README.md --
 # Project
 -- ci.yml --
