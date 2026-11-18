@@ -61,8 +61,8 @@ func failOnName(s review.Severity) string {
 
 // evaluate is the part of a review that Scan and Replay share, so a replayed
 // trace takes exactly the path the scan took.
-func evaluate(in rules.Input, failOn review.Severity) ([]review.Finding, decide.Outcome) {
-	findings := rules.Run(in)
+func evaluate(in rules.Input, scanned []review.Finding, failOn review.Severity) ([]review.Finding, decide.Outcome) {
+	findings := append(rules.Run(in), scanned...)
 
 	return findings, decide.Decide(findings, failOn)
 }
@@ -80,10 +80,18 @@ func commitTexts(commits []changeset.Commit) ([]changeset.Text, error) {
 	return texts, nil
 }
 
+// noteDegraded warns that the scanners ran with weaker isolation than Linux
+// gives them. Its text is fixed; doctor names the reasons.
+const noteDegraded = "note: scanners ran without full sandbox isolation (run cerberus doctor for details)"
+
 // report renders the findings and the verdict line in one write, so a failed
 // write leaves nothing half-printed.
-func report(w io.Writer, findings []review.Finding, outcome decide.Outcome) error {
+func report(w io.Writer, findings []review.Finding, outcome decide.Outcome, degraded bool) error {
 	var b strings.Builder
+
+	if degraded {
+		b.WriteString(noteDegraded + "\n")
+	}
 
 	if err := render.Terminal(&b, findings); err != nil {
 		return fmt.Errorf("report: %w", err)

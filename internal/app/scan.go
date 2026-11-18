@@ -13,6 +13,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/gitrepo"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
+	"github.com/MarselOtska/cerberus/internal/scanners"
 )
 
 // ScanOptions is one local scan.
@@ -29,6 +30,11 @@ type ScanOptions struct {
 	Trace string
 	// Timeout bounds the whole scan; zero means no bound beyond ctx.
 	Timeout time.Duration
+	// NoScanners skips the external scanners, for a machine that cannot run
+	// them. Changed workflows then get the rules only.
+	NoScanners bool
+	// Scanners says which scanner binaries to run.
+	Scanners scanners.Tools
 }
 
 // Scan reviews the change between two refs of a local repository, writes
@@ -96,14 +102,15 @@ func scanRefs(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Ou
 		}
 	}
 
-	if err := report(stdout, tr.findings, tr.outcome); err != nil {
+	if err := report(stdout, tr.findings, tr.outcome, tr.scanned.Degraded); err != nil {
 		return 0, err
 	}
 
 	return tr.outcome, nil
 }
 
-// collect reads the change, runs the rules over it and decides. The trees
+// collect reads the change, runs the scanners and the rules over it and
+// decides. The trees
 // are closed when it returns, after their errors have been checked.
 func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, opt ScanOptions) (trace, error) {
 	diff, err := repo.Diff(ctx, baseOID, headOID)
@@ -149,7 +156,14 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		in.Head = recordingTree{side: sideHead, tree: headTree, log: log}
 	}
 
-	findings, outcome := evaluate(in, opt.FailOn)
+	// The scanners read headTree itself: reads.json records what the rules
+	// asked, and replay gets the scanners' results from their own trace file.
+	scanned, err := runScanners(ctx, opt, parsed, headTree)
+	if err != nil {
+		return trace{}, err
+	}
+
+	findings, outcome := evaluate(in, scanned.Findings, opt.FailOn)
 
 	// A tree answers "not found" once a read fails, so the findings are only
 	// trustworthy if neither tree failed (T1). The context is checked first
@@ -174,6 +188,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		diff:     diff,
 		commits:  commits,
 		reads:    nil,
+		scanned:  scanned,
 		findings: findings,
 		outcome:  outcome,
 	}
@@ -182,4 +197,27 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 	}
 
 	return tr, nil
+}
+
+// runScanners scans the workflows the change adds or modifies. A deleted file
+// has nothing left to scan. An error here ends the review (D6).
+func runScanners(ctx context.Context, opt ScanOptions, diff changeset.Diff, head scanners.Tree) (scanners.Report, error) {
+	if opt.NoScanners {
+		return scanners.Report{}, nil
+	}
+
+	changed := make([]review.Untrusted, 0, len(diff.Files))
+
+	for _, f := range diff.Files {
+		if f.Status != changeset.StatusDeleted {
+			changed = append(changed, f.Path())
+		}
+	}
+
+	found, err := scanners.Run(ctx, opt.Scanners, scanners.Input{Changed: changed, Head: head})
+	if err != nil {
+		return scanners.Report{}, fmt.Errorf("scanners: %w", err)
+	}
+
+	return found, nil
 }

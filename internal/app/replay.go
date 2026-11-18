@@ -15,6 +15,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/gitrepo"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
+	"github.com/MarselOtska/cerberus/internal/scanners"
 )
 
 // maxTraceBytes bounds what Replay reads from a trace directory in total. A
@@ -47,7 +48,8 @@ type replayInput struct {
 // Replay re-runs the rules over a trace directory written by Scan, without
 // git, and reports like Scan. For the same trace the output is the same as
 // the scan's. findings.json is not read: the point is to run the rules
-// again, not to repeat what they said.
+// again, not to repeat what they said. The scanners are the exception: they
+// do not run on replay, so their results come from scanners.json.
 func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, error) {
 	files, err := readTrace(dir)
 	if err != nil {
@@ -63,16 +65,21 @@ func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, 
 		return 0, fmt.Errorf("replay: %w", err)
 	}
 
-	findings, outcome := evaluate(ri.in, ri.failOn)
+	scanned, err := decodeScanners(files[fileScanners])
+	if err != nil {
+		return 0, fmt.Errorf("replay: %s: %w", fileScanners, err)
+	}
 
-	if err := report(stdout, findings, outcome); err != nil {
+	findings, outcome := evaluate(ri.in, scanned.Findings, ri.failOn)
+
+	if err := report(stdout, findings, outcome, scanned.Degraded); err != nil {
 		return 0, err
 	}
 
 	return outcome, nil
 }
 
-// readTrace reads the four files Replay needs, within one budget. os.Root
+// readTrace reads the five files Replay needs, within one budget. os.Root
 // refuses a symlink that leaves dir, and a FIFO or device is refused before
 // it is read: opening with O_NONBLOCK keeps a FIFO from blocking the open.
 func readTrace(dir string) (map[string][]byte, error) {
@@ -85,7 +92,7 @@ func readTrace(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	budget := int64(maxTraceBytes)
 
-	for _, name := range []string{fileMeta, fileDiff, fileCommits, fileReads} {
+	for _, name := range []string{fileMeta, fileDiff, fileCommits, fileReads, fileScanners} {
 		data, err := readTraceFile(root, name, budget)
 		if err != nil {
 			return nil, fmt.Errorf("replay: %s: %w", name, err)
@@ -165,6 +172,40 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 	in := rules.Input{Diff: parsed, Text: texts, Base: base, Head: head, Fork: meta.Fork}
 
 	return replayInput{in: in, failOn: failOn}, nil
+}
+
+// decodeScanners rebuilds the scanners' results from a trace, which is
+// untrusted (T4). Rule IDs and messages are printed as trusted text, so the
+// trace must hold exactly what the scanner adapters produce.
+func decodeScanners(data []byte) (scanners.Report, error) {
+	var raw traceScanners
+	if err := strictJSON(data, &raw); err != nil {
+		return scanners.Report{}, err
+	}
+
+	findings := make([]review.Finding, 0, len(raw.Findings))
+
+	for _, f := range raw.Findings {
+		severity, err := ParseFailOn(f.Severity)
+		message := scanners.Message(f.RuleID)
+
+		if err != nil || severity == 0 || message == "" || string(f.Message) != message ||
+			f.Line < 0 || len(f.Reviewers) != 0 {
+			return scanners.Report{}, ErrTraceMalformed
+		}
+
+		findings = append(findings, review.Finding{
+			RuleID:    f.RuleID,
+			Severity:  severity,
+			Path:      review.NewUntrusted(string(f.Path)),
+			Line:      f.Line,
+			Message:   message,
+			Evidence:  review.NewUntrusted(string(f.Evidence)),
+			Reviewers: nil,
+		})
+	}
+
+	return scanners.Report{Findings: findings, Degraded: raw.Degraded}, nil
 }
 
 func decodeCommits(data []byte) ([]changeset.Text, error) {

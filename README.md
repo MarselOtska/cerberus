@@ -31,10 +31,12 @@ cerberus scan                            # HEAD against main
 cerberus scan --base origin/main --fail-on medium
 cerberus scan --trace /tmp/cerberus-trace
 cerberus replay /tmp/cerberus-trace      # same findings, no repository needed
-cerberus doctor                          # git 2.30 or later, inside a repository
+cerberus doctor                          # git, the sandbox and the scanners
 ```
 
 `--fail-on` takes `high` (the default), `medium`, `low` or `none`. Findings below that severity are reported as advice and do not block. `--trace` writes what the scan read into a new or empty directory, so a run can be replayed from a bug report. The diff is stored as `diff.patch`; the JSON files hold commit messages, file contents and findings base64-encoded, so the JSON never carries raw pull request text.
+
+A change that adds or edits a workflow also runs zizmor and actionlint, which must be installed; a scanner that is missing, crashes or times out stops the scan with an error instead of passing. They run under bubblewrap on Linux, with no network. macOS has no network sandbox, so there they run with a timeout and resource limits only, and the report says so. `--no-scanners` skips them.
 
 Exit codes: 0 means no finding blocked the change, 1 means a finding blocked it, and 2 means an error (a bad flag, a ref that does not name a commit, a blob over the size cap, or a failed doctor check).
 

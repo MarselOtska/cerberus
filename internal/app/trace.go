@@ -12,11 +12,12 @@ import (
 	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
+	"github.com/MarselOtska/cerberus/internal/scanners"
 )
 
 // traceFormat is the version in meta.json. Replay rejects any other, so a
 // change to the layout below must bump it.
-const traceFormat = 1
+const traceFormat = 2
 
 // The trace's file names. They are fixed, never derived from the change.
 // diff.patch is the one file that holds PR bytes unencoded: it is the raw
@@ -29,6 +30,7 @@ const (
 	fileCommits  = "commits.json"
 	fileReads    = "reads.json"
 	fileFindings = "findings.json"
+	fileScanners = "scanners.json"
 )
 
 const (
@@ -67,6 +69,13 @@ type (
 
 	traceFindings struct {
 		Verdict  string         `json:"verdict"`
+		Findings []traceFinding `json:"findings"`
+	}
+
+	// traceScanners is what the scanners reported. Replay runs no scanner, so
+	// this is the only record of their results.
+	traceScanners struct {
+		Degraded bool           `json:"degraded"`
 		Findings []traceFinding `json:"findings"`
 	}
 
@@ -134,6 +143,7 @@ type trace struct {
 	diff     []byte
 	commits  []changeset.Commit
 	reads    []traceRead
+	scanned  scanners.Report
 	findings []review.Finding
 	outcome  decide.Outcome
 }
@@ -183,6 +193,14 @@ func (t trace) write(dir string) error {
 		findings.Findings = append(findings.Findings, encodeFinding(f))
 	}
 
+	scanned := traceScanners{
+		Degraded: t.scanned.Degraded,
+		Findings: make([]traceFinding, 0, len(t.scanned.Findings)),
+	}
+	for _, f := range t.scanned.Findings {
+		scanned.Findings = append(scanned.Findings, encodeFinding(f))
+	}
+
 	reads := t.reads
 	if reads == nil {
 		reads = []traceRead{}
@@ -196,6 +214,7 @@ func (t trace) write(dir string) error {
 		{name: fileCommits, v: commits},
 		{name: fileReads, v: reads},
 		{name: fileFindings, v: findings},
+		{name: fileScanners, v: scanned},
 	}
 
 	if err := writeFile(root, fileDiff, t.diff); err != nil {

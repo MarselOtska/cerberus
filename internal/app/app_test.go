@@ -20,11 +20,13 @@ import (
 	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/gitrepo"
 	"github.com/MarselOtska/cerberus/internal/review"
+	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
 
 // TestMain keeps the machine's git config out of every repository these
 // tests build and scan.
 func TestMain(m *testing.M) {
+	sandbox.HelperMain()
 	os.Exit(runTests(m))
 }
 
@@ -294,7 +296,7 @@ func scanAndReplay(t *testing.T, failOn review.Severity, traceDir string) (scann
 func assertNoCleartext(t *testing.T, traceDir string, texts ...string) {
 	t.Helper()
 
-	for _, name := range []string{fileMeta, fileCommits, fileReads, fileFindings} {
+	for _, name := range []string{fileMeta, fileCommits, fileReads, fileFindings, fileScanners} {
 		data, err := os.ReadFile(filepath.Join(traceDir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -312,7 +314,7 @@ func assertNoCleartext(t *testing.T, traceDir string, texts ...string) {
 // and one read per side.
 func validTrace() (meta, diff, commits, reads []byte) {
 	oid := strings.Repeat("a", 40)
-	meta = mustJSON(traceMeta{Format: 1, Cerberus: "test", Base: oid, Head: oid, FailOn: "high", Fork: false})
+	meta = mustJSON(traceMeta{Format: traceFormat, Cerberus: "test", Base: oid, Head: oid, FailOn: "high", Fork: false})
 	diff = []byte("diff --git a/AGENTS.md b/AGENTS.md\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1 +1,2 @@\n x\n+y\n")
 	commits = mustJSON([]traceCommit{{SHA: oid, Message: []byte("msg\n")}})
 	reads = mustJSON([]traceRead{
@@ -356,7 +358,7 @@ func TestDecodeTrace(t *testing.T) {
 		{name: "valid", mutate: func(_, _, _, _ *[]byte) {}, want: nil},
 		{
 			name:   "unknown format",
-			mutate: func(m, _, _, _ *[]byte) { *m = bytes.Replace(*m, []byte(`"format":1`), []byte(`"format":2`), 1) },
+			mutate: func(m, _, _, _ *[]byte) { *m = bytes.Replace(*m, []byte(`"format":2`), []byte(`"format":3`), 1) },
 			want:   ErrTraceFormat,
 		},
 		{
@@ -587,6 +589,7 @@ func completeTrace(t *testing.T) string {
 	writeTestFile(t, dir, fileDiff, diff)
 	writeTestFile(t, dir, fileCommits, commits)
 	writeTestFile(t, dir, fileReads, reads)
+	writeTestFile(t, dir, fileScanners, []byte(`{"degraded":false,"findings":[]}`))
 
 	return dir
 }

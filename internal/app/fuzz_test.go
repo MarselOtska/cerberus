@@ -42,19 +42,19 @@ func FuzzReplayDecode(f *testing.F) {
 
 		checkCaps(t, ri)
 
-		findings, outcome := evaluate(ri.in, ri.failOn)
+		findings, outcome := evaluate(ri.in, nil, ri.failOn)
 		if outcome != decide.Pass && outcome != decide.Advise && outcome != decide.Fail {
 			t.Fatalf("outcome %d is not an outcome", outcome)
 		}
 
 		var out strings.Builder
-		if err := report(&out, findings, outcome); err != nil {
+		if err := report(&out, findings, outcome, false); err != nil {
 			t.Fatalf("report: %v", err)
 		}
 
 		checkInert(t, out.String())
 
-		if err := report(io.Discard, findings, outcome); err != nil {
+		if err := report(io.Discard, findings, outcome, false); err != nil {
 			t.Fatalf("report to discard: %v", err)
 		}
 	})
