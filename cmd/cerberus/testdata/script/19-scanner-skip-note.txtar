@@ -1,5 +1,6 @@
 # --no-scanners passes without running them, and says so.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

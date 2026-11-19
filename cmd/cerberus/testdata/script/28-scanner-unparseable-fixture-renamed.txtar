@@ -1,6 +1,7 @@
 # An unparseable fixture moved into .github/workflows is a workflow nobody audited,
 # even though the same bytes were unparseable where they came from.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

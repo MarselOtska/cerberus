@@ -1,0 +1,7 @@
+#!/bin/sh
+# Answers like gitleaks 8.30.1 and finds nothing.
+case "$1" in
+--version) echo "gitleaks version 8.30.1"; exit 0 ;;
+esac
+[ "$1" = dir ] || exit 2
+echo '[]'

@@ -102,6 +102,16 @@ linters:
           deny:
             - pkg: github.com/MarselOtska/cerberus
               desc: platform is layer 0 and imports nothing else from this module
+        # filetype decides what the secrets scanner withholds, pinned to the
+        # version gitleaks 8.30.1 uses. It parses attacker bytes, so no other
+        # package takes it on (review round 2).
+        filetype-only-in-scanners:
+          files:
+            - "$all"
+            - "!**/internal/scanners/*.go"
+          deny:
+            - pkg: github.com/h2non/filetype
+              desc: only internal/scanners matches file types, with the gitleaks version
         # The sandbox confines code that parses attacker files, so it stays small
         # enough to audit: the standard library, Landlock and raw system calls.
         sandbox-is-layer-0:

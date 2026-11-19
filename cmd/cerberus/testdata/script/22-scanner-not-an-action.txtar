@@ -1,6 +1,7 @@
 # A file named action.yml outside the workflows that is no action is reported
 # as not audited, at a severity that does not block the change.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

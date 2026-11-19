@@ -1,6 +1,7 @@
 # A zero-width space added to CLAUDE.md is AGT-001 High: exit 1, and the
 # evidence shows the rune escaped, never raw.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main
@@ -12,7 +13,7 @@ grep '\x{200b}' CLAUDE.md
 exec git commit -q -am 'edit claude'
 
 exits 1 cerberus scan
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 ! stdout '\x{200b}'
 
 -- repo/CLAUDE.md --

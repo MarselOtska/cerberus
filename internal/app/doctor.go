@@ -17,15 +17,21 @@ import (
 // flag of their own.
 const doctorTimeout = 30 * time.Second
 
+// maxDatabaseAge is how old the OSV database may be before doctor warns. CI
+// downloads it before each run, so a week means the download stopped.
+const maxDatabaseAge = 7 * 24 * time.Hour
+
 // Doctor checks that a scan can run here and prints one line per check, "ok
 // <name>: <detail>", "warn <name>: <detail>" or "fail <name>: <detail>". It
 // returns an error when any check failed; a warning is not a failure. Each
-// later session adds the checks for what it brings.
-func Doctor(ctx context.Context, dir string, stdout io.Writer) error {
-	return doctor(ctx, dir, scanners.Tools{}, stdout)
+// later session adds the checks for what it brings. tools names the scanners
+// and the OSV database a scan would use.
+func Doctor(ctx context.Context, dir string, tools scanners.Tools, stdout io.Writer) error {
+	return doctor(ctx, dir, tools, time.Now(), stdout)
 }
 
-func doctor(ctx context.Context, dir string, tools scanners.Tools, stdout io.Writer) error {
+// doctor takes the time the database's age is measured against, for the tests.
+func doctor(ctx context.Context, dir string, tools scanners.Tools, now time.Time, stdout io.Writer) error {
 	ctx, cancel := context.WithTimeout(ctx, doctorTimeout)
 	defer cancel()
 
@@ -67,7 +73,7 @@ func doctor(ctx context.Context, dir string, tools scanners.Tools, stdout io.Wri
 		}
 	}
 
-	checks, mismatched := scannerChecks(ctx, tools)
+	checks, mismatched := scannerChecks(ctx, tools, now)
 	b.WriteString(checks)
 
 	failed += mismatched
@@ -88,7 +94,7 @@ func doctor(ctx context.Context, dir string, tools scanners.Tools, stdout io.Wri
 // needs none, and a scan that does need one fails on its own. A scanner at another
 // version than the pinned one is a failure, because its output is what the
 // adapters were written against.
-func scannerChecks(ctx context.Context, tools scanners.Tools) (string, int) {
+func scannerChecks(ctx context.Context, tools scanners.Tools, now time.Time) (string, int) {
 	inspection, err := scanners.Inspect(ctx, tools)
 	if err != nil {
 		return "warn sandbox: scanners cannot run here\n", 0
@@ -125,5 +131,45 @@ func scannerChecks(ctx context.Context, tools scanners.Tools) (string, int) {
 		}
 	}
 
-	return b.String(), failed
+	db, dbFailed := databaseChecks(inspection.Database, now)
+	b.WriteString(db)
+
+	return b.String(), failed + dbFailed
+}
+
+// databaseChecks reports the OSV database. One that is not configured only
+// skips the dependency check, as a scan notes, so it warns; so do a partial or
+// stale one, since a scan stops only when it needs the missing data. One a scan
+// would stop on fails. The directory is the user's own
+// setting, quoted so a control byte in it cannot reach the terminal raw.
+func databaseChecks(db scanners.Database, now time.Time) (string, int) {
+	const name = "osv-db: "
+
+	switch {
+	case db.Unusable():
+		return "fail " + name + db.Problem + "\n", 1
+	case db.Problem != "":
+		return "warn " + name + db.Problem + ", dependencies are not checked (--osv-db)\n", 0
+	}
+
+	var b strings.Builder
+
+	if len(db.Missing) > 0 {
+		b.WriteString("warn " + name + "no data for " + strings.Join(db.Missing, ", ") + "\n")
+	}
+
+	if len(db.Ecosystems) == 0 {
+		return b.String(), 0
+	}
+
+	age := now.Sub(db.Updated)
+	detail := strconv.Quote(db.Dir) + ", updated " + strconv.Itoa(int(age/(24*time.Hour))) + " days ago"
+
+	if age > maxDatabaseAge {
+		b.WriteString("warn " + name + detail + ", older than 7 days\n")
+	} else {
+		b.WriteString("ok " + name + detail + "\n")
+	}
+
+	return b.String(), 0
 }

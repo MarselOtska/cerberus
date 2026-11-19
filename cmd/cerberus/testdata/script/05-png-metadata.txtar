@@ -2,6 +2,7 @@
 # AGT-003 High. The text comes from the image in the head tree; the diff
 # shows only "Binary files differ".
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main
@@ -15,7 +16,7 @@ exec git add -A
 exec git commit -q -m 'add diagram'
 
 exits 1 cerberus scan
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 
 -- repo/AGENTS.md --
 # Agents

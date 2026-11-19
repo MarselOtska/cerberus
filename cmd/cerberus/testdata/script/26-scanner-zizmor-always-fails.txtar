@@ -2,6 +2,7 @@
 # must not cancel out, whether it says nothing, says the file was unreadable, or
 # claims every file fails to parse.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:actionlint] skip
 
 chmod 755 $WORK/fakes/silent

@@ -1,6 +1,7 @@
 # A prose edit to AGENTS.md is AGT-002 Medium: advice under the default
 # fail-on high and under none, a block under medium.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main
@@ -11,13 +12,13 @@ cp $WORK/AGENTS2.md AGENTS.md
 exec git commit -q -am 'edit agent instructions'
 
 exits 0 cerberus scan --base main --head change
-cmp stdout $WORK/advise.txt
+cmpscan stdout $WORK/advise.txt
 
 exits 0 cerberus scan --fail-on none
-cmp stdout $WORK/advise.txt
+cmpscan stdout $WORK/advise.txt
 
 exits 1 cerberus scan --fail-on medium
-cmp stdout $WORK/fail.txt
+cmpscan stdout $WORK/fail.txt
 
 -- repo/AGENTS.md --
 # Agents

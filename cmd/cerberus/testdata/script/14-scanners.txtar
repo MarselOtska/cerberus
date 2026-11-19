@@ -1,6 +1,7 @@
 # A changed workflow goes through zizmor and actionlint. --no-scanners leaves
 # it to the rules alone, and replay repeats the scan without either scanner.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

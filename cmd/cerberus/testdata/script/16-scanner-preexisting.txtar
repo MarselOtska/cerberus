@@ -1,6 +1,7 @@
 # A finding the base already has is not this change's doing: editing the same
 # workflow somewhere else passes, even though the flagged line moved.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

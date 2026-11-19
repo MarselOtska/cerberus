@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "gitleaks version 8.18.0"

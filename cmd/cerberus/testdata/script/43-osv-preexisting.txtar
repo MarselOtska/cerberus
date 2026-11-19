@@ -1,0 +1,28 @@
+# A package that was already vulnerable on the base branch is not the
+# change's doing: adding another dependency next to it adds no finding.
+[!exec:git] skip
+[!exec:gitleaks] skip
+[!exec:osv-scanner] skip
+
+mkosvdb $WORK/db npm $WORK/MAL-2026-1.json
+cd repo
+cp $WORK/lock.json package-lock.json
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/lock2.json package-lock.json
+exec git commit -q -am 'add a dependency'
+
+exec cerberus scan --base main --head change --osv-db $WORK/db
+! stdout 'osv/'
+stdout '^verdict: pass$'
+
+-- repo/README.md --
+# Project
+-- MAL-2026-1.json --
+{"schema_version":"1.6.0","id":"MAL-2026-1","modified":"2026-01-01T00:00:00Z","summary":"x","affected":[{"package":{"ecosystem":"npm","name":"evil-pkg"},"versions":["1.0.0"]}]}
+-- lock.json --
+{"name":"x","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"x","version":"1.0.0"},"node_modules/evil-pkg":{"version":"1.0.0"}}}
+-- lock2.json --
+{"name":"x","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"x","version":"1.0.0"},"node_modules/evil-pkg":{"version":"1.0.0"},"node_modules/left-pad":{"version":"1.3.0"}}}

@@ -1,6 +1,7 @@
 # A workflow that does not parse cannot be audited, so it blocks instead of
 # passing unread.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

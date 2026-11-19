@@ -1,6 +1,7 @@
 # The scanners compare against the merge base, the commit the diff starts from.
 # The tip of main says nothing about what this branch changed.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

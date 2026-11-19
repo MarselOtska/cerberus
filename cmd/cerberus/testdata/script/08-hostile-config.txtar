@@ -7,6 +7,7 @@
 # the plain run and leaves raw under core.quotepath=false.
 [windows] skip
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 chmod 755 ext.sh
 chmod 755 conv.sh
@@ -22,7 +23,7 @@ exec git add -A
 exec git commit -q -m 'edit agent instructions'
 
 exits 1 cerberus scan --dir sub
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 
 exec git config -f $WORK/hostile.cfg diff.external $WORK/ext.sh
 exec git config -f $WORK/hostile.cfg diff.evil.textconv $WORK/conv.sh
@@ -44,7 +45,7 @@ rm $WORK/ext-ran
 rm $WORK/conv-ran
 
 exits 1 cerberus scan --dir sub
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 ! exists $WORK/ext-ran
 ! exists $WORK/conv-ran
 

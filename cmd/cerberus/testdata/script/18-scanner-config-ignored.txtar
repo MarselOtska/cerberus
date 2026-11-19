@@ -1,5 +1,6 @@
 # The pull request cannot switch an audit off with a zizmor config of its own.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
@@ -26,6 +28,16 @@ const (
 	// mise.toml and .github/workflows/ci.yml.
 	pinnedZizmor     = "1.29.0"
 	pinnedActionlint = "1.7.12"
+	pinnedGitleaks   = "8.30.1"
+	pinnedOSV        = "2.7.1"
+
+	flagGitleaksVersion = "--version"
+	flagOSVVersion      = "--version"
+
+	problemNoDB       = "not configured"
+	problemDBMissing  = "directory does not exist"
+	problemDBUnusable = "is not a readable directory"
+	problemDBInRepo   = "is inside, or holds, the repository under review or the temporary directory"
 )
 
 // ToolVersion is what doctor reports about one scanner.
@@ -48,6 +60,74 @@ func (t ToolVersion) Missing() bool {
 type Inspection struct {
 	Isolation sandbox.Isolation
 	Tools     []ToolVersion
+	Database  Database
+}
+
+// Database is what doctor reports about the OSV database.
+type Database struct {
+	// Dir is the real path of the database, or the configured one when it
+	// cannot be resolved.
+	Dir string
+	// Problem is set when the database cannot be used at all.
+	Problem string
+	// Updated is when the oldest ecosystem file present was written; zero when
+	// none is.
+	Updated time.Time
+	// Ecosystems and Missing list the ecosystems with and without data.
+	Ecosystems, Missing []string
+}
+
+// Unusable reports a database a scan would stop on. One that is not configured
+// only skips the dependency check, with a note; one that is configured and
+// missing stops a scan that changes a lockfile.
+func (d Database) Unusable() bool {
+	return d.Problem == problemDBMissing || d.Problem == problemDBUnusable || d.Problem == problemDBInRepo
+}
+
+// inspectDatabase reads the database directory without running anything.
+func inspectDatabase(tools Tools) Database {
+	db := Database{Dir: tools.OSVDB, Problem: "", Updated: time.Time{}, Ecosystems: nil, Missing: nil}
+
+	if tools.OSVDB == "" {
+		db.Problem = problemNoDB
+
+		return db
+	}
+
+	dir, err := realDir(tools.OSVDB)
+	if err != nil {
+		db.Problem = problemDBUnusable
+		if errors.Is(err, fs.ErrNotExist) {
+			db.Problem = problemDBMissing
+		}
+
+		return db
+	}
+
+	db.Dir = dir
+
+	if holdsReview(tools.RepoDir, dir) {
+		db.Problem = problemDBInRepo
+
+		return db
+	}
+
+	for _, eco := range osvEcosystems {
+		info, err := os.Stat(osvZip(dir, eco))
+		if err != nil || !info.Mode().IsRegular() {
+			db.Missing = append(db.Missing, eco)
+
+			continue
+		}
+
+		db.Ecosystems = append(db.Ecosystems, eco)
+
+		if db.Updated.IsZero() || info.ModTime().Before(db.Updated) {
+			db.Updated = info.ModTime()
+		}
+	}
+
+	return db
 }
 
 // Inspect probes the sandbox and asks each scanner for its version. A scanner
@@ -70,14 +150,17 @@ func Inspect(ctx context.Context, tools Tools) (Inspection, error) {
 		return Inspection{}, fmt.Errorf("scanners: %w", err)
 	}
 
-	s := session{box: box, dir: dir, timeout: timeoutOf(tools)}
+	s := session{box: box, dir: dir, timeout: timeoutOf(tools), readOnly: nil}
 
 	return Inspection{
 		Isolation: box.Isolation(),
 		Tools: []ToolVersion{
 			s.version(ctx, tools, nameZizmor, tools.Zizmor, flagZizmorVersion, pinnedZizmor),
 			s.version(ctx, tools, nameActionlint, tools.Actionlint, flagActionlintVersion, pinnedActionlint),
+			s.version(ctx, tools, nameGitleaks, tools.Gitleaks, flagGitleaksVersion, pinnedGitleaks),
+			s.version(ctx, tools, nameOSVScanner, tools.OSVScanner, flagOSVVersion, pinnedOSV),
 		},
+		Database: inspectDatabase(tools),
 	}, nil
 }
 
@@ -127,9 +210,15 @@ func requirePinned(ctx context.Context, s session, bins binaries) error {
 	tools := []struct{ name, bin, flag, pinned string }{
 		{nameZizmor, bins.zizmor, flagZizmorVersion, pinnedZizmor},
 		{nameActionlint, bins.actionlint, flagActionlintVersion, pinnedActionlint},
+		{nameGitleaks, bins.gitleaks, flagGitleaksVersion, pinnedGitleaks},
+		{nameOSVScanner, bins.osv, flagOSVVersion, pinnedOSV},
 	}
 
 	for _, tool := range tools {
+		if tool.bin == "" {
+			continue
+		}
+
 		version, err := s.readVersion(ctx, tool.bin, tool.flag)
 		if err != nil {
 			return fmt.Errorf("%s: %w", tool.name, err)

@@ -1,6 +1,7 @@
 # A workflow that stays unparseable while its bytes change may hide anything in
 # the new bytes, so it is reported. Only identical bytes count as the same file.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

@@ -1,5 +1,6 @@
 # A new workflow with a template injection blocks the change.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

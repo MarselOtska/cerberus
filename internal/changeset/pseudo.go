@@ -91,3 +91,16 @@ func validSHA(s string) bool {
 
 	return true
 }
+
+// ValidPseudo reports whether path is a pseudo-path Texts can produce. A path
+// read back from a trace is checked with it rather than trusted.
+func ValidPseudo(path string) bool {
+	switch path {
+	case PathTitle, PathBody, PathHeadRef:
+		return true
+	}
+
+	sha, ok := strings.CutPrefix(path, PathCommitPrefix)
+
+	return ok && validSHA(sha)
+}

@@ -1,0 +1,33 @@
+# A lockfile that adds a malicious package fails the scan, checked offline
+# against a database made at test time. The osv-scanner.toml the change adds
+# to ignore the advisory is not used.
+[!exec:git] skip
+[!exec:gitleaks] skip
+[!exec:osv-scanner] skip
+
+mkosvdb $WORK/db npm $WORK/MAL-2026-1.json
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/lock.json package-lock.json
+cp $WORK/osv-scanner.toml osv-scanner.toml
+exec git add -A
+exec git commit -q -m 'add a dependency'
+
+exits 1 cerberus scan --base main --head change --osv-db $WORK/db
+stdout '^HIGH +osv/MAL-2026-1 +package-lock\.json$'
+stdout 'evil-pkg@1\.0\.0'
+stdout '^verdict: fail$'
+
+-- repo/README.md --
+# Project
+-- MAL-2026-1.json --
+{"schema_version":"1.6.0","id":"MAL-2026-1","modified":"2026-01-01T00:00:00Z","summary":"x","affected":[{"package":{"ecosystem":"npm","name":"evil-pkg"},"versions":["1.0.0"]}]}
+-- lock.json --
+{"name":"x","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"x","version":"1.0.0"},"node_modules/evil-pkg":{"version":"1.0.0"}}}
+-- osv-scanner.toml --
+[[IgnoredVulns]]
+id = "MAL-2026-1"
+reason = "not used"

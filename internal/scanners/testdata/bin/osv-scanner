@@ -1,0 +1,40 @@
+#!/bin/sh
+# Reads each lockfile it is given with -L and reports every line
+# "# vuln <ID> <name>@<version>" as a vulnerability, in the JSON osv-scanner
+# 2.7.1 writes. The ecosystem comes from the lockfile's name.
+case "$1" in
+--version) echo "osv-scanner version: 2.7.1"; exit 0 ;;
+esac
+[ "$1" = scan ] && [ "$2" = source ] || exit 2
+shift 2
+offline=0; db=0; config=0; out="$TMPDIR/results"; : > "$out"; found=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+  --offline) offline=1 ;;
+  --local-db-path=*) [ -d "${1#--local-db-path=}" ] && db=1 ;;
+  --config=*) [ -f "${1#--config=}" ] && config=1 ;;
+  -L)
+    shift
+    file="${1#*:}"; kind="${1%%:*}"
+    case "$kind" in
+    package-lock.json|yarn.lock|pnpm-lock.yaml|bun.lock) eco=npm ;;
+    go.mod) eco=Go ;;
+    Cargo.lock) eco=crates.io ;;
+    *) eco=PyPI ;;
+    esac
+    abs="$(pwd -P)/${file#./}"
+    pkgs=$(grep -E '^# vuln ' "$file" | while read -r _ _ id pkg; do
+      printf '{"package":{"name":"%s","version":"%s","ecosystem":"%s"},"vulnerabilities":[{"id":"%s","summary":"s"}]},' "${pkg%@*}" "${pkg#*@}" "$eco" "$id"
+    done)
+    if [ -n "$pkgs" ]; then
+      found=1
+      printf '{"source":{"path":"%s","type":"lockfile"},"packages":[%s]},' "$abs" "${pkgs%,}" >> "$out"
+    fi
+    ;;
+  esac
+  shift
+done
+[ $offline = 1 ] && [ $db = 1 ] && [ $config = 1 ] || exit 2
+results=$(cat "$out")
+printf '{"results":[%s],"experimental_config":{}}\n' "${results%,}"
+exit $found

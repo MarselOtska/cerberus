@@ -1,0 +1,27 @@
+# Without a database the dependencies are not checked, and the scan says so
+# instead of passing silently. A configured database that is not there stops
+# the scan: the operator asked for the check.
+[!exec:git] skip
+[!exec:gitleaks] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/lock.json package-lock.json
+exec git add -A
+exec git commit -q -m 'add a dependency'
+
+exec cerberus scan --base main --head change
+stdout '^note: dependencies were not checked for known vulnerabilities: no OSV database is configured \(--osv-db\)$'
+stdout '^verdict: pass$'
+
+exits 2 cerberus scan --base main --head change --osv-db $WORK/absent
+stderr 'osv database directory does not exist: the OSV database is missing or incomplete'
+! stdout .
+
+-- repo/README.md --
+# Project
+-- lock.json --
+{"name":"x","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"x","version":"1.0.0"},"node_modules/evil-pkg":{"version":"1.0.0"}}}

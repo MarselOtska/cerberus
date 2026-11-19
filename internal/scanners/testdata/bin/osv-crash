@@ -1,0 +1,5 @@
+#!/bin/sh
+case "$1" in
+--version) echo "osv-scanner version: 2.7.1"; exit 0 ;;
+esac
+exit 127

@@ -69,12 +69,19 @@ type Spec struct {
 	Path string
 	Args []string
 	// Dir is the absolute working directory, read-only under Landlock.
-	Dir       string
+	Dir string
+	// ReadOnly lists further absolute, clean directories the scanner may read,
+	// such as an offline vulnerability database. It may be empty.
+	ReadOnly  []string
 	Timeout   time.Duration
 	Limits    Limits
 	MaxStdout int64
 	MaxStderr int64
 }
+
+// maxReadOnly bounds Spec.ReadOnly. No scanner needs more than one extra
+// directory, and a short list keeps the helper's argv easy to check.
+const maxReadOnly = 4
 
 func (s Spec) validate() error {
 	l := s.Limits
@@ -86,7 +93,27 @@ func (s Spec) validate() error {
 		return ErrBadSpec
 	}
 
+	if !validReadOnly(s.ReadOnly) {
+		return ErrBadSpec
+	}
+
 	return nil
+}
+
+// validReadOnly accepts absolute, clean directories other than the root, which
+// would grant the whole file system.
+func validReadOnly(dirs []string) bool {
+	if len(dirs) > maxReadOnly {
+		return false
+	}
+
+	for _, d := range dirs {
+		if !filepath.IsAbs(d) || filepath.Clean(d) != d || d == string(filepath.Separator) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // validLimit accepts a limit the kernel will enforce. Zero is no limit at all,
@@ -157,6 +184,8 @@ type confinePaths struct {
 	input string
 	// scratch is the scanner's HOME and TMPDIR, the one place it may write.
 	scratch string
+	// readOnly are further directories the scanner may read, from Spec.ReadOnly.
+	readOnly []string
 }
 
 // helperCall is what the re-executed binary needs. It travels in argv because
@@ -179,8 +208,10 @@ func (h helperCall) encode() []string {
 		h.paths.binary,
 		h.paths.input,
 		h.paths.scratch,
-		strconv.Itoa(len(h.env)),
+		strconv.Itoa(len(h.paths.readOnly)),
 	}
+	out = append(out, h.paths.readOnly...)
+	out = append(out, strconv.Itoa(len(h.env)))
 	out = append(out, h.env...)
 
 	return append(out, h.argv...)
@@ -194,7 +225,9 @@ func decodeHelper(args []string) (helperCall, error) {
 		fixed   = numbers + paths + 1
 	)
 
-	if len(args) < fixed {
+	// The read-only count follows the fixed paths, then those paths, then the
+	// environment count: a vector too short for any of them is refused.
+	if len(args) < fixed+1 {
 		return helperCall{}, ErrBadSpec
 	}
 
@@ -209,19 +242,40 @@ func decodeHelper(args []string) (helperCall, error) {
 		values[i] = v
 	}
 
-	count, err := strconv.Atoi(args[fixed-1])
-	if err != nil || count < 0 || count >= len(args)-fixed {
+	readOnly, rest, ok := counted(args[fixed-1:])
+	if !ok || !validReadOnly(readOnly) {
 		return helperCall{}, ErrBadSpec
 	}
 
-	rest := args[fixed:]
+	env, argv, ok := counted(rest)
+	if !ok || len(argv) == 0 {
+		return helperCall{}, ErrBadSpec
+	}
 
 	return helperCall{
 		limits: Limits{CPUSeconds: values[0], MemoryBytes: values[1], FileSizeBytes: values[2], Processes: values[3]},
-		paths:  confinePaths{binary: args[numbers], input: args[numbers+1], scratch: args[numbers+2]},
-		env:    rest[:count],
-		argv:   rest[count:],
+		paths: confinePaths{
+			binary: args[numbers], input: args[numbers+1], scratch: args[numbers+2],
+			readOnly: readOnly,
+		},
+		env:  env,
+		argv: argv,
 	}, nil
+}
+
+// counted splits a decimal count off the front of args and returns that many
+// values and what follows them.
+func counted(args []string) (values, rest []string, ok bool) {
+	if len(args) == 0 {
+		return nil, nil, false
+	}
+
+	n, err := strconv.Atoi(args[0])
+	if err != nil || n < 0 || n > len(args)-1 {
+		return nil, nil, false
+	}
+
+	return args[1 : 1+n], args[1+n:], true
 }
 
 // cappedBuffer keeps the first limit bytes and swallows the rest, so a noisy

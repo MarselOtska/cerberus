@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
+	"github.com/MarselOtska/cerberus/internal/changeset"
 	"github.com/MarselOtska/cerberus/internal/classify"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
@@ -63,13 +64,20 @@ var (
 	ErrScannerFailed = errors.New("scanner failed")
 	// ErrMalformedOutput means a scanner printed something unreadable.
 	ErrMalformedOutput = errors.New("scanner output is malformed")
-	// ErrTree means the commit's workflows could not be written out for scanning.
-	ErrTree = errors.New("workflows cannot be prepared for scanning")
-	// ErrTooLarge means the commit's workflows exceed the scan's caps.
-	ErrTooLarge = errors.New("workflows exceed the scanner caps")
+	// ErrTree means the commit's changed files could not be written out for scanning.
+	ErrTree = errors.New("changed files cannot be prepared for scanning")
+	// ErrTooLarge means the change has more files or bytes than a scan takes.
+	ErrTooLarge = errors.New("the change exceeds the scanner caps")
+	// ErrDatabaseMissing means --osv-db names a directory that does not exist or
+	// lacks an ecosystem the change needs.
+	ErrDatabaseMissing = errors.New("the OSV database is missing or incomplete")
 	// ErrScannerInRepo means a scanner binary lies inside the repository under
 	// review, where the change being reviewed could have chosen it.
 	ErrScannerInRepo = errors.New("scanner binary is inside the repository under review")
+	// ErrDatabaseInRepo means the OSV database lies inside the repository under
+	// review, where the change could have written it, or holds that repository
+	// or the temporary directory, which the sandbox would then grant whole.
+	ErrDatabaseInRepo = errors.New("the OSV database is inside, or holds, the repository under review or the temporary directory")
 	// ErrSandboxDegraded means full isolation was required and is not available.
 	ErrSandboxDegraded = errors.New("sandbox isolation is degraded on this machine (run cerberus doctor for details)")
 	// ErrVersionMismatch means a scanner did not report the version this build pins.
@@ -80,6 +88,11 @@ var (
 type Tools struct {
 	Zizmor     string
 	Actionlint string
+	Gitleaks   string
+	OSVScanner string
+	// OSVDB is the offline OSV database directory. Empty skips the dependency
+	// check with a note; Cerberus never downloads a database.
+	OSVDB string
 	// Timeout bounds each scanner run; zero means the default.
 	Timeout time.Duration
 	// RepoDir is the repository under review. A scanner binary inside it is
@@ -103,6 +116,8 @@ type Input struct {
 	Changed []review.Untrusted
 	// Renames maps the changed paths that moved to where they were in Base.
 	Renames []Rename
+	// Texts is the pull request text outside the diff, as pseudo-files.
+	Texts []changeset.Text
 	// Base and Head are the two sides of the change.
 	Base, Head Tree
 }
@@ -114,23 +129,38 @@ type Report struct {
 	Degraded bool
 	// Skipped is true when the user turned the scanners off.
 	Skipped bool
+	// Secrets holds every secret gitleaks found on either side, old ones too, so
+	// that whatever quotes the change can mask them. It is never printed.
+	Secrets []review.Untrusted
+	// Notes are fixed sentences about what was not scanned and why.
+	Notes []string
+	// Withheld lists the paths, on either side, whose content no secret scan
+	// read, sorted. Nothing could mask a secret in them, so a trace must not
+	// hold their content.
+	Withheld []review.Untrusted
 }
 
-// Run scans the changed workflows and reports the findings head has and base
-// does not. A change that touches none needs no scanner and returns an empty
-// report. Any scanner failure is an error, with no partial findings, so the
-// caller can fail closed.
+// Run scans the change and reports the findings head has and base does not:
+// zizmor and actionlint on the changed workflows, gitleaks on every changed file
+// and on the pull request text. A change with nothing to scan needs no scanner
+// and returns an empty report. Any scanner failure is an error, with no partial
+// findings, so the caller can fail closed. The findings come back unmasked,
+// with the evidence of each withheld path replaced: the caller masks them with
+// Secrets once, beside the rules' findings. A second pass nested the
+// placeholders (review round 4).
 func Run(ctx context.Context, tools Tools, in Input) (Report, error) {
-	files, err := targets(in)
+	p, err := planRun(tools, in)
 	if err != nil {
 		return Report{}, err
 	}
 
-	if len(files) == 0 {
-		return Report{Findings: nil, Degraded: false, Skipped: false}, nil
+	files, leaks, deps, db, notes := p.files, p.leaks, p.deps, p.db, p.notes
+
+	if len(files) == 0 && len(leaks.head) == 0 && len(leaks.unscanned) == 0 && len(deps.head) == 0 {
+		return Report{Findings: p.unchecked, Degraded: false, Skipped: false, Secrets: nil, Notes: notes, Withheld: untrusted(leaks.withheld)}, nil
 	}
 
-	bins, err := resolveAll(tools)
+	bins, err := resolveAll(tools, needs{workflows: len(files) > 0, leaks: len(leaks.head) > 0, deps: len(deps.head) > 0})
 	if err != nil {
 		return Report{}, err
 	}
@@ -140,46 +170,135 @@ func Run(ctx context.Context, tools Tools, in Input) (Report, error) {
 		return Report{}, fmt.Errorf("scanners: %w", err)
 	}
 
-	dir, err := os.MkdirTemp("", "cerberus-scan-")
+	dir, err := scratchDir()
 	if err != nil {
-		return Report{}, fmt.Errorf("scanners: %w", err)
+		return Report{}, err
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	// The real directory, because Landlock rules follow it and macOS links /tmp.
-	dir, err = filepath.EvalSymlinks(dir)
-	if err != nil {
-		return Report{}, fmt.Errorf("scanners: %w", err)
+	at := func(name string) session {
+		return session{box: box, dir: filepath.Join(dir, name), timeout: timeoutOf(tools), readOnly: nil}
 	}
 
-	if err := requirePinned(ctx, session{box: box, dir: dir, timeout: timeoutOf(tools)}, bins); err != nil {
+	if err := requirePinned(ctx, session{box: box, dir: dir, timeout: timeoutOf(tools), readOnly: nil}, bins); err != nil {
 		return Report{}, err
 	}
 
+	var findings []review.Finding
+
+	if len(files) > 0 {
+		findings, err = scanWorkflows(ctx, bins, at, in, files)
+		if err != nil {
+			return Report{}, err
+		}
+	}
+
+	leaked, secrets, err := scanLeaks(ctx, bins.gitleaks, at("leaks-head"), at("leaks-base"), &leaks)
+	if err != nil {
+		return Report{}, err
+	}
+
+	findings = append(findings, leaked...)
+
+	if len(deps.head) > 0 {
+		vulnerable, err := scanDeps(ctx, bins.osv, db, at("deps-head"), at("deps-base"), deps)
+		if err != nil {
+			return Report{}, err
+		}
+
+		findings = append(findings, vulnerable...)
+	}
+
+	findings = append(findings, p.unchecked...)
+	slices.SortStableFunc(findings, compareFindings)
+
+	withheld := untrusted(leaks.withheld)
+	WithholdEvidence(findings, withheld)
+
+	return Report{
+		Findings: findings, Degraded: len(box.Isolation().Degraded) > 0, Skipped: false,
+		Secrets: secrets, Notes: notes, Withheld: withheld,
+	}, nil
+}
+
+// runPlan is what Run scans before any scanner starts.
+type runPlan struct {
+	files []string
+	leaks leakPlan
+	deps  depPlan
+	// unchecked are the deps findings on changed dependency files no scanner
+	// reads.
+	unchecked []review.Finding
+	db        string
+	notes     []string
+}
+
+// planRun lists the files each scanner reads and checks the OSV database, so
+// an input the scanners cannot take fails before any of them runs.
+func planRun(tools Tools, in Input) (runPlan, error) {
+	files, err := targets(in)
+	if err != nil {
+		return runPlan{}, err
+	}
+
+	leaks, err := planLeaks(in)
+	if err != nil {
+		return runPlan{}, err
+	}
+
+	deps, unchecked, err := planDeps(in)
+	if err != nil {
+		return runPlan{}, err
+	}
+
+	slices.SortStableFunc(unchecked, compareFindings)
+
+	db, deps, notes, err := osvDatabase(tools, deps)
+	if err != nil {
+		return runPlan{}, err
+	}
+
+	return runPlan{files: files, leaks: leaks, deps: deps, unchecked: unchecked, db: db, notes: notes}, nil
+}
+
+// scratchDir makes the directory a run writes its inputs into, by its real
+// path, because Landlock rules follow it and macOS links /tmp.
+func scratchDir() (string, error) {
+	dir, err := os.MkdirTemp("", "cerberus-scan-")
+	if err != nil {
+		return "", fmt.Errorf("scanners: %w", err)
+	}
+
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		_ = os.RemoveAll(dir)
+
+		return "", fmt.Errorf("scanners: %w", err)
+	}
+
+	return resolved, nil
+}
+
+// scanWorkflows runs zizmor and actionlint on both sides of the changed
+// workflows and subtracts base from head.
+func scanWorkflows(ctx context.Context, bins binaries, at func(string) session, in Input, files []string) ([]review.Finding, error) {
 	headsOf := basePaths(in, files)
 
-	head, err := prepare(session{box: box, dir: filepath.Join(dir, "head"), timeout: timeoutOf(tools)}, in.Head, files)
+	head, err := prepare(at("head"), in.Head, files)
 	if err != nil {
-		return Report{}, err
+		return nil, err
 	}
 
-	base, err := prepare(session{box: box, dir: filepath.Join(dir, "base"), timeout: timeoutOf(tools)}, in.Base, sortedKeys(headsOf))
+	base, err := prepare(at("base"), in.Base, sortedKeys(headsOf))
 	if err != nil {
-		return Report{}, err
+		return nil, err
 	}
 
-	canary := session{box: box, dir: filepath.Join(dir, "canary"), timeout: timeoutOf(tools)}
-
-	if err := scanAll(ctx, bins, canary, []*view{head, base}); err != nil {
-		return Report{}, err
+	if err := scanAll(ctx, bins, at("canary"), []*view{head, base}); err != nil {
+		return nil, err
 	}
 
-	findings, err := differential(head, base, headsOf)
-	if err != nil {
-		return Report{}, err
-	}
-
-	return Report{Findings: findings, Degraded: len(box.Isolation().Degraded) > 0, Skipped: false}, nil
+	return differential(head, base, headsOf)
 }
 
 // differential normalizes both sides and subtracts base from head.
@@ -202,11 +321,14 @@ type session struct {
 	box     *sandbox.Sandbox
 	dir     string
 	timeout time.Duration
+	// readOnly lists directories outside dir the scanner may read.
+	readOnly []string
 }
 
-// binaries are the resolved scanner paths.
+// binaries are the resolved scanner paths. A scanner the change does not need
+// is empty and is neither looked up nor run.
 type binaries struct {
-	zizmor, actionlint string
+	zizmor, actionlint, gitleaks, osv string
 }
 
 // view is one side of the change and what the scanners said about it. Each
@@ -424,7 +546,7 @@ func (v *view) runActionlint(ctx context.Context, bin string) error {
 }
 
 func (s session) exec(ctx context.Context, bin string, args []string) (sandbox.Result, error) {
-	res, err := s.box.Run(ctx, spec(bin, args, s.dir, s.timeout))
+	res, err := s.box.Run(ctx, spec(bin, args, s))
 	if err != nil {
 		return sandbox.Result{}, fmt.Errorf("run: %w", err)
 	}
@@ -432,12 +554,13 @@ func (s session) exec(ctx context.Context, bin string, args []string) (sandbox.R
 	return res, nil
 }
 
-func spec(bin string, args []string, dir string, timeout time.Duration) sandbox.Spec {
+func spec(bin string, args []string, s session) sandbox.Spec {
 	return sandbox.Spec{
-		Path:    bin,
-		Args:    args,
-		Dir:     dir,
-		Timeout: timeout,
+		Path:     bin,
+		Args:     args,
+		Dir:      s.dir,
+		ReadOnly: s.readOnly,
+		Timeout:  s.timeout,
 		Limits: sandbox.Limits{
 			CPUSeconds:    limitCPUSeconds,
 			MemoryBytes:   limitMemory,
@@ -668,19 +791,41 @@ func writeFile(root *os.Root, name, content string) error {
 	return nil
 }
 
-// resolveAll finds both scanners.
-func resolveAll(tools Tools) (binaries, error) {
-	zizmor, err := resolve(tools.Zizmor, nameZizmor, tools.RepoDir)
-	if err != nil {
-		return binaries{}, err
+// needs says which scanners a change needs.
+type needs struct {
+	workflows, leaks, deps bool
+}
+
+// resolveAll finds the scanners the change needs.
+func resolveAll(tools Tools, need needs) (binaries, error) {
+	var (
+		bins binaries
+		err  error
+	)
+
+	if need.workflows {
+		if bins.zizmor, err = resolve(tools.Zizmor, nameZizmor, tools.RepoDir); err != nil {
+			return binaries{}, err
+		}
+
+		if bins.actionlint, err = resolve(tools.Actionlint, nameActionlint, tools.RepoDir); err != nil {
+			return binaries{}, err
+		}
 	}
 
-	actionlint, err := resolve(tools.Actionlint, nameActionlint, tools.RepoDir)
-	if err != nil {
-		return binaries{}, err
+	if need.leaks {
+		if bins.gitleaks, err = resolve(tools.Gitleaks, nameGitleaks, tools.RepoDir); err != nil {
+			return binaries{}, err
+		}
 	}
 
-	return binaries{zizmor: zizmor, actionlint: actionlint}, nil
+	if need.deps {
+		if bins.osv, err = resolve(tools.OSVScanner, nameOSVScanner, tools.RepoDir); err != nil {
+			return binaries{}, err
+		}
+	}
+
+	return bins, nil
 }
 
 // resolve finds a scanner's binary and returns the real file, because the sandbox
@@ -740,4 +885,17 @@ func insideRepo(repoDir, bin string) bool {
 			return false
 		}
 	}
+}
+
+func untrusted(raw []string) []review.Untrusted {
+	if len(raw) == 0 {
+		return nil
+	}
+
+	out := make([]review.Untrusted, 0, len(raw))
+	for _, r := range raw {
+		out = append(out, review.NewUntrusted(r))
+	}
+
+	return out
 }

@@ -1,6 +1,7 @@
 # A scanner at another version than the pinned one is refused, so a swapped binary
 # cannot print a clean result. The version it claims is not repeated.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 chmod 755 bin/zizmor
 chmod 755 bin/actionlint

@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/MarselOtska/cerberus/internal/changeset"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/scanners/sarif"
 )
@@ -301,8 +302,23 @@ func Message(id string) string {
 		return ""
 	}
 
-	if id == ruleNotAudited {
+	switch id {
+	case ruleNotAudited:
 		return messageNotAudited
+	case RuleNotScanned:
+		return messageNotScanned
+	case ruleNoLockfile:
+		return messageNoLockfile
+	case ruleUnsupported:
+		return messageUnsupported
+	}
+
+	if rule, ok := strings.CutPrefix(id, prefixGitleaks); ok {
+		return "gitleaks rule " + rule + " matched a secret"
+	}
+
+	if advisory, ok := strings.CutPrefix(id, prefixOSV); ok {
+		return "osv-scanner: a dependency the change adds has advisory " + advisory + ", see " + osvDocs + advisory
 	}
 
 	if audit, ok := strings.CutPrefix(id, prefixZizmor); ok {
@@ -317,7 +333,25 @@ func Message(id string) string {
 // scanned tree, and the severity the adapters assign where that severity is fixed.
 // zizmor rates its other audits itself, so any severity stands for those.
 func ValidFinding(ruleID, file string, line int, severity review.Severity) bool {
-	if !ValidRuleID(ruleID) || line < 1 || line > maxLine || file == "." || !isSafePath(file) {
+	if !ValidRuleID(ruleID) || line < 0 || line > maxLine {
+		return false
+	}
+
+	if strings.HasPrefix(ruleID, prefixGitleaks) {
+		return validLeak(file, severity)
+	}
+
+	if strings.HasPrefix(ruleID, prefixDeps) {
+		return validUnchecked(ruleID, file, line, severity)
+	}
+
+	if advisory, ok := strings.CutPrefix(ruleID, prefixOSV); ok {
+		_, lockfile := lockfileOf(file)
+
+		return line == 0 && file != "." && isSafePath(file) && lockfile && severity == osvSeverity(advisory)
+	}
+
+	if line < 1 || file == "." || !isSafePath(file) {
 		return false
 	}
 
@@ -328,12 +362,33 @@ func ValidFinding(ruleID, file string, line int, severity review.Severity) bool 
 	return severity == review.SeverityHigh || severity == review.SeverityMedium || severity == review.SeverityLow
 }
 
-// ValidRuleID reports whether id is a rule ID this package can produce.
-func ValidRuleID(id string) bool {
-	rest, ok := strings.CutPrefix(id, prefixZizmor)
-	if !ok {
-		rest, ok = strings.CutPrefix(id, prefixActionlint)
+// validLeak checks a gitleaks finding, which may be about pull request text and
+// has line 0 when its rule matched only the file name.
+func validLeak(file string, severity review.Severity) bool {
+	if !changeset.ValidPseudo(file) && (file == "." || !isSafePath(file)) {
+		return false
 	}
 
-	return ok && isIdent(rest)
+	// A file gitleaks could not read is as severe as a leak, so every gitleaks
+	// finding is High.
+	return severity == review.SeverityHigh
+}
+
+// ValidRuleID reports whether id is a rule ID this package can produce.
+func ValidRuleID(id string) bool {
+	if id == ruleNoLockfile || id == ruleUnsupported {
+		return true
+	}
+
+	if advisory, ok := strings.CutPrefix(id, prefixOSV); ok {
+		return validOSVID(advisory)
+	}
+
+	for _, prefix := range []string{prefixZizmor, prefixActionlint, prefixGitleaks} {
+		if rest, ok := strings.CutPrefix(id, prefix); ok {
+			return isIdent(rest)
+		}
+	}
+
+	return false
 }

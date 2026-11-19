@@ -411,6 +411,10 @@ func TestRunRejectsBadSpec(t *testing.T) {
 		{name: "memory limit means unlimited", mutate: func(s *Spec) { s.Limits.MemoryBytes = math.MaxInt64 }},
 		{name: "file size limit out of range", mutate: func(s *Spec) { s.Limits.FileSizeBytes = math.MaxInt64 + 1 }},
 		{name: "process limit means unlimited", mutate: func(s *Spec) { s.Limits.Processes = math.MaxUint64 }},
+		{name: "relative read-only path", mutate: func(s *Spec) { s.ReadOnly = []string{"db"} }},
+		{name: "unclean read-only path", mutate: func(s *Spec) { s.ReadOnly = []string{"/opt/../etc"} }},
+		{name: "root as read-only path", mutate: func(s *Spec) { s.ReadOnly = []string{"/"} }},
+		{name: "too many read-only paths", mutate: func(s *Spec) { s.ReadOnly = []string{"/a", "/b", "/c", "/d", "/e"} }},
 	}
 
 	for _, tc := range tests {
@@ -478,14 +482,34 @@ func TestCommandGrantsTheBinaryAlone(t *testing.T) {
 	}
 }
 
+// The read-only paths of a spec reach the helper, and nothing else is added.
+func TestCommandGrantsReadOnlyPaths(t *testing.T) {
+	t.Parallel()
+
+	sp := Spec{Dir: "/tmp/in", ReadOnly: []string{"/var/db/osv"}, Limits: Limits{CPUSeconds: 1, MemoryBytes: 2, FileSizeBytes: 3, Processes: 4}}
+	cmd := box(t).command(t.Context(), "/opt/tools/bin/osv-scanner", sp, "/tmp/scratch")
+
+	call, err := decodeHelper(cmd.Args[2:])
+	if err != nil {
+		t.Fatalf("decodeHelper() error = %v", err)
+	}
+
+	if diff := cmp.Diff([]string{"/var/db/osv"}, call.paths.readOnly); diff != "" {
+		t.Errorf("read-only paths (-want +got):\n%s", diff)
+	}
+}
+
 func TestHelperCallRoundTrip(t *testing.T) {
 	t.Parallel()
 
 	want := helperCall{
 		limits: Limits{CPUSeconds: 1, MemoryBytes: 2, FileSizeBytes: 3, Processes: 4},
-		paths:  confinePaths{binary: "/opt/bin/scanner", input: "/tmp/in", scratch: "/tmp/scratch"},
-		env:    []string{"PATH=/usr/bin", "HOME=/tmp"},
-		argv:   []string{"/bin/scanner", "--flag", "", "./--odd name"},
+		paths: confinePaths{
+			binary: "/opt/bin/scanner", input: "/tmp/in", scratch: "/tmp/scratch",
+			readOnly: []string{"/var/db/osv", "/opt/data"},
+		},
+		env:  []string{"PATH=/usr/bin", "HOME=/tmp"},
+		argv: []string{"/bin/scanner", "--flag", "", "./--odd name"},
 	}
 
 	got, err := decodeHelper(want.encode()[1:])
@@ -507,18 +531,22 @@ func TestDecodeHelperRejects(t *testing.T) {
 	}{
 		{name: "empty", args: nil},
 		{name: "short", args: []string{"1", "2", "3"}},
-		{name: "limit not a number", args: []string{"x", "2", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "zero cpu limit", args: []string{"0", "2", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "zero memory limit", args: []string{"1", "0", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "zero file size limit", args: []string{"1", "2", "0", "4", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "zero process limit", args: []string{"1", "2", "3", "0", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "limit is rlim infinity on linux", args: []string{"18446744073709551615", "2", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "limit is rlim infinity on darwin", args: []string{"1", "9223372036854775807", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "limit past int64", args: []string{"1", "2", "9223372036854775808", "4", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "limit past uint64", args: []string{"1", "2", "3", "18446744073709551616", "/b", "/i", "/s", "0", "/bin/a"}},
-		{name: "negative env count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "-1", "/bin/a"}},
-		{name: "env count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "9", "/bin/a"}},
-		{name: "no command", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "1", "A=b"}},
+		{name: "limit not a number", args: []string{"x", "2", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "zero cpu limit", args: []string{"0", "2", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "zero memory limit", args: []string{"1", "0", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "zero file size limit", args: []string{"1", "2", "0", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "zero process limit", args: []string{"1", "2", "3", "0", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "limit is rlim infinity on linux", args: []string{"18446744073709551615", "2", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "limit is rlim infinity on darwin", args: []string{"1", "9223372036854775807", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "limit past int64", args: []string{"1", "2", "9223372036854775808", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "limit past uint64", args: []string{"1", "2", "3", "18446744073709551616", "/b", "/i", "/s", "0", "0", "/bin/a"}},
+		{name: "negative env count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "0", "-1", "/bin/a"}},
+		{name: "env count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "0", "9", "/bin/a"}},
+		{name: "no command", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "0", "1", "A=b"}},
+		{name: "negative read-only count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "-1", "0", "/bin/a"}},
+		{name: "read-only count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "9", "0", "/bin/a"}},
+		{name: "read-only count past the limit", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "5", "/1", "/2", "/3", "/4", "/5", "0", "/bin/a"}},
+		{name: "relative read-only path", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "1", "db", "0", "/bin/a"}},
 	}
 
 	for _, tc := range tests {

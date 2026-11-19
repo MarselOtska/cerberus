@@ -1,5 +1,6 @@
 # The pull request cannot silence a scanner with a comment of its own.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

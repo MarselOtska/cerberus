@@ -4,6 +4,7 @@
 # zero-width space of 03-hidden-unicode that way, and each scan still finds
 # it: an agent file git calls binary is read whole from the head commit.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 # .gitattributes "CLAUDE.md -diff", added by the change.
 cd $WORK/nodiff
@@ -18,7 +19,7 @@ exec git commit -q -m 'edit claude'
 exec git diff main...change
 stdout 'Binary files a/CLAUDE.md and b/CLAUDE.md differ'
 exits 1 cerberus scan
-cmp stdout $WORK/want-attr.txt
+cmpscan stdout $WORK/want-attr.txt
 ! stdout '\x{200b}'
 
 # .gitattributes "* binary", added by the change.
@@ -34,7 +35,7 @@ exec git commit -q -m 'edit claude'
 exec git diff main...change
 stdout 'Binary files a/CLAUDE.md and b/CLAUDE.md differ'
 exits 1 cerberus scan
-cmp stdout $WORK/want-attr.txt
+cmpscan stdout $WORK/want-attr.txt
 ! stdout '\x{200b}'
 
 # One NUL byte on a line of its own, no .gitattributes. The NUL is a control
@@ -49,7 +50,7 @@ exec git commit -q -am 'edit claude'
 exec git diff main...change
 stdout 'Binary files a/CLAUDE.md and b/CLAUDE.md differ'
 exits 1 cerberus scan
-cmp stdout $WORK/want-nul.txt
+cmpscan stdout $WORK/want-nul.txt
 ! stdout '\x{200b}'
 
 -- nodiff/CLAUDE.md --

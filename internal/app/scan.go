@@ -132,91 +132,56 @@ func scanRefs(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Ou
 }
 
 // collect reads the change, runs the scanners and the rules over it and
-// decides. The trees
-// are closed when it returns, after their errors have been checked.
+// decides. The trees are closed when it returns, after their errors have been
+// checked.
 func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, opt ScanOptions) (trace, error) {
-	diff, err := repo.Diff(ctx, baseOID, headOID)
-	if err != nil {
-		return trace{}, fmt.Errorf("diff: %w", err)
-	}
-
-	parsed, err := changeset.Parse(bytes.NewReader(diff))
-	if err != nil {
-		return trace{}, fmt.Errorf("diff: %w", err)
-	}
-
-	commits, err := repo.Commits(ctx, baseOID, headOID)
-	if err != nil {
-		return trace{}, fmt.Errorf("commits: %w", err)
-	}
-
-	texts, err := commitTexts(commits)
+	diff, parsed, commits, texts, err := readChange(ctx, repo, baseOID, headOID)
 	if err != nil {
 		return trace{}, err
 	}
 
-	// CODEOWNERS comes from the base tip, as GitHub reads it from the base
-	// branch, so the change cannot pick its own reviewers.
-	baseTree, err := repo.Tree(ctx, baseOID)
+	trees, err := openTrees(ctx, repo, baseOID, headOID)
 	if err != nil {
-		return trace{}, fmt.Errorf("base tree: %w", err)
+		return trace{}, err
 	}
-	defer baseTree.Close()
+	defer trees.close()
 
-	headTree, err := repo.Tree(ctx, headOID)
-	if err != nil {
-		return trace{}, fmt.Errorf("head tree: %w", err)
-	}
-	defer headTree.Close()
-
-	// The scanners compare against the commit the diff starts from. The base tip
-	// also holds what the target branch did since, which this change did not do.
-	mergeBase, err := repo.MergeBase(ctx, baseOID, headOID)
-	if err != nil {
-		return trace{}, fmt.Errorf("merge base: %w", err)
-	}
-
-	startTree, err := repo.Tree(ctx, mergeBase)
-	if err != nil {
-		return trace{}, fmt.Errorf("merge base tree: %w", err)
-	}
-	defer startTree.Close()
-
-	in := rules.Input{Diff: parsed, Text: texts, Base: baseTree, Head: headTree, Fork: false}
+	in := rules.Input{Diff: parsed, Text: texts, Base: trees.base, Head: trees.head, Fork: false}
 
 	var log *readLog
 	if opt.Trace != "" {
 		log = newReadLog()
-		in.Base = recordingTree{side: sideBase, tree: baseTree, log: log}
-		in.Head = recordingTree{side: sideHead, tree: headTree, log: log}
+		in.Base = recordingTree{side: sideBase, tree: trees.base, log: log}
+		in.Head = recordingTree{side: sideHead, tree: trees.head, log: log}
 	}
 
 	// The scanners read the trees themselves: reads.json records what the rules
 	// asked, and replay gets the scanners' results from their own trace file.
-	scanned, err := runScanners(ctx, opt, parsed, startTree, headTree)
+	scanned, err := runScanners(ctx, opt, parsed, texts, trees.start, trees.head)
 	if err != nil {
+		// A failed tree read makes a scanner see a file as missing; the tree's
+		// own error says why, such as a blob over the cap.
+		if terr := trees.err(ctx); terr != nil {
+			return trace{}, terr
+		}
+
 		return trace{}, err
 	}
 
 	findings, outcome := evaluate(in, scanned.Findings, opt.FailOn)
 
-	// A tree answers "not found" once a read fails, so the findings are only
-	// trustworthy if neither tree failed (T1). The context is checked first
-	// because a timeout surfaces in the trees as a broken pipe.
-	if err := ctx.Err(); err != nil {
-		return trace{}, fmt.Errorf("scan: %w", err)
-	}
+	// A rule can quote a line that holds a secret gitleaks found, so every
+	// finding is masked, not only the scanners'. A line from a file no secret
+	// scan read cannot be masked, so it is withheld. The verdict is already made.
+	// This is the one place findings are masked: evaluate copied the scanners'
+	// findings, so both lists are masked here, once each, and the trace writes
+	// them as they are.
+	scanners.WithholdEvidence(findings, scanned.Withheld)
+	scanners.MaskFindings(findings, scanned.Secrets)
+	scanners.MaskFindings(scanned.Findings, scanned.Secrets)
 
-	if err := baseTree.Err(); err != nil {
-		return trace{}, fmt.Errorf("base tree: %w", err)
-	}
-
-	if err := headTree.Err(); err != nil {
-		return trace{}, fmt.Errorf("head tree: %w", err)
-	}
-
-	if err := startTree.Err(); err != nil {
-		return trace{}, fmt.Errorf("merge base tree: %w", err)
+	if err := trees.err(ctx); err != nil {
+		return trace{}, err
 	}
 
 	tr := trace{
@@ -227,6 +192,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		diff:     diff,
 		commits:  commits,
 		reads:    nil,
+		secrets:  scanned.Secrets,
 		scanned:  scanned,
 		findings: findings,
 		outcome:  outcome,
@@ -238,14 +204,119 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 	return tr, nil
 }
 
-// runScanners scans the workflows the change adds or modifies. A deleted file
-// has nothing left to scan. An error here ends the review (D6).
-func runScanners(ctx context.Context, opt ScanOptions, diff changeset.Diff, base, head scanners.Tree) (scanners.Report, error) {
-	if opt.NoScanners {
-		return scanners.Report{Findings: nil, Degraded: false, Skipped: true}, nil
+// readChange reads the diff and the commits of the change.
+func readChange(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string) ([]byte, changeset.Diff, []changeset.Commit, []changeset.Text, error) {
+	diff, err := repo.Diff(ctx, baseOID, headOID)
+	if err != nil {
+		return nil, changeset.Diff{}, nil, nil, fmt.Errorf("diff: %w", err)
 	}
 
-	found, err := scanners.Run(ctx, opt.Scanners, scannerInput(diff, base, head))
+	parsed, err := changeset.Parse(bytes.NewReader(diff))
+	if err != nil {
+		return nil, changeset.Diff{}, nil, nil, fmt.Errorf("diff: %w", err)
+	}
+
+	commits, err := repo.Commits(ctx, baseOID, headOID)
+	if err != nil {
+		return nil, changeset.Diff{}, nil, nil, fmt.Errorf("commits: %w", err)
+	}
+
+	texts, err := commitTexts(commits)
+	if err != nil {
+		return nil, changeset.Diff{}, nil, nil, err
+	}
+
+	return diff, parsed, commits, texts, nil
+}
+
+// scanTrees are the three trees a scan reads.
+type scanTrees struct {
+	// base is the base tip. CODEOWNERS comes from it, as GitHub reads it from
+	// the base branch, so the change cannot pick its own reviewers.
+	base *gitrepo.Tree
+	// head is the head of the change.
+	head *gitrepo.Tree
+	// start is the merge base, which the scanners compare against: it is the
+	// commit the diff starts from. The base tip also holds what the target
+	// branch did since, which this change did not do.
+	start *gitrepo.Tree
+}
+
+// openTrees opens the base, head and merge-base trees. On an error the trees
+// already open are closed.
+func openTrees(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string) (scanTrees, error) {
+	var t scanTrees
+
+	var err error
+
+	if t.base, err = repo.Tree(ctx, baseOID); err != nil {
+		return scanTrees{}, fmt.Errorf("base tree: %w", err)
+	}
+
+	if t.head, err = repo.Tree(ctx, headOID); err != nil {
+		t.close()
+
+		return scanTrees{}, fmt.Errorf("head tree: %w", err)
+	}
+
+	mergeBase, err := repo.MergeBase(ctx, baseOID, headOID)
+	if err != nil {
+		t.close()
+
+		return scanTrees{}, fmt.Errorf("merge base: %w", err)
+	}
+
+	if t.start, err = repo.Tree(ctx, mergeBase); err != nil {
+		t.close()
+
+		return scanTrees{}, fmt.Errorf("merge base tree: %w", err)
+	}
+
+	return t, nil
+}
+
+// close closes the trees that are open.
+func (t scanTrees) close() {
+	for _, tree := range []*gitrepo.Tree{t.base, t.head, t.start} {
+		if tree != nil {
+			tree.Close()
+		}
+	}
+}
+
+// err says whether every read succeeded. A tree answers "not found" once a read
+// fails, so the findings are only trustworthy if no tree failed (T1). The
+// context is checked first because a timeout surfaces in the trees as a broken
+// pipe.
+func (t scanTrees) err(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("scan: %w", err)
+	}
+
+	if err := t.base.Err(); err != nil {
+		return fmt.Errorf("base tree: %w", err)
+	}
+
+	if err := t.head.Err(); err != nil {
+		return fmt.Errorf("head tree: %w", err)
+	}
+
+	if err := t.start.Err(); err != nil {
+		return fmt.Errorf("merge base tree: %w", err)
+	}
+
+	return nil
+}
+
+// runScanners scans the files the change adds or modifies, and the commit
+// messages for secrets. A deleted file has nothing left to scan. An error here
+// ends the review (D6).
+func runScanners(ctx context.Context, opt ScanOptions, diff changeset.Diff, texts []changeset.Text, base, head scanners.Tree) (scanners.Report, error) {
+	if opt.NoScanners {
+		return scanners.Report{Findings: nil, Degraded: false, Skipped: true, Secrets: nil, Notes: nil, Withheld: nil}, nil
+	}
+
+	found, err := scanners.Run(ctx, opt.Scanners, scannerInput(diff, texts, base, head))
 	if err != nil {
 		return scanners.Report{}, fmt.Errorf("scanners: %w", err)
 	}
@@ -254,9 +325,9 @@ func runScanners(ctx context.Context, opt ScanOptions, diff changeset.Diff, base
 }
 
 // scannerInput lists the regular files the change leaves in head. A symlink or a
-// submodule has no workflow text of its own to scan.
-func scannerInput(diff changeset.Diff, base, head scanners.Tree) scanners.Input {
-	in := scanners.Input{Changed: nil, Renames: nil, Base: base, Head: head}
+// submodule has no text of its own to scan.
+func scannerInput(diff changeset.Diff, texts []changeset.Text, base, head scanners.Tree) scanners.Input {
+	in := scanners.Input{Changed: nil, Renames: nil, Texts: texts, Base: base, Head: head}
 
 	for _, f := range diff.Files {
 		if f.Status == changeset.StatusDeleted || f.NewMode == modeSymlink || f.NewMode == modeGitlink {
