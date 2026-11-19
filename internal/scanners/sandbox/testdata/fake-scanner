@@ -15,12 +15,16 @@ limits)
 	;;
 spawn)
 	sleep 300 &
-	echo "$!" >"$2"
+	echo "$!" >"$HOME/$2"
 	wait
 	;;
 hold)
 	sleep 300 &
 	exit 0
+	;;
+hold3)
+	sleep 300 &
+	exit 3
 	;;
 flood)
 	while :; do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done

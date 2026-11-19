@@ -1,0 +1,46 @@
+# A scanner at another version than the pinned one is refused, so a swapped binary
+# cannot print a clean result. The version it claims is not repeated.
+[!exec:git] skip
+
+chmod 755 bin/zizmor
+chmod 755 bin/actionlint
+
+cd repo
+exec git init -q -b main
+exec git add README.md
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+cp $WORK/ci.yml .github/workflows/ci.yml
+exec git add .github
+exec git commit -q -m 'add a workflow'
+
+env PATH=$WORK/bin:$PATH
+exits 2 cerberus scan --base main --head change
+stderr 'zizmor: scanner version differs from the pinned version'
+! stderr '9\.9\.9'
+! stdout .
+
+-- repo/README.md --
+# Project
+-- bin/zizmor --
+#!/bin/sh
+case "$1" in
+--version) echo "zizmor 9.9.9"; exit 0 ;;
+esac
+echo '{"version":"2.1.0","runs":[{"results":[]}]}'
+-- bin/actionlint --
+#!/bin/sh
+case "$1" in
+-version) echo "1.7.12"; exit 0 ;;
+esac
+echo '[]'
+-- ci.yml --
+name: ci
+on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello

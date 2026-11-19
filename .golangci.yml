@@ -102,6 +102,17 @@ linters:
           deny:
             - pkg: github.com/MarselOtska/cerberus
               desc: platform is layer 0 and imports nothing else from this module
+        # The sandbox confines code that parses attacker files, so it stays small
+        # enough to audit: the standard library, Landlock and raw system calls.
+        sandbox-is-layer-0:
+          list-mode: strict
+          files:
+            - "**/internal/scanners/sandbox/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/landlock-lsm/go-landlock
+            - golang.org/x/sys
     exhaustruct_v5:
       # Only the domain types: a Finding with a forgotten field is a bug.
       # explicit-mode checks only types that match enforce-patterns (or carry

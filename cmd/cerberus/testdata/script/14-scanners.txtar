@@ -25,7 +25,7 @@ cmp stdout $WORK/scan.txt
 exits 0 cerberus scan --base main --head change --no-scanners
 ! stdout 'zizmor/'
 ! stdout 'actionlint/'
-! stdout '^note: '
+stdout '^note: scanners skipped \(--no-scanners\)$'
 
 exec cerberus doctor
 stdout '^(ok|warn) sandbox: '

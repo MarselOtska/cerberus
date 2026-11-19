@@ -72,7 +72,7 @@ func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, 
 
 	findings, outcome := evaluate(ri.in, scanned.Findings, ri.failOn)
 
-	if err := report(stdout, findings, outcome, scanned.Degraded); err != nil {
+	if err := report(stdout, findings, outcome, scanned); err != nil {
 		return 0, err
 	}
 
@@ -176,36 +176,62 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 
 // decodeScanners rebuilds the scanners' results from a trace, which is
 // untrusted (T4). Rule IDs and messages are printed as trusted text, so the
-// trace must hold exactly what the scanner adapters produce.
+// trace must hold exactly what the scanner adapters produce. Scan writes every
+// key, so a missing or null one is a forgery: read as empty, it would say the
+// scanners ran and found nothing.
 func decodeScanners(data []byte) (scanners.Report, error) {
-	var raw traceScanners
+	var raw struct {
+		Degraded *bool           `json:"degraded"`
+		Skipped  *bool           `json:"skipped"`
+		Findings *[]traceFinding `json:"findings"`
+	}
+
 	if err := strictJSON(data, &raw); err != nil {
 		return scanners.Report{}, err
 	}
 
-	findings := make([]review.Finding, 0, len(raw.Findings))
-
-	for _, f := range raw.Findings {
-		severity, err := ParseFailOn(f.Severity)
-		message := scanners.Message(f.RuleID)
-
-		if err != nil || severity == 0 || message == "" || string(f.Message) != message ||
-			f.Line < 0 || len(f.Reviewers) != 0 {
-			return scanners.Report{}, ErrTraceMalformed
-		}
-
-		findings = append(findings, review.Finding{
-			RuleID:    f.RuleID,
-			Severity:  severity,
-			Path:      review.NewUntrusted(string(f.Path)),
-			Line:      f.Line,
-			Message:   message,
-			Evidence:  review.NewUntrusted(string(f.Evidence)),
-			Reviewers: nil,
-		})
+	if raw.Degraded == nil || raw.Skipped == nil || raw.Findings == nil {
+		return scanners.Report{}, ErrTraceMalformed
 	}
 
-	return scanners.Report{Findings: findings, Degraded: raw.Degraded}, nil
+	// Scanners that did not run found nothing, in any isolation.
+	if *raw.Skipped && (*raw.Degraded || len(*raw.Findings) != 0) {
+		return scanners.Report{}, ErrTraceMalformed
+	}
+
+	findings := make([]review.Finding, 0, len(*raw.Findings))
+
+	for _, f := range *raw.Findings {
+		finding, err := decodeScannerFinding(f)
+		if err != nil {
+			return scanners.Report{}, err
+		}
+
+		findings = append(findings, finding)
+	}
+
+	return scanners.Report{Findings: findings, Degraded: *raw.Degraded, Skipped: *raw.Skipped}, nil
+}
+
+// decodeScannerFinding accepts only a finding the adapters could have produced.
+func decodeScannerFinding(f traceFinding) (review.Finding, error) {
+	severity, err := ParseFailOn(f.Severity)
+	message := scanners.Message(f.RuleID)
+
+	if err != nil || message == "" || string(f.Message) != message || len(f.Reviewers) != 0 ||
+		!scanners.ValidFinding(f.RuleID, string(f.Path), f.Line, severity) {
+		return review.Finding{}, ErrTraceMalformed
+	}
+
+	return review.Finding{
+		RuleID:    f.RuleID,
+		Severity:  severity,
+		Path:      review.NewUntrusted(string(f.Path)),
+		Line:      f.Line,
+		Message:   message,
+		Evidence:  review.NewUntrusted(string(f.Evidence)),
+		Reviewers: nil,
+	}, nil
 }
 
 func decodeCommits(data []byte) ([]changeset.Text, error) {

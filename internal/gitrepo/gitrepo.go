@@ -112,6 +112,26 @@ func Open(ctx context.Context, dir string) (*Repo, error) {
 	return &Repo{dir: dir}, nil
 }
 
+// Root returns the top of the work tree, or the repository itself when it is
+// bare.
+func (r *Repo) Root(ctx context.Context) (string, error) {
+	out, err := output(ctx, r.dir, smallOutput, "rev-parse", "--show-toplevel")
+	if err != nil {
+		// A bare repository has no work tree to name.
+		out, err = output(ctx, r.dir, smallOutput, "rev-parse", "--absolute-git-dir")
+		if err != nil {
+			return "", err
+		}
+	}
+
+	root := strings.TrimSuffix(string(out), "\n")
+	if root == "" {
+		return "", ErrMalformed
+	}
+
+	return root, nil
+}
+
 // Resolve returns the full object ID of the commit ref names. The ref is
 // checked before git sees it, and only the object ID is used afterwards, so
 // no user string reaches a position where git reads options (T6, T7).
@@ -139,19 +159,35 @@ func (r *Repo) Resolve(ctx context.Context, ref string) (string, error) {
 	return oid, nil
 }
 
+// MergeBase returns the commit a change from base to head starts from. base and
+// head must be object IDs from Resolve.
+func (r *Repo) MergeBase(ctx context.Context, base, head string) (string, error) {
+	if !ValidOID(base) || !ValidOID(head) {
+		return "", ErrBadRef
+	}
+
+	out, err := output(ctx, r.dir, smallOutput, "merge-base", base, head)
+	if err != nil {
+		if exitCode(err) == 1 {
+			return "", ErrNoMergeBase
+		}
+
+		return "", err
+	}
+
+	oid := strings.TrimSpace(string(out))
+	if !ValidOID(oid) {
+		return "", ErrBadRef
+	}
+
+	return oid, nil
+}
+
 // Diff returns git's diff from the merge base of base and head to head, the
 // change a pull request proposes. base and head must be object IDs from
 // Resolve.
 func (r *Repo) Diff(ctx context.Context, base, head string) ([]byte, error) {
-	if !ValidOID(base) || !ValidOID(head) {
-		return nil, ErrBadRef
-	}
-
-	if _, err := output(ctx, r.dir, smallOutput, "merge-base", base, head); err != nil {
-		if exitCode(err) == 1 {
-			return nil, ErrNoMergeBase
-		}
-
+	if _, err := r.MergeBase(ctx, base, head); err != nil {
 		return nil, err
 	}
 

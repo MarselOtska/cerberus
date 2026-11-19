@@ -1,4 +1,8 @@
 #!/bin/sh
+case "$1" in
+--version) echo "zizmor 1.29.0"; exit 0 ;;
+-version) echo "1.7.12"; exit 0 ;;
+esac
 # Reports one finding per file it was given, and records nothing else.
 for last in "$@"; do :; done
 [ -f "$last" ] || exit 3

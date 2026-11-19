@@ -4,6 +4,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -20,6 +21,18 @@ import (
 	"github.com/MarselOtska/cerberus/internal/scanners"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
+
+// fakeWorkflow has the lines the fake scanners report: 5 and 9.
+const fakeWorkflow = `name: ci
+on: push
+jobs:
+  a:
+    permissions: write-all
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo one
+      - run: echo two
+`
 
 // fakeTool is one of the scanner package's fake binaries.
 func fakeTool(t *testing.T, name string) string {
@@ -56,7 +69,7 @@ func workflowRepo(t *testing.T) string {
 	writeTestFile(t, dir, "README.md", []byte("# Project\n"))
 	commitAll(t, dir, "base")
 	gitRun(t, dir, "checkout", "-q", "-b", "change")
-	writeTestFile(t, dir, ".github/workflows/ci.yml", []byte("on: push\n"))
+	writeTestFile(t, dir, ".github/workflows/ci.yml", []byte(fakeWorkflow))
 	commitAll(t, dir, "add a workflow")
 
 	return dir
@@ -102,7 +115,7 @@ func TestScanFailsClosedOnScannerFailure(t *testing.T) {
 		want       error
 	}{
 		{name: "zizmor exits badly", zizmor: "exit3", actionlint: "clean", want: scanners.ErrScannerFailed},
-		{name: "actionlint exits badly", zizmor: "clean", actionlint: "exit3", want: scanners.ErrScannerFailed},
+		{name: "actionlint exits badly", zizmor: "clean-zizmor", actionlint: "exit3", want: scanners.ErrScannerFailed},
 		{name: "unreadable output", zizmor: "garbage", actionlint: "clean", want: scanners.ErrMalformedOutput},
 		{name: "not installed", zizmor: "absent", actionlint: "clean", want: scanners.ErrScannerMissing},
 	}
@@ -157,6 +170,34 @@ func TestScanWithoutScanners(t *testing.T) {
 
 	if outcome != decide.Pass {
 		t.Errorf("outcome = %v, want %v", outcome, decide.Pass)
+	}
+
+	if !strings.HasPrefix(out.String(), noteSkipped+"\n") {
+		t.Errorf("output does not start with the skip note:\n%s", out.String())
+	}
+}
+
+// Replay must say the scanners were skipped, as the scan did.
+func TestReplayKeepsSkippedNote(t *testing.T) {
+	t.Parallel()
+
+	traceDir := filepath.Join(t.TempDir(), "trace")
+	opt := scanOptions(workflowRepo(t), fakeTools(t, "absent", "absent"))
+	opt.NoScanners = true
+	opt.Trace = traceDir
+
+	var scanned, replayed bytes.Buffer
+
+	if _, err := Scan(t.Context(), opt, &scanned); err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+
+	if _, err := Replay(t.Context(), traceDir, &replayed); err != nil {
+		t.Fatalf("Replay: %v", err)
+	}
+
+	if diff := cmp.Diff(scanned.String(), replayed.String()); diff != "" {
+		t.Errorf("replay output (-scan +replay):\n%s", diff)
 	}
 }
 
@@ -214,12 +255,13 @@ func TestReportNotesDegradedIsolation(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		degraded bool
-		want     string
+		name    string
+		scanned scanners.Report
+		want    string
 	}{
-		{name: "isolated", degraded: false, want: "No findings.\nverdict: pass\n"},
-		{name: "degraded", degraded: true, want: noteDegraded + "\nNo findings.\nverdict: pass\n"},
+		{name: "isolated", scanned: scanners.Report{}, want: "No findings.\nverdict: pass\n"},
+		{name: "degraded", scanned: scanners.Report{Degraded: true}, want: noteDegraded + "\nNo findings.\nverdict: pass\n"},
+		{name: "skipped", scanned: scanners.Report{Skipped: true}, want: noteSkipped + "\nNo findings.\nverdict: pass\n"},
 	}
 
 	for _, tc := range tests {
@@ -227,7 +269,7 @@ func TestReportNotesDegradedIsolation(t *testing.T) {
 			t.Parallel()
 
 			var out bytes.Buffer
-			if err := report(&out, nil, decide.Pass, tc.degraded); err != nil {
+			if err := report(&out, nil, decide.Pass, tc.scanned); err != nil {
 				t.Fatal(err)
 			}
 
@@ -250,6 +292,20 @@ func validScannerFinding() traceFinding {
 	}
 }
 
+// scannerRule rewrites a finding as another rule at a severity, keeping its
+// message consistent, and moves it when file is set.
+func scannerRule(rule, severity, file string) func(*traceFinding) {
+	return func(f *traceFinding) {
+		f.RuleID = rule
+		f.Severity = severity
+		f.Message = []byte(scanners.Message(rule))
+
+		if file != "" {
+			f.Path = []byte(file)
+		}
+	}
+}
+
 func TestDecodeScanners(t *testing.T) {
 	t.Parallel()
 
@@ -267,6 +323,23 @@ func TestDecodeScanners(t *testing.T) {
 		// A message is printed as trusted text, so a trace cannot supply one.
 		{name: "forged message", mutate: func(f *traceFinding) { f.Message = []byte("\x1b[2Jowned") }, want: ErrTraceMalformed},
 		{name: "reviewers", mutate: func(f *traceFinding) { f.Reviewers = [][]byte{[]byte("a")} }, want: ErrTraceMalformed},
+		// The adapters never produce these, so a trace that holds one is forged.
+		{name: "line zero", mutate: func(f *traceFinding) { f.Line = 0 }, want: ErrTraceMalformed},
+		{name: "line past any file", mutate: func(f *traceFinding) { f.Line = 1<<30 + 1 }, want: ErrTraceMalformed},
+		{name: "empty path", mutate: func(f *traceFinding) { f.Path = nil }, want: ErrTraceMalformed},
+		{name: "path is the root", mutate: func(f *traceFinding) { f.Path = []byte(".") }, want: ErrTraceMalformed},
+		{name: "path leaves the tree", mutate: func(f *traceFinding) { f.Path = []byte("../ci.yml") }, want: ErrTraceMalformed},
+		{name: "absolute path", mutate: func(f *traceFinding) { f.Path = []byte("/etc/passwd") }, want: ErrTraceMalformed},
+		{name: "unclean path", mutate: func(f *traceFinding) { f.Path = []byte(".github/./ci.yml") }, want: ErrTraceMalformed},
+		{name: "backslash in path", mutate: func(f *traceFinding) { f.Path = []byte(`a\\ci.yml`) }, want: ErrTraceMalformed},
+		{name: "actionlint at its severity", mutate: scannerRule("actionlint/expression", "medium", ""), want: nil},
+		{name: "actionlint raised", mutate: scannerRule("actionlint/expression", "high", ""), want: ErrTraceMalformed},
+		{name: "actionlint lowered", mutate: scannerRule("actionlint/expression", "low", ""), want: ErrTraceMalformed},
+		{name: "unaudited workflow", mutate: scannerRule("zizmor/not-audited", "high", ""), want: nil},
+		{name: "unaudited workflow lowered", mutate: scannerRule("zizmor/not-audited", "medium", ""), want: ErrTraceMalformed},
+		{name: "unaudited action", mutate: scannerRule("zizmor/not-audited", "medium", "sub/action.yml"), want: nil},
+		{name: "unaudited action raised", mutate: scannerRule("zizmor/not-audited", "high", "sub/action.yml"), want: ErrTraceMalformed},
+		{name: "zizmor keeps its own severity", mutate: scannerRule("zizmor/template-injection", "low", ""), want: nil},
 	}
 
 	for _, tc := range tests {
@@ -288,11 +361,76 @@ func TestDecodeScanners(t *testing.T) {
 	}
 }
 
+// Scanners that did not run cannot have found anything.
+func TestDecodeScannersSkipped(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		raw  traceScanners
+		want error
+	}{
+		{name: "skipped", raw: traceScanners{Skipped: true, Findings: []traceFinding{}}, want: nil},
+		{name: "skipped with findings", raw: traceScanners{Skipped: true, Findings: []traceFinding{validScannerFinding()}}, want: ErrTraceMalformed},
+		{name: "skipped and degraded", raw: traceScanners{Skipped: true, Degraded: true, Findings: []traceFinding{}}, want: ErrTraceMalformed},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := decodeScanners(mustJSON(tc.raw))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("decodeScanners() error = %v, want %v", err, tc.want)
+			}
+
+			if tc.want == nil && !got.Skipped {
+				t.Errorf("decodeScanners() = %+v, want skipped", got)
+			}
+		})
+	}
+}
+
 func TestDecodeScannersRejectsUnknownFields(t *testing.T) {
 	t.Parallel()
 
-	if _, err := decodeScanners([]byte(`{"degraded":false,"findings":[],"extra":1}`)); !errors.Is(err, ErrTraceMalformed) {
+	data := []byte(`{"degraded":false,"skipped":false,"findings":[],"extra":1}`)
+	if _, err := decodeScanners(data); !errors.Is(err, ErrTraceMalformed) {
 		t.Fatalf("decodeScanners() error = %v, want %v", err, ErrTraceMalformed)
+	}
+}
+
+// Scan always writes all three keys. A file without them must not read as
+// scanners that ran and found nothing (T4).
+func TestDecodeScannersRequiresEveryKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		data string
+		want error
+	}{
+		{name: "complete", data: `{"degraded":false,"skipped":false,"findings":[]}`, want: nil},
+		{name: "null", data: `null`, want: ErrTraceMalformed},
+		{name: "empty object", data: `{}`, want: ErrTraceMalformed},
+		{name: "only null findings", data: `{"findings":null}`, want: ErrTraceMalformed},
+		{name: "null findings", data: `{"degraded":false,"skipped":false,"findings":null}`, want: ErrTraceMalformed},
+		{name: "no findings", data: `{"degraded":false,"skipped":false}`, want: ErrTraceMalformed},
+		{name: "no degraded", data: `{"skipped":false,"findings":[]}`, want: ErrTraceMalformed},
+		{name: "no skipped", data: `{"degraded":false,"findings":[]}`, want: ErrTraceMalformed},
+		{name: "null degraded", data: `{"degraded":null,"skipped":false,"findings":[]}`, want: ErrTraceMalformed},
+		{name: "null skipped", data: `{"degraded":false,"skipped":null,"findings":[]}`, want: ErrTraceMalformed},
+		{name: "findings not an array", data: `{"degraded":false,"skipped":false,"findings":{}}`, want: ErrTraceMalformed},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := decodeScanners([]byte(tc.data)); !errors.Is(err, tc.want) {
+				t.Fatalf("decodeScanners() error = %v, want %v", err, tc.want)
+			}
+		})
 	}
 }
 
@@ -303,7 +441,8 @@ func FuzzDecodeScanners(f *testing.F) {
 	}
 
 	f.Add(seed)
-	f.Add([]byte(`{"degraded":false,"findings":[]}`))
+	f.Add([]byte(`{"degraded":false,"skipped":false,"findings":[]}`))
+	f.Add([]byte(`{"degraded":false,"skipped":true,"findings":[]}`))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		got, err := decodeScanners(data)
@@ -312,10 +451,74 @@ func FuzzDecodeScanners(f *testing.F) {
 		}
 
 		var out strings.Builder
-		if err := report(&out, got.Findings, decide.Pass, got.Degraded); err != nil {
+		if err := report(&out, got.Findings, decide.Pass, got); err != nil {
 			t.Fatalf("report: %v", err)
 		}
 
 		checkInert(t, out.String())
 	})
+}
+
+// The flag decides before any scanner is looked for, so the missing scanners here
+// are only reached on a machine with full isolation.
+func TestScanRequireSandbox(t *testing.T) {
+	t.Parallel()
+
+	box, err := sandbox.New()
+	if err != nil {
+		t.Skip("no sandbox on this platform")
+	}
+
+	want := scanners.ErrScannerMissing
+	if len(box.Isolation().Degraded) > 0 {
+		want = scanners.ErrSandboxDegraded
+	}
+
+	opt := scanOptions(workflowRepo(t), fakeTools(t, "absent", "absent"))
+	opt.RequireSandbox = true
+
+	var out bytes.Buffer
+
+	if _, err := Scan(context.Background(), opt, &out); !errors.Is(err, want) {
+		t.Fatalf("Scan() error = %v, want %v", err, want)
+	}
+
+	if out.Len() != 0 {
+		t.Errorf("a refused scan wrote %q", out.String())
+	}
+}
+
+func TestScanRefusesUntrustedScanners(t *testing.T) {
+	t.Parallel()
+
+	dir := workflowRepo(t)
+	writeTestFile(t, dir, "tools/zizmor", []byte("#!/bin/sh\n"))
+
+	inRepo := fakeTools(t, "clean-zizmor", "clean")
+	inRepo.Zizmor = filepath.Join(dir, "tools", "zizmor")
+
+	tests := []struct {
+		name  string
+		tools scanners.Tools
+		want  error
+	}{
+		{name: "a binary inside the repository", tools: inRepo, want: scanners.ErrScannerInRepo},
+		{name: "a binary at another version", tools: fakeTools(t, "version-ok", "clean"), want: scanners.ErrVersionMismatch},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			if _, err := Scan(context.Background(), scanOptions(dir, tc.tools), &out); !errors.Is(err, tc.want) {
+				t.Fatalf("Scan() error = %v, want %v", err, tc.want)
+			}
+
+			if out.Len() != 0 {
+				t.Errorf("a refused scan wrote %q", out.String())
+			}
+		})
+	}
 }

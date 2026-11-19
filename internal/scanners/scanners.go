@@ -1,10 +1,11 @@
 // Package scanners runs external security scanners over the workflows a change
-// touches and turns their reports into findings. Every scanner runs through
+// touches and reports what the change adds: each scanner runs on both sides and
+// the base's findings are subtracted. Every scanner runs through
 // internal/scanners/sandbox, because the files it reads belong to the pull
-// request. What a scanner prints quotes those files, so it stays
-// review.Untrusted and no error here ever repeats it (threat T10). A scanner
-// that crashes, hangs or prints something unreadable is an error: reading it
-// as "no findings" would fail open (decision D6).
+// request. What a scanner prints quotes those files, so none of its text is kept
+// and no error here ever repeats it (threat T10). A scanner that crashes, hangs
+// or prints something unreadable is an error: reading it as "no findings" would
+// fail open (decision D6).
 package scanners
 
 import (
@@ -19,9 +20,12 @@ import (
 	"strings"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/MarselOtska/cerberus/internal/classify"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
+	"github.com/MarselOtska/cerberus/internal/scanners/sarif"
 )
 
 const (
@@ -40,9 +44,12 @@ const (
 	maxStdout      = 32 << 20
 	maxStderr      = 64 << 10
 
-	// maxTreeFiles and maxTreeBytes bound what one scan writes to disk.
-	maxTreeFiles = 1000
+	// maxTreeFiles and maxTreeBytes bound what one side of a scan writes to disk.
+	maxTreeFiles = 200
 	maxTreeBytes = 32 << 20
+
+	// maxParallel bounds the scanners running at once.
+	maxParallel = 4
 
 	dirMode  = 0o700
 	fileMode = 0o600
@@ -60,6 +67,13 @@ var (
 	ErrTree = errors.New("workflows cannot be prepared for scanning")
 	// ErrTooLarge means the commit's workflows exceed the scan's caps.
 	ErrTooLarge = errors.New("workflows exceed the scanner caps")
+	// ErrScannerInRepo means a scanner binary lies inside the repository under
+	// review, where the change being reviewed could have chosen it.
+	ErrScannerInRepo = errors.New("scanner binary is inside the repository under review")
+	// ErrSandboxDegraded means full isolation was required and is not available.
+	ErrSandboxDegraded = errors.New("sandbox isolation is degraded on this machine (run cerberus doctor for details)")
+	// ErrVersionMismatch means a scanner did not report the version this build pins.
+	ErrVersionMismatch = errors.New("scanner version differs from the pinned version")
 )
 
 // Tools says which scanner binaries to run. An empty path is looked up on PATH.
@@ -68,20 +82,29 @@ type Tools struct {
 	Actionlint string
 	// Timeout bounds each scanner run; zero means the default.
 	Timeout time.Duration
+	// RepoDir is the repository under review. A scanner binary inside it is
+	// refused; empty skips that check.
+	RepoDir string
 }
 
-// Tree is the commit under review. *gitrepo.Tree implements it.
+// Tree is one commit of the change. *gitrepo.Tree implements it.
 type Tree interface {
-	Paths() []review.Untrusted
 	File(p review.Untrusted) (review.Untrusted, bool)
+}
+
+// Rename is a file the change moved.
+type Rename struct {
+	Old, New review.Untrusted
 }
 
 // Input is what one scan looks at.
 type Input struct {
 	// Changed lists the paths the change adds or modifies.
 	Changed []review.Untrusted
-	// Head is the commit those paths are read from.
-	Head Tree
+	// Renames maps the changed paths that moved to where they were in Base.
+	Renames []Rename
+	// Base and Head are the two sides of the change.
+	Base, Head Tree
 }
 
 // Report is what the scanners found.
@@ -89,11 +112,14 @@ type Report struct {
 	Findings []review.Finding
 	// Degraded is true when the scanners ran without full isolation.
 	Degraded bool
+	// Skipped is true when the user turned the scanners off.
+	Skipped bool
 }
 
-// Run scans the changed workflows. A change that touches none needs no scanner
-// and returns an empty report. Any scanner failure is an error, with no
-// partial findings, so the caller can fail closed.
+// Run scans the changed workflows and reports the findings head has and base
+// does not. A change that touches none needs no scanner and returns an empty
+// report. Any scanner failure is an error, with no partial findings, so the
+// caller can fail closed.
 func Run(ctx context.Context, tools Tools, in Input) (Report, error) {
 	files, err := targets(in)
 	if err != nil {
@@ -101,20 +127,15 @@ func Run(ctx context.Context, tools Tools, in Input) (Report, error) {
 	}
 
 	if len(files) == 0 {
-		return Report{}, nil
+		return Report{Findings: nil, Degraded: false, Skipped: false}, nil
 	}
 
-	zizmor, err := resolve(tools.Zizmor, nameZizmor)
+	bins, err := resolveAll(tools)
 	if err != nil {
 		return Report{}, err
 	}
 
-	actionlint, err := resolve(tools.Actionlint, nameActionlint)
-	if err != nil {
-		return Report{}, err
-	}
-
-	box, err := sandbox.New(ctx)
+	box, err := sandbox.New()
 	if err != nil {
 		return Report{}, fmt.Errorf("scanners: %w", err)
 	}
@@ -125,97 +146,281 @@ func Run(ctx context.Context, tools Tools, in Input) (Report, error) {
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	// The real directory, because bubblewrap binds it and macOS links /tmp.
+	// The real directory, because Landlock rules follow it and macOS links /tmp.
 	dir, err = filepath.EvalSymlinks(dir)
 	if err != nil {
 		return Report{}, fmt.Errorf("scanners: %w", err)
 	}
 
-	if err := materialize(dir, in.Head); err != nil {
+	if err := requirePinned(ctx, session{box: box, dir: dir, timeout: timeoutOf(tools)}, bins); err != nil {
 		return Report{}, err
 	}
 
-	s := session{box: box, dir: dir, timeout: timeoutOf(tools)}
+	headsOf := basePaths(in, files)
 
-	findings, err := s.scan(ctx, zizmor, actionlint, files)
+	head, err := prepare(session{box: box, dir: filepath.Join(dir, "head"), timeout: timeoutOf(tools)}, in.Head, files)
 	if err != nil {
 		return Report{}, err
 	}
 
-	sortFindings(findings)
+	base, err := prepare(session{box: box, dir: filepath.Join(dir, "base"), timeout: timeoutOf(tools)}, in.Base, sortedKeys(headsOf))
+	if err != nil {
+		return Report{}, err
+	}
 
-	return Report{Findings: findings, Degraded: len(box.Isolation().Degraded) > 0}, nil
+	canary := session{box: box, dir: filepath.Join(dir, "canary"), timeout: timeoutOf(tools)}
+
+	if err := scanAll(ctx, bins, canary, []*view{head, base}); err != nil {
+		return Report{}, err
+	}
+
+	findings, err := differential(head, base, headsOf)
+	if err != nil {
+		return Report{}, err
+	}
+
+	return Report{Findings: findings, Degraded: len(box.Isolation().Degraded) > 0, Skipped: false}, nil
 }
 
-// session is one scan's sandbox and working directory.
+// differential normalizes both sides and subtracts base from head.
+func differential(head, base *view, headsOf map[string][]string) ([]review.Finding, error) {
+	headFound, err := head.occurrences()
+	if err != nil {
+		return nil, err
+	}
+
+	baseFound, err := base.occurrences()
+	if err != nil {
+		return nil, err
+	}
+
+	return subtract(headFound, baseFound, headsOf), nil
+}
+
+// session is one directory's sandbox and working directory.
 type session struct {
 	box     *sandbox.Sandbox
 	dir     string
 	timeout time.Duration
 }
 
-func (s session) scan(ctx context.Context, zizmor, actionlint string, files []string) ([]review.Finding, error) {
-	findings, err := s.runZizmor(ctx, zizmor, files)
-	if err != nil {
-		return nil, err
-	}
-
-	// actionlint reads action metadata as a broken workflow.
-	workflows := slices.DeleteFunc(slices.Clone(files), func(p string) bool { return !isWorkflowFile(p) })
-	if len(workflows) == 0 {
-		return findings, nil
-	}
-
-	linted, err := s.runActionlint(ctx, actionlint, workflows)
-	if err != nil {
-		return nil, err
-	}
-
-	return append(findings, linted...), nil
+// binaries are the resolved scanner paths.
+type binaries struct {
+	zizmor, actionlint string
 }
 
-func (s session) runZizmor(ctx context.Context, bin string, files []string) ([]review.Finding, error) {
-	res, err := s.exec(ctx, bin, zizmorArgs(files))
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", nameZizmor, err)
+// view is one side of the change and what the scanners said about it. Each
+// field is written by one goroutine at a time: scanAll runs zizmor and actionlint
+// on different fields, and each rerun on its own element of single.
+type view struct {
+	session session
+	// files lists the materialized paths, sorted.
+	files []string
+	// sources holds each materialized file.
+	sources map[string]source
+
+	zizmor     []sarif.Result
+	actionlint []sarif.Result
+	// refused is true when zizmor would not collect the whole set.
+	refused bool
+	// single is zizmor's answer per file after it refused the set.
+	single [][]sarif.Result
+}
+
+// scanAll runs the scanners on every side, then finds which files zizmor refused
+// on the sides where it refused the set.
+func scanAll(ctx context.Context, bins binaries, canary session, views []*view) error {
+	if err := runWhole(ctx, bins, views); err != nil {
+		return err
 	}
 
-	// --no-exit-codes makes every exit but 0 a failure to scan.
+	if err := auditRefused(ctx, bins.zizmor, canary, views); err != nil {
+		return err
+	}
+
+	for _, v := range views {
+		if err := v.settle(); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// runWhole runs both scanners on the full set of files of every side.
+func runWhole(ctx context.Context, bins binaries, views []*view) error {
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(maxParallel)
+
+	for _, v := range views {
+		if len(v.files) == 0 {
+			continue
+		}
+
+		group.Go(func() error { return v.runZizmor(groupCtx, bins.zizmor) })
+		group.Go(func() error { return v.runActionlint(groupCtx, bins.actionlint) })
+	}
+
+	if err := group.Wait(); err != nil {
+		return fmt.Errorf("scanners: %w", err)
+	}
+
+	return nil
+}
+
+// auditRefused audits alone each file of a side whose set zizmor refused. A
+// refusal counts only once the canary shows that this zizmor, in this sandbox,
+// can audit a file at all.
+func auditRefused(ctx context.Context, zizmor string, canary session, views []*view) error {
+	if !slices.ContainsFunc(views, func(v *view) bool { return v.refused }) {
+		return nil
+	}
+
+	if err := canary.verifyCanary(ctx, zizmor); err != nil {
+		return fmt.Errorf("scanners: %w", err)
+	}
+
+	group, groupCtx := errgroup.WithContext(ctx)
+	group.SetLimit(maxParallel)
+
+	for _, v := range views {
+		if !v.refused {
+			continue
+		}
+
+		v.single = make([][]sarif.Result, len(v.files))
+
+		for i := range v.files {
+			group.Go(func() error { return v.auditOne(groupCtx, zizmor, i) })
+		}
+	}
+
+	if err := group.Wait(); err != nil {
+		return fmt.Errorf("scanners: %w", err)
+	}
+
+	return nil
+}
+
+func (v *view) runZizmor(ctx context.Context, bin string) error {
+	res, err := v.session.exec(ctx, bin, zizmorArgs(v.files))
+	if err != nil {
+		return fmt.Errorf("%s: %w", nameZizmor, err)
+	}
+
+	if isRefusal(res, v.files) {
+		v.refused = true
+
+		return nil
+	}
+
+	v.zizmor, err = readZizmor(res)
+
+	return err
+}
+
+// auditOne asks zizmor about one file of a set it refused.
+func (v *view) auditOne(ctx context.Context, bin string, i int) error {
+	res, err := v.session.exec(ctx, bin, zizmorArgs(v.files[i:i+1]))
+	if err != nil {
+		return fmt.Errorf("%s: %w", nameZizmor, err)
+	}
+
+	if isRefusal(res, v.files[i:i+1]) {
+		v.single[i] = []sarif.Result{notAudited(v.files[i])}
+
+		return nil
+	}
+
+	v.single[i], err = readZizmor(res)
+
+	return err
+}
+
+// settle merges the per-file answers. If zizmor refused the set and then accepted
+// every file, something else made it exit, so the scan fails closed.
+func (v *view) settle() error {
+	if !v.refused {
+		return nil
+	}
+
+	found := false
+
+	for _, results := range v.single {
+		found = found || slices.ContainsFunc(results, func(r sarif.Result) bool { return r.RuleID == ruleNotAudited })
+		v.zizmor = append(v.zizmor, results...)
+	}
+
+	if !found {
+		return fmt.Errorf("%s: %w", nameZizmor, ErrScannerFailed)
+	}
+
+	return nil
+}
+
+// occurrences normalizes everything the scanners said about this side.
+func (v *view) occurrences() ([]occurrence, error) {
+	found := make([]occurrence, 0, len(v.zizmor)+len(v.actionlint))
+
+	for _, r := range slices.Concat(v.zizmor, v.actionlint) {
+		o, err := normalize(r, v.sources)
+		if err != nil {
+			return nil, err
+		}
+
+		found = append(found, o)
+	}
+
+	return found, nil
+}
+
+// readZizmor reads a finished zizmor run. --no-exit-codes makes every exit but 0
+// a failure to scan.
+func readZizmor(res sandbox.Result) ([]sarif.Result, error) {
 	if res.ExitCode != 0 {
 		return nil, fmt.Errorf("%s: exit code %d: %w", nameZizmor, res.ExitCode, ErrScannerFailed)
 	}
 
-	findings, err := parseZizmor(res.Stdout)
+	results, err := parseZizmor(res.Stdout)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", nameZizmor, err)
 	}
 
-	return findings, nil
+	return results, nil
 }
 
-func (s session) runActionlint(ctx context.Context, bin string, files []string) ([]review.Finding, error) {
-	res, err := s.exec(ctx, bin, actionlintArgs(files))
+// runActionlint lints the workflows of this side. It reads action metadata as a
+// broken workflow, so it gets only workflows.
+func (v *view) runActionlint(ctx context.Context, bin string) error {
+	workflows := slices.DeleteFunc(slices.Clone(v.files), func(p string) bool { return !isWorkflowFile(p) })
+	if len(workflows) == 0 {
+		return nil
+	}
+
+	res, err := v.session.exec(ctx, bin, actionlintArgs(workflows))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", nameActionlint, err)
+		return fmt.Errorf("%s: %w", nameActionlint, err)
 	}
 
 	// actionlint exits 1 when it found problems, and above that when it could
 	// not lint.
 	if res.ExitCode != 0 && res.ExitCode != 1 {
-		return nil, fmt.Errorf("%s: exit code %d: %w", nameActionlint, res.ExitCode, ErrScannerFailed)
+		return fmt.Errorf("%s: exit code %d: %w", nameActionlint, res.ExitCode, ErrScannerFailed)
 	}
 
-	findings, err := parseActionlint(res.Stdout)
+	results, err := parseActionlint(res.Stdout)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", nameActionlint, err)
+		return fmt.Errorf("%s: %w", nameActionlint, err)
 	}
 
 	// The exit code and the report must agree, or one of them is wrong.
-	if (res.ExitCode == 1) != (len(findings) > 0) {
-		return nil, fmt.Errorf("%s: %w", nameActionlint, ErrMalformedOutput)
+	if (res.ExitCode == 1) != (len(results) > 0) {
+		return fmt.Errorf("%s: %w", nameActionlint, ErrMalformedOutput)
 	}
 
-	return findings, nil
+	v.actionlint = results
+
+	return nil
 }
 
 func (s session) exec(ctx context.Context, bin string, args []string) (sandbox.Result, error) {
@@ -254,7 +459,8 @@ func timeoutOf(tools Tools) time.Duration {
 
 // zizmorArgs never lets the repository configure the scan: a pull request could
 // otherwise switch off the audits that would flag it. --no-ignores does the
-// same for inline "zizmor: ignore" comments.
+// same for inline "zizmor: ignore" comments. --strict-collection stays on because
+// without it a file zizmor cannot parse would pass unread.
 func zizmorArgs(files []string) []string {
 	args := []string{
 		"--offline",
@@ -264,7 +470,8 @@ func zizmorArgs(files []string) []string {
 		"--no-progress",
 		"--color=never",
 		"--strict-collection",
-		"--format=json-v1",
+		"--persona=pedantic",
+		"--format=sarif",
 	}
 
 	return append(args, operands(files)...)
@@ -309,6 +516,10 @@ func targets(in Input) ([]string, error) {
 	slices.Sort(files)
 	files = slices.Compact(files)
 
+	if len(files) > maxTreeFiles {
+		return nil, ErrTooLarge
+	}
+
 	for _, f := range files {
 		if !isSafePath(f) {
 			return nil, fmt.Errorf("unsafe path: %w", ErrTree)
@@ -322,6 +533,50 @@ func targets(in Input) ([]string, error) {
 	return files, nil
 }
 
+// basePaths maps each base workflow the scan compares against to the head paths
+// it became. A head file with no workflow behind it in base has no entry, so all
+// of its findings are new. A rename counts only inside one directory, compared
+// byte for byte: GitHub runs only .github/workflows, spelled exactly so, and an
+// action is called by its directory, so a file moved in from anywhere else is new
+// where it lands.
+func basePaths(in Input, files []string) map[string][]string {
+	oldPath := make(map[string]string, len(in.Renames))
+	for _, r := range in.Renames {
+		oldPath[r.New.Raw()] = r.Old.Raw()
+	}
+
+	headsOf := make(map[string][]string, len(files))
+
+	for _, file := range files {
+		old, moved := oldPath[file]
+		if !moved || path.Dir(old) != path.Dir(file) {
+			old = file
+		}
+
+		p := review.NewUntrusted(old)
+		if classify.Of(p) != classify.KindWorkflow {
+			continue
+		}
+
+		if _, ok := in.Base.File(p); ok {
+			headsOf[old] = append(headsOf[old], file)
+		}
+	}
+
+	return headsOf
+}
+
+func sortedKeys(m map[string][]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+
+	slices.Sort(keys)
+
+	return keys
+}
+
 // isWorkflowFile tells a workflow from action metadata, which classify files
 // under the same kind.
 func isWorkflowFile(p string) bool {
@@ -330,44 +585,59 @@ func isWorkflowFile(p string) bool {
 
 // isSafePath accepts only a clean path that stays below the scan directory.
 func isSafePath(p string) bool {
-	return filepath.IsLocal(p) && path.Clean(p) == p
+	return filepath.IsLocal(p) && path.Clean(p) == p && !strings.ContainsAny(p, "\\\x00")
 }
 
-// materialize writes the commit's workflows to dir. All of them, not only the
-// changed ones, because a workflow can call another by local path. Writes go
-// through os.Root so that no path in the commit can leave dir.
-func materialize(dir string, tree Tree) error {
+// prepare writes one side's files for its scanners.
+func prepare(s session, tree Tree, files []string) (*view, error) {
+	sources, err := materialize(s.dir, tree, files)
+	if err != nil {
+		return nil, err
+	}
+
+	return &view{
+		session: s, files: files, sources: sources,
+		zizmor: nil, actionlint: nil, refused: false, single: nil,
+	}, nil
+}
+
+// materialize writes the given files of a commit to dir and returns what the
+// findings about them need. Only these files: the repository's own scanner
+// configuration must never reach a scanner. Writes go through os.Root so that no
+// path can leave dir.
+func materialize(dir string, tree Tree, files []string) (map[string]source, error) {
+	if err := os.Mkdir(dir, dirMode); err != nil {
+		return nil, fmt.Errorf("create scan directory: %w", ErrTree)
+	}
+
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return fmt.Errorf("open scan directory: %w", ErrTree)
+		return nil, fmt.Errorf("open scan directory: %w", ErrTree)
 	}
 	defer func() { _ = root.Close() }()
 
-	count, total := 0, 0
+	sources := make(map[string]source, len(files))
+	total := 0
 
-	for _, p := range tree.Paths() {
-		if classify.Of(p) != classify.KindWorkflow {
-			continue
-		}
-
-		count++
-
-		content, ok := tree.File(p)
+	for _, file := range files {
+		content, ok := tree.File(review.NewUntrusted(file))
 		if !ok {
-			return fmt.Errorf("listed workflow unreadable: %w", ErrTree)
+			return nil, fmt.Errorf("listed workflow unreadable: %w", ErrTree)
 		}
 
 		total += content.Len()
-		if count > maxTreeFiles || total > maxTreeBytes {
-			return ErrTooLarge
+		if total > maxTreeBytes {
+			return nil, ErrTooLarge
 		}
 
-		if err := writeFile(root, p.Raw(), content.Raw()); err != nil {
-			return err
+		if err := writeFile(root, file, content.Raw()); err != nil {
+			return nil, err
 		}
+
+		sources[file] = newSource(content.Raw())
 	}
 
-	return nil
+	return sources, nil
 }
 
 // writeFile creates one regular file. O_EXCL fails closed when two commit paths
@@ -398,8 +668,26 @@ func writeFile(root *os.Root, name, content string) error {
 	return nil
 }
 
-// resolve finds a scanner's binary as an absolute path.
-func resolve(configured, name string) (string, error) {
+// resolveAll finds both scanners.
+func resolveAll(tools Tools) (binaries, error) {
+	zizmor, err := resolve(tools.Zizmor, nameZizmor, tools.RepoDir)
+	if err != nil {
+		return binaries{}, err
+	}
+
+	actionlint, err := resolve(tools.Actionlint, nameActionlint, tools.RepoDir)
+	if err != nil {
+		return binaries{}, err
+	}
+
+	return binaries{zizmor: zizmor, actionlint: actionlint}, nil
+}
+
+// resolve finds a scanner's binary and returns the real file, because the sandbox
+// grants exactly the file it runs. A binary in the repository under review is
+// refused: the change could have chosen it, or a link there, and a scanner it
+// chose would report whatever the change needs.
+func resolve(configured, name, repoDir string) (string, error) {
 	found := configured
 
 	if found == "" {
@@ -411,34 +699,45 @@ func resolve(configured, name string) (string, error) {
 		}
 	}
 
-	info, err := os.Stat(found)
-	if err != nil || info.IsDir() {
-		return "", fmt.Errorf("%s: %w", name, ErrScannerMissing)
-	}
-
 	abs, err := filepath.Abs(found)
 	if err != nil {
 		return "", fmt.Errorf("%s: %w", name, ErrScannerMissing)
 	}
 
-	return abs, nil
+	target, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", name, ErrScannerMissing)
+	}
+
+	info, err := os.Stat(target)
+	if err != nil || info.IsDir() {
+		return "", fmt.Errorf("%s: %w", name, ErrScannerMissing)
+	}
+
+	if repoDir != "" && (insideRepo(repoDir, abs) || insideRepo(repoDir, target)) {
+		return "", fmt.Errorf("%s: %w", name, ErrScannerInRepo)
+	}
+
+	return target, nil
 }
 
-// sortFindings makes a report independent of scanner order.
-func sortFindings(findings []review.Finding) {
-	slices.SortStableFunc(findings, func(a, b review.Finding) int {
-		if c := strings.Compare(a.Path.Raw(), b.Path.Raw()); c != 0 {
-			return c
+// insideRepo says whether bin lies under repoDir. It compares directories by
+// identity, since a case-insensitive file system spells one directory many ways,
+// and answers yes when it cannot tell.
+func insideRepo(repoDir, bin string) bool {
+	root, err := os.Stat(repoDir)
+	if err != nil {
+		return true
+	}
+
+	for dir := filepath.Dir(bin); ; dir = filepath.Dir(dir) {
+		info, err := os.Stat(dir)
+		if err != nil || os.SameFile(root, info) {
+			return true
 		}
 
-		if a.Line != b.Line {
-			return a.Line - b.Line
+		if dir == filepath.Dir(dir) {
+			return false
 		}
-
-		if c := strings.Compare(a.RuleID, b.RuleID); c != 0 {
-			return c
-		}
-
-		return strings.Compare(a.Evidence.Raw(), b.Evidence.Raw())
-	})
+	}
 }

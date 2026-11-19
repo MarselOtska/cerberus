@@ -1,13 +1,12 @@
 package sandbox
 
-import "context"
-
 // probe reports what macOS can enforce. It has no supported network sandbox:
 // sandbox-exec is deprecated, so per D5 a scan degrades to timeout and rlimits
 // and says so.
-func probe(context.Context) (string, Isolation) {
-	return "", Isolation{
+func probe() Isolation {
+	return Isolation{
 		Backend:    BackendRlimits,
+		ABI:        0,
 		Network:    false,
 		Filesystem: false,
 		Degraded: []string{
@@ -16,6 +15,11 @@ func probe(context.Context) (string, Isolation) {
 			"memory: macOS does not enforce an address space limit",
 		},
 	}
+}
+
+// confine has nothing to apply: Isolation reports the gap.
+func confine(confinePaths) error {
+	return nil
 }
 
 // memoryLimit is empty: macOS accepts RLIMIT_AS without enforcing it, and

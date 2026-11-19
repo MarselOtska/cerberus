@@ -1,50 +1,93 @@
 package sandbox
 
 import (
-	"context"
-	"os/exec"
-	"time"
+	"fmt"
+	"strconv"
 
+	"github.com/landlock-lsm/go-landlock/landlock"
+	llsyscall "github.com/landlock-lsm/go-landlock/landlock/syscall"
 	"golang.org/x/sys/unix"
 )
 
-// probeTimeout bounds the one bubblewrap run that shows it works here.
-const probeTimeout = 10 * time.Second
+// networkABI is the first Landlock ABI that can deny TCP.
+const networkABI = 4
 
-// probe runs bubblewrap once. Being installed is not enough: Ubuntu 24.04's
-// AppArmor policy can refuse the unprivileged user namespace it needs.
-func probe(ctx context.Context) (string, Isolation) {
-	path, err := exec.LookPath("bwrap")
+// The rights a scanner gets beyond the read and execute of landlock.RODirs.
+// Scratch has no execute right: a scanner has no reason to run what it wrote.
+const (
+	scratchRights landlock.AccessFSSet = llsyscall.AccessFSReadFile | llsyscall.AccessFSWriteFile |
+		llsyscall.AccessFSReadDir | llsyscall.AccessFSRemoveDir | llsyscall.AccessFSRemoveFile |
+		llsyscall.AccessFSMakeDir | llsyscall.AccessFSMakeReg | llsyscall.AccessFSTruncate
+	devNullRights    landlock.AccessFSSet = llsyscall.AccessFSReadFile | llsyscall.AccessFSWriteFile | llsyscall.AccessFSTruncate
+	devURandomRights landlock.AccessFSSet = llsyscall.AccessFSReadFile
+)
+
+// abiVersion asks the kernel through landlock_create_ruleset. Any error means
+// Landlock is absent or switched off at boot.
+func abiVersion() int {
+	abi, err := llsyscall.LandlockGetABIVersion()
 	if err != nil {
-		return "", degraded("bubblewrap is not installed")
+		return 0
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, probeTimeout)
-	defer cancel()
-
-	args := append(bwrapArgs("/bin/sh", "/usr"), "/bin/sh", "-c", ":")
-
-	//nolint:gosec // G204: the binary comes from PATH like git does; the arguments are constants.
-	cmd := exec.CommandContext(ctx, path, args...)
-	cmd.Env = []string{}
-
-	if err := cmd.Run(); err != nil {
-		return "", degraded("bubblewrap cannot create a sandbox on this machine")
-	}
-
-	return path, Isolation{Backend: BackendBubblewrap, Network: true, Filesystem: true, Degraded: nil}
+	return abi
 }
 
-func degraded(reason string) Isolation {
-	return Isolation{
-		Backend:    BackendRlimits,
-		Network:    false,
-		Filesystem: false,
-		Degraded: []string{
-			"network: " + reason + ", so a scanner can reach the network",
-			"filesystem: " + reason + ", so a scanner can read what the current user can read",
-		},
+// probe reports what this kernel's Landlock enforces.
+func probe() Isolation {
+	abi := abiVersion()
+
+	switch {
+	case abi >= networkABI:
+		return Isolation{Backend: BackendLandlock, ABI: abi, Network: true, Filesystem: true, Degraded: nil}
+	case abi > 0:
+		return Isolation{
+			Backend:    BackendLandlock,
+			ABI:        abi,
+			Network:    false,
+			Filesystem: true,
+			Degraded: []string{
+				"network: Landlock ABI " + strconv.Itoa(abi) + " has no network rules, so a scanner can reach the network",
+			},
+		}
+	default:
+		const reason = "this kernel has no Landlock"
+
+		return Isolation{
+			Backend:    BackendRlimits,
+			ABI:        0,
+			Network:    false,
+			Filesystem: false,
+			Degraded: []string{
+				"network: " + reason + ", so a scanner can reach the network",
+				"filesystem: " + reason + ", so a scanner can read what the current user can read",
+			},
+		}
 	}
+}
+
+// confine restricts this process and whatever it executes. The ruleset holds no
+// network rule, so every TCP bind and connect is denied from ABI 4 on. Best
+// effort only lowers the ruleset to what the kernel knows, which probe reports;
+// an error from a kernel that has Landlock stops the scan.
+func confine(p confinePaths) error {
+	if abiVersion() == 0 {
+		return nil
+	}
+
+	err := landlock.V11.BestEffort().Restrict(
+		landlock.RODirs("/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc").IgnoreIfMissing(),
+		landlock.ROFiles(p.binary),
+		landlock.RODirs(p.input),
+		landlock.PathAccess(scratchRights, p.scratch),
+		landlock.PathAccess(devNullRights, "/dev/null").IgnoreIfMissing(),
+		landlock.PathAccess(devURandomRights, "/dev/urandom").IgnoreIfMissing(),
+	)
+	if err != nil {
+		return fmt.Errorf("sandbox: landlock: %w", err)
+	}
+
+	return nil
 }
 
 func memoryLimit(l Limits) []rlimit {

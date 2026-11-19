@@ -1,0 +1,24 @@
+# An unparseable fixture moved into .github/workflows is a workflow nobody audited,
+# even though the same bytes were unparseable where they came from.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+exec git mv testdata/action.yml .github/workflows/deploy.yml
+exec git commit -q -m 'promote the fixture'
+
+exits 1 cerberus scan --base main --head change
+stdout 'zizmor/not-audited'
+stdout '^verdict: fail$'
+
+-- repo/README.md --
+# Project
+-- repo/testdata/action.yml --
+name: broken
+runs: [

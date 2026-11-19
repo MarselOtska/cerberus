@@ -1,0 +1,91 @@
+# The scanners compare against the merge base, the commit the diff starts from.
+# The tip of main says nothing about what this branch changed.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+# The branch adds a flagged line that main's tip gained on its own.
+exec git checkout -q -b adds
+cp $WORK/flagged.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'add the flagged line'
+exec git checkout -q main
+cp $WORK/flagged.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'main gains the same line'
+
+exits 1 cerberus scan --base main --head adds
+stdout 'zizmor/template-injection'
+stdout '^verdict: fail$'
+
+# The branch never touched a flagged line main has since fixed.
+exec git checkout -q -b old
+cp $WORK/flagged-edit.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'edit elsewhere'
+exec git checkout -q main
+cp $WORK/fixed.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'main fixes the flagged line'
+
+exits 0 cerberus scan --base main --head old
+! stdout 'zizmor/template-injection'
+stdout '^verdict: pass$'
+
+-- repo/.github/workflows/ci.yml --
+name: ci
+on:
+  pull_request:
+permissions: {}
+jobs:
+  greet:
+    name: greet
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo safe
+-- flagged.yml --
+name: ci
+on:
+  pull_request:
+permissions: {}
+jobs:
+  greet:
+    name: greet
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo safe
+      - run: echo "${{ github.event.pull_request.title }}"
+-- flagged-edit.yml --
+# Greets whoever opens a pull request.
+name: ci
+on:
+  pull_request:
+permissions: {}
+jobs:
+  greet:
+    name: greet
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo safe
+      - run: echo "${{ github.event.pull_request.title }}"
+-- fixed.yml --
+name: ci
+on:
+  pull_request:
+permissions: {}
+jobs:
+  greet:
+    name: greet
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo safe
+      - run: echo fixed

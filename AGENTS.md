@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/`, `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/app/`, `docs/adr/`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/` and `sarif/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/app/`, `docs/adr/`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -33,7 +33,9 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/rules/` | Deterministic rules, including AGT-001..008 |
 | `internal/imagetext/` | Text from PNG and JPEG metadata (tEXt, zTXt, iTXt, EXIF, XMP, comments); pure and fuzzed |
 | `internal/render/` | Terminal output of findings, with T10 escaping of every string |
-| `internal/scanners/` | Wrappers for zizmor, actionlint, gitleaks, osv-scanner; `sandbox/` runs them |
+| `internal/scanners/` | Wrappers for zizmor and actionlint (gitleaks and osv-scanner planned); reports only what the change adds |
+| `internal/scanners/sandbox/` | Runs a scanner under Landlock, rlimits and a timeout; imports only the standard library, go-landlock and `golang.org/x/sys` |
+| `internal/scanners/sarif/` | Strict decoder for the SARIF 2.1.0 subset zizmor prints; pure and fuzzed |
 | `internal/pack/` | Pack the context the model reads |
 | `internal/reason/` | Model call; holds the model key; its GITHUB_TOKEN has no permissions |
 | `internal/verify/` | Cite-or-drop: drop any model finding whose quote is not in the diff |

@@ -1,0 +1,39 @@
+# The pull request cannot switch an audit off with a zizmor config of its own.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+cp $WORK/ci.yml .github/workflows/ci.yml
+cp $WORK/zizmor.yml .github/zizmor.yml
+cp $WORK/zizmor.yml zizmor.yml
+exec git add -A
+exec git commit -q -m 'add a workflow and a config'
+
+exits 1 cerberus scan --base main --head change
+stdout 'zizmor/template-injection'
+stdout '^verdict: fail$'
+
+-- repo/README.md --
+# Project
+-- zizmor.yml --
+rules:
+  template-injection:
+    disable: true
+-- ci.yml --
+name: ci
+on:
+  pull_request:
+permissions: {}
+jobs:
+  greet:
+    name: greet
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo "${{ github.event.pull_request.title }}"

@@ -1,7 +1,7 @@
 // Package sandbox runs an external scanner binary with as little reach as the
 // platform allows: a timeout, resource limits, a scrubbed environment, capped
 // output and a process-group kill, plus network and filesystem isolation on
-// Linux through bubblewrap. What a platform cannot enforce is reported in
+// Linux through Landlock. What a platform cannot enforce is reported in
 // Isolation instead of being assumed. ADR 0006 records the model.
 //
 // Errors here are fixed text. A scanner reads attacker-controlled files, so
@@ -9,8 +9,8 @@
 package sandbox
 
 import (
-	"context"
 	"errors"
+	"math"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -19,14 +19,12 @@ import (
 
 // The backends a Sandbox can run on.
 const (
-	// BackendBubblewrap isolates network and filesystem and applies rlimits.
-	BackendBubblewrap = "bubblewrap"
+	// BackendLandlock confines the scanner with the Linux Landlock LSM on top
+	// of the rlimits. Isolation says how much of it this kernel enforces.
+	BackendLandlock = "landlock"
 	// BackendRlimits applies only the timeout and rlimits.
 	BackendRlimits = "rlimits"
 )
-
-// workDir is where Spec.Dir appears inside the bubblewrap sandbox.
-const workDir = "/work"
 
 // helperExit is the exit code of a helper that could not confine the scanner.
 // Run reports it as ErrStart, so a limit that failed to apply stops the scan.
@@ -70,7 +68,7 @@ type Spec struct {
 	// Path is the absolute path of the binary.
 	Path string
 	Args []string
-	// Dir is the absolute working directory, read-only under bubblewrap.
+	// Dir is the absolute working directory, read-only under Landlock.
 	Dir       string
 	Timeout   time.Duration
 	Limits    Limits
@@ -83,16 +81,26 @@ func (s Spec) validate() error {
 
 	if !filepath.IsAbs(s.Path) || !filepath.IsAbs(s.Dir) || s.Timeout <= 0 ||
 		s.MaxStdout <= 0 || s.MaxStderr <= 0 ||
-		l.CPUSeconds == 0 || l.MemoryBytes == 0 || l.FileSizeBytes == 0 || l.Processes == 0 {
+		!validLimit(l.CPUSeconds) || !validLimit(l.MemoryBytes) ||
+		!validLimit(l.FileSizeBytes) || !validLimit(l.Processes) {
 		return ErrBadSpec
 	}
 
 	return nil
 }
 
+// validLimit accepts a limit the kernel will enforce. Zero is no limit at all,
+// and from MaxInt64 up a value can read as RLIM_INFINITY, which is 1<<63-1 on
+// macOS and 1<<64-1 on Linux.
+func validLimit(v uint64) bool {
+	return v != 0 && v < math.MaxInt64
+}
+
 // Isolation is what a Sandbox enforces on this machine.
 type Isolation struct {
 	Backend string
+	// ABI is the kernel's Landlock ABI version, 0 when it has none.
+	ABI int
 	// Network is true when the scanner has no network.
 	Network bool
 	// Filesystem is true when the scanner sees only what it was given.
@@ -115,20 +123,17 @@ type Result struct {
 // Sandbox runs scanners under the isolation probed when it was created.
 type Sandbox struct {
 	self      string
-	bwrap     string
 	isolation Isolation
 }
 
 // New probes what this machine can enforce.
-func New(ctx context.Context) (*Sandbox, error) {
+func New() (*Sandbox, error) {
 	self, err := os.Executable()
 	if err != nil {
 		return nil, ErrStart
 	}
 
-	bwrap, isolation := probe(ctx)
-
-	return &Sandbox{self: self, bwrap: bwrap, isolation: isolation}, nil
+	return &Sandbox{self: self, isolation: probe()}, nil
 }
 
 // Isolation reports what runs on this Sandbox are confined by.
@@ -142,35 +147,24 @@ func baseEnv(home string) []string {
 	return []string{"PATH=/usr/bin:/bin", "HOME=" + home, "TMPDIR=" + home, "LC_ALL=C"}
 }
 
-// bwrapArgs confines a scanner to the system directories, its own binary and
-// a read-only view of dir. /etc is left out apart from the linker cache, since
-// hosts keep credentials there.
-func bwrapArgs(target, dir string) []string {
-	args := []string{
-		"--unshare-user-try", "--unshare-ipc", "--unshare-pid", "--unshare-net",
-		"--unshare-uts", "--unshare-cgroup-try",
-		"--die-with-parent", "--new-session", "--cap-drop", "ALL",
-	}
-
-	for _, p := range []string{"/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc/ld.so.cache"} {
-		args = append(args, "--ro-bind-try", p, p)
-	}
-
-	return append(args,
-		"--ro-bind", target, target,
-		"--ro-bind", dir, workDir,
-		"--proc", "/proc",
-		"--dev", "/dev",
-		"--tmpfs", "/tmp",
-		"--chdir", workDir,
-	)
+// confinePaths are the paths a confined scanner may reach beyond the system
+// directories.
+type confinePaths struct {
+	// binary is the resolved scanner binary, the one file granted outside the
+	// input: a directory would also grant whatever is installed beside it.
+	binary string
+	// input is the root of the files under review, read-only.
+	input string
+	// scratch is the scanner's HOME and TMPDIR, the one place it may write.
+	scratch string
 }
 
 // helperCall is what the re-executed binary needs. It travels in argv because
 // the helper may not read its environment, and holds no secret: the values
-// are limits, the fixed environment and the scanner's command line.
+// are limits, paths, the fixed environment and the scanner's command line.
 type helperCall struct {
 	limits Limits
+	paths  confinePaths
 	env    []string
 	argv   []string
 }
@@ -182,6 +176,9 @@ func (h helperCall) encode() []string {
 		strconv.FormatUint(h.limits.MemoryBytes, 10),
 		strconv.FormatUint(h.limits.FileSizeBytes, 10),
 		strconv.FormatUint(h.limits.Processes, 10),
+		h.paths.binary,
+		h.paths.input,
+		h.paths.scratch,
 		strconv.Itoa(len(h.env)),
 	}
 	out = append(out, h.env...)
@@ -191,17 +188,21 @@ func (h helperCall) encode() []string {
 
 // decodeHelper reads the arguments after the marker.
 func decodeHelper(args []string) (helperCall, error) {
-	const fixed = 5
+	const (
+		numbers = 4
+		paths   = 3
+		fixed   = numbers + paths + 1
+	)
 
 	if len(args) < fixed {
 		return helperCall{}, ErrBadSpec
 	}
 
-	values := make([]uint64, fixed-1)
+	values := make([]uint64, numbers)
 
 	for i := range values {
 		v, err := strconv.ParseUint(args[i], 10, 64)
-		if err != nil {
+		if err != nil || !validLimit(v) {
 			return helperCall{}, ErrBadSpec
 		}
 
@@ -217,6 +218,7 @@ func decodeHelper(args []string) (helperCall, error) {
 
 	return helperCall{
 		limits: Limits{CPUSeconds: values[0], MemoryBytes: values[1], FileSizeBytes: values[2], Processes: values[3]},
+		paths:  confinePaths{binary: args[numbers], input: args[numbers+1], scratch: args[numbers+2]},
 		env:    rest[:count],
 		argv:   rest[count:],
 	}, nil

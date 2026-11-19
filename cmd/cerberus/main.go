@@ -28,7 +28,7 @@ const (
 const usageText = `usage:
   cerberus version
   cerberus scan [--base main] [--head HEAD] [--fail-on high|medium|low|none]
-                [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners]
+                [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners] [--require-sandbox]
   cerberus replay DIR
   cerberus doctor [--dir .]
 
@@ -87,6 +87,7 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	timeout := fs.Duration("timeout", 2*time.Minute, "give up after this long")
 	dir := fs.String("dir", ".", "a directory inside the repository")
 	noScanners := fs.Bool("no-scanners", false, "skip zizmor and actionlint; changed workflows get the rules only")
+	requireSandbox := fs.Bool("require-sandbox", false, "exit 2 unless the scanner sandbox has full isolation here")
 
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -105,7 +106,7 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	outcome, err := app.Scan(ctx, app.ScanOptions{
 		Dir: *dir, Base: *base, Head: *head, FailOn: sev, Trace: *trace, Timeout: *timeout,
-		NoScanners: *noScanners, Scanners: scanners.Tools{},
+		NoScanners: *noScanners, RequireSandbox: *requireSandbox, Scanners: scanners.Tools{},
 	}, stdout)
 
 	return exit(outcome.Blocks(), err, stderr)

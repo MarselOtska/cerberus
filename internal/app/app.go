@@ -15,6 +15,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/render"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
+	"github.com/MarselOtska/cerberus/internal/scanners"
 )
 
 // ErrFailOn means a --fail-on value is not one of high, medium, low or none.
@@ -84,12 +85,19 @@ func commitTexts(commits []changeset.Commit) ([]changeset.Text, error) {
 // gives them. Its text is fixed; doctor names the reasons.
 const noteDegraded = "note: scanners ran without full sandbox isolation (run cerberus doctor for details)"
 
+// noteSkipped says the verdict does not include the scanners.
+const noteSkipped = "note: scanners skipped (--no-scanners)"
+
 // report renders the findings and the verdict line in one write, so a failed
 // write leaves nothing half-printed.
-func report(w io.Writer, findings []review.Finding, outcome decide.Outcome, degraded bool) error {
+func report(w io.Writer, findings []review.Finding, outcome decide.Outcome, scanned scanners.Report) error {
 	var b strings.Builder
 
-	if degraded {
+	if scanned.Skipped {
+		b.WriteString(noteSkipped + "\n")
+	}
+
+	if scanned.Degraded {
 		b.WriteString(noteDegraded + "\n")
 	}
 

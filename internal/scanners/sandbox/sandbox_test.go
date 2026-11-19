@@ -5,6 +5,8 @@ package sandbox
 import (
 	"context"
 	"errors"
+	"math"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -30,11 +32,61 @@ const (
 func TestMain(m *testing.M) {
 	HelperMain()
 
+	if len(os.Args) > 2 && os.Args[1] == probeMarker {
+		os.Exit(runProbe(os.Args[2], os.Args[3:]))
+	}
+
 	if err := os.Setenv(canaryKey, canaryValue); err != nil {
 		os.Exit(1)
 	}
 
 	goleak.VerifyTestMain(m)
+}
+
+// probeMarker makes the test binary act as a scanner that tries one operation
+// from inside the sandbox.
+const probeMarker = "__cerberus_sandbox_probe__"
+
+// The exit codes of a probe. Anything else means the probe itself went wrong.
+const (
+	probeAllowed = 0
+	probeDenied  = 3
+	probeBroken  = 4
+)
+
+func runProbe(op string, args []string) int {
+	var err error
+
+	switch {
+	case op == "connect" && len(args) == 1:
+		var conn net.Conn
+
+		//nolint:gosec // G704: the probe exists to try this connection under the sandbox.
+		conn, err = net.DialTimeout("tcp", args[0], 5*time.Second)
+		if err == nil {
+			_ = conn.Close()
+		}
+	case op == "write" && len(args) == 1:
+		//nolint:gosec // G703: the probe exists to try this write under the sandbox.
+		err = os.WriteFile(args[0], []byte("x"), 0o600)
+	case op == "write-scratch" && len(args) == 0:
+		//nolint:gosec // G303: TMPDIR is the scratch directory of this one sandbox run.
+		err = os.WriteFile(filepath.Join(os.TempDir(), "probe"), []byte("x"), 0o600)
+	case op == "read" && len(args) == 1:
+		//nolint:gosec // G703: the probe exists to try this read under the sandbox.
+		_, err = os.ReadFile(args[0])
+	default:
+		return probeBroken
+	}
+
+	switch {
+	case err == nil:
+		return probeAllowed
+	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
+		return probeDenied
+	default:
+		return probeBroken
+	}
 }
 
 func fake(t *testing.T) string {
@@ -65,7 +117,7 @@ func spec(t *testing.T, args ...string) Spec {
 func box(t *testing.T) *Sandbox {
 	t.Helper()
 
-	s, err := New(context.Background())
+	s, err := New()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -124,7 +176,7 @@ func TestRunFailures(t *testing.T) {
 	}{
 		{
 			name:    "timeout",
-			args:    []string{"spawn", "/dev/null"},
+			args:    []string{"spawn", "pid"},
 			mutate:  func(s *Spec) { s.Timeout = 300 * time.Millisecond },
 			want:    ErrTimeout,
 			maxTime: 10 * time.Second,
@@ -139,6 +191,13 @@ func TestRunFailures(t *testing.T) {
 		{
 			name:    "child left holding stdout",
 			args:    []string{"hold"},
+			mutate:  func(*Spec) {},
+			want:    ErrCrashed,
+			maxTime: 15 * time.Second,
+		},
+		{
+			name:    "child left holding stdout after a failing exit",
+			args:    []string{"hold3"},
 			mutate:  func(*Spec) {},
 			want:    ErrCrashed,
 			maxTime: 15 * time.Second,
@@ -173,23 +232,10 @@ func TestRunFailures(t *testing.T) {
 	}
 }
 
-// A signal death inside bubblewrap comes back as an exit code above 128, so
-// callers must treat any code they do not expect as a failure.
 func TestRunCrash(t *testing.T) {
 	t.Parallel()
 
-	s := box(t)
-
-	got, err := s.Run(context.Background(), spec(t, "segv"))
-	if s.Isolation().Backend == BackendBubblewrap {
-		if err == nil && got.ExitCode <= 128 {
-			t.Fatalf("ExitCode = %d, want a signal death", got.ExitCode)
-		}
-
-		return
-	}
-
-	if !errors.Is(err, ErrCrashed) {
+	if _, err := box(t).Run(context.Background(), spec(t, "segv")); !errors.Is(err, ErrCrashed) {
 		t.Fatalf("Run() error = %v, want %v", err, ErrCrashed)
 	}
 }
@@ -206,31 +252,59 @@ func TestRunParentCancel(t *testing.T) {
 	}
 }
 
+// spawnedPid waits for the fake scanner to record its child's pid in the scratch
+// directory, which exists only while the run lasts.
+func spawnedPid(t *testing.T, name string) int {
+	t.Helper()
+
+	pattern := filepath.Join(os.TempDir(), "cerberus-sandbox-*", name)
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, m := range matches {
+			data, err := os.ReadFile(m)
+			if err != nil {
+				continue
+			}
+
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+				return pid
+			}
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	t.Fatal("the fake scanner recorded no pid")
+
+	return 0
+}
+
 func TestRunKillsProcessGroup(t *testing.T) {
 	t.Parallel()
 
 	s := box(t)
-	if s.Isolation().Backend == BackendBubblewrap {
-		t.Skip("the pid namespace hides the child's pid from the test")
-	}
-
 	sp := spec(t)
-	pidFile := filepath.Join(sp.Dir, "pid")
-	sp.Args = []string{"spawn", pidFile}
-	sp.Timeout = time.Second
+	name := "pid-" + filepath.Base(sp.Dir)
+	sp.Args = []string{"spawn", name}
+	sp.Timeout = 3 * time.Second
 
-	if _, err := s.Run(context.Background(), sp); !errors.Is(err, ErrTimeout) {
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := s.Run(context.Background(), sp)
+		done <- err
+	}()
+
+	pid := spawnedPid(t, name)
+
+	if err := <-done; !errors.Is(err, ErrTimeout) {
 		t.Fatalf("Run() error = %v, want %v", err, ErrTimeout)
-	}
-
-	data, err := os.ReadFile(pidFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -333,6 +407,10 @@ func TestRunRejectsBadSpec(t *testing.T) {
 		{name: "no memory limit", mutate: func(s *Spec) { s.Limits.MemoryBytes = 0 }},
 		{name: "no file size limit", mutate: func(s *Spec) { s.Limits.FileSizeBytes = 0 }},
 		{name: "no process limit", mutate: func(s *Spec) { s.Limits.Processes = 0 }},
+		{name: "cpu limit means unlimited", mutate: func(s *Spec) { s.Limits.CPUSeconds = math.MaxUint64 }},
+		{name: "memory limit means unlimited", mutate: func(s *Spec) { s.Limits.MemoryBytes = math.MaxInt64 }},
+		{name: "file size limit out of range", mutate: func(s *Spec) { s.Limits.FileSizeBytes = math.MaxInt64 + 1 }},
+		{name: "process limit means unlimited", mutate: func(s *Spec) { s.Limits.Processes = math.MaxUint64 }},
 	}
 
 	for _, tc := range tests {
@@ -376,8 +454,27 @@ func TestIsolationReportsDegradation(t *testing.T) {
 		t.Error("rlimits backend reports no degradation")
 	}
 
-	if iso.Backend == BackendBubblewrap && (!iso.Network || !iso.Filesystem || len(iso.Degraded) != 0) {
-		t.Errorf("bubblewrap isolation = %+v", iso)
+	if iso.Backend == BackendLandlock && iso.ABI >= 4 && (!iso.Network || !iso.Filesystem || len(iso.Degraded) != 0) {
+		t.Errorf("landlock isolation = %+v", iso)
+	}
+}
+
+// A directory grant would hand a scanner everything installed beside it.
+func TestCommandGrantsTheBinaryAlone(t *testing.T) {
+	t.Parallel()
+
+	const target = "/opt/tools/bin/zizmor"
+
+	sp := Spec{Dir: "/tmp/in", Limits: Limits{CPUSeconds: 1, MemoryBytes: 2, FileSizeBytes: 3, Processes: 4}}
+	cmd := box(t).command(t.Context(), target, sp, "/tmp/scratch")
+
+	call, err := decodeHelper(cmd.Args[2:])
+	if err != nil {
+		t.Fatalf("decodeHelper() error = %v", err)
+	}
+
+	if call.paths.binary != target {
+		t.Errorf("granted path = %q, want the binary %q", call.paths.binary, target)
 	}
 }
 
@@ -386,6 +483,7 @@ func TestHelperCallRoundTrip(t *testing.T) {
 
 	want := helperCall{
 		limits: Limits{CPUSeconds: 1, MemoryBytes: 2, FileSizeBytes: 3, Processes: 4},
+		paths:  confinePaths{binary: "/opt/bin/scanner", input: "/tmp/in", scratch: "/tmp/scratch"},
 		env:    []string{"PATH=/usr/bin", "HOME=/tmp"},
 		argv:   []string{"/bin/scanner", "--flag", "", "./--odd name"},
 	}
@@ -395,7 +493,7 @@ func TestHelperCallRoundTrip(t *testing.T) {
 		t.Fatalf("decodeHelper() error = %v", err)
 	}
 
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(helperCall{})); diff != "" {
+	if diff := cmp.Diff(want, got, cmp.AllowUnexported(helperCall{}, confinePaths{})); diff != "" {
 		t.Errorf("round trip (-want +got):\n%s", diff)
 	}
 }
@@ -409,10 +507,18 @@ func TestDecodeHelperRejects(t *testing.T) {
 	}{
 		{name: "empty", args: nil},
 		{name: "short", args: []string{"1", "2", "3"}},
-		{name: "limit not a number", args: []string{"x", "2", "3", "4", "0", "/bin/a"}},
-		{name: "negative env count", args: []string{"1", "2", "3", "4", "-1", "/bin/a"}},
-		{name: "env count too large", args: []string{"1", "2", "3", "4", "9", "/bin/a"}},
-		{name: "no command", args: []string{"1", "2", "3", "4", "1", "A=b"}},
+		{name: "limit not a number", args: []string{"x", "2", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "zero cpu limit", args: []string{"0", "2", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "zero memory limit", args: []string{"1", "0", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "zero file size limit", args: []string{"1", "2", "0", "4", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "zero process limit", args: []string{"1", "2", "3", "0", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "limit is rlim infinity on linux", args: []string{"18446744073709551615", "2", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "limit is rlim infinity on darwin", args: []string{"1", "9223372036854775807", "3", "4", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "limit past int64", args: []string{"1", "2", "9223372036854775808", "4", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "limit past uint64", args: []string{"1", "2", "3", "18446744073709551616", "/b", "/i", "/s", "0", "/bin/a"}},
+		{name: "negative env count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "-1", "/bin/a"}},
+		{name: "env count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "9", "/bin/a"}},
+		{name: "no command", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "1", "A=b"}},
 	}
 
 	for _, tc := range tests {
@@ -423,35 +529,6 @@ func TestDecodeHelperRejects(t *testing.T) {
 				t.Fatalf("decodeHelper() error = %v, want %v", err, ErrBadSpec)
 			}
 		})
-	}
-}
-
-func TestBwrapArgs(t *testing.T) {
-	t.Parallel()
-
-	args := bwrapArgs("/opt/bin/zizmor", "/tmp/tree")
-
-	for _, flag := range []string{"--unshare-net", "--unshare-pid", "--die-with-parent", "--new-session"} {
-		if !slices.Contains(args, flag) {
-			t.Errorf("missing %s", flag)
-		}
-	}
-
-	joined := strings.Join(args, " ")
-
-	for _, want := range []string{
-		"--ro-bind /opt/bin/zizmor /opt/bin/zizmor",
-		"--ro-bind /tmp/tree " + workDir,
-		"--chdir " + workDir,
-		"--tmpfs /tmp",
-	} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("args lack %q: %s", want, joined)
-		}
-	}
-
-	if slices.Contains(args, "--share-net") {
-		t.Error("args share the network")
 	}
 }
 

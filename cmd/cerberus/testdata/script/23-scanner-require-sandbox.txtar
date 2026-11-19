@@ -1,0 +1,31 @@
+# --require-sandbox refuses a machine without full isolation, before anything
+# runs and even when the change touches no workflow. macOS has no sandbox backend,
+# so it is always degraded there; on Linux the answer depends on the kernel.
+[!darwin] skip 'isolation depends on the kernel'
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/edited.md README.md
+exec git add -A
+exec git commit -q -m 'edit the readme'
+
+exits 2 cerberus scan --base main --head change --require-sandbox --trace $WORK/trace
+stderr 'sandbox isolation is degraded on this machine \(run cerberus doctor for details\)'
+! stdout .
+! exists $WORK/trace
+
+# Without the flag the same machine scans, and says what it lacks only when a
+# scanner runs.
+exits 0 cerberus scan --base main --head change
+stdout '^verdict: pass$'
+
+-- repo/README.md --
+# Project
+-- edited.md --
+# Project
+
+More words.

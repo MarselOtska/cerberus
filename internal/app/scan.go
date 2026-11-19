@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"time"
 
@@ -14,6 +15,12 @@ import (
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
+)
+
+// The git modes of the entries that are not regular files.
+const (
+	modeSymlink fs.FileMode = 0o120000
+	modeGitlink fs.FileMode = 0o160000
 )
 
 // ScanOptions is one local scan.
@@ -33,6 +40,8 @@ type ScanOptions struct {
 	// NoScanners skips the external scanners, for a machine that cannot run
 	// them. Changed workflows then get the rules only.
 	NoScanners bool
+	// RequireSandbox makes degraded scanner isolation an error before anything runs.
+	RequireSandbox bool
 	// Scanners says which scanner binaries to run.
 	Scanners scanners.Tools
 }
@@ -42,6 +51,14 @@ type ScanOptions struct {
 // error means the review did not complete and its outcome must not be
 // trusted.
 func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcome, error) {
+	// Checked on every run, not only on one that reaches a scanner, so a runner
+	// without isolation fails the first time and not on the first workflow change.
+	if opt.RequireSandbox {
+		if err := scanners.RequireIsolation(); err != nil {
+			return 0, fmt.Errorf("scan: %w", err)
+		}
+	}
+
 	if opt.Timeout > 0 {
 		var cancel context.CancelFunc
 
@@ -81,6 +98,11 @@ func scanRefs(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Ou
 		return 0, fmt.Errorf("open repository: %w", err)
 	}
 
+	opt.Scanners.RepoDir, err = repo.Root(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("open repository: %w", err)
+	}
+
 	baseOID, err := repo.Resolve(ctx, opt.Base)
 	if err != nil {
 		return 0, fmt.Errorf("base: %w", err)
@@ -102,7 +124,7 @@ func scanRefs(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Ou
 		}
 	}
 
-	if err := report(stdout, tr.findings, tr.outcome, tr.scanned.Degraded); err != nil {
+	if err := report(stdout, tr.findings, tr.outcome, tr.scanned); err != nil {
 		return 0, err
 	}
 
@@ -147,6 +169,19 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 	}
 	defer headTree.Close()
 
+	// The scanners compare against the commit the diff starts from. The base tip
+	// also holds what the target branch did since, which this change did not do.
+	mergeBase, err := repo.MergeBase(ctx, baseOID, headOID)
+	if err != nil {
+		return trace{}, fmt.Errorf("merge base: %w", err)
+	}
+
+	startTree, err := repo.Tree(ctx, mergeBase)
+	if err != nil {
+		return trace{}, fmt.Errorf("merge base tree: %w", err)
+	}
+	defer startTree.Close()
+
 	in := rules.Input{Diff: parsed, Text: texts, Base: baseTree, Head: headTree, Fork: false}
 
 	var log *readLog
@@ -156,9 +191,9 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		in.Head = recordingTree{side: sideHead, tree: headTree, log: log}
 	}
 
-	// The scanners read headTree itself: reads.json records what the rules
+	// The scanners read the trees themselves: reads.json records what the rules
 	// asked, and replay gets the scanners' results from their own trace file.
-	scanned, err := runScanners(ctx, opt, parsed, headTree)
+	scanned, err := runScanners(ctx, opt, parsed, startTree, headTree)
 	if err != nil {
 		return trace{}, err
 	}
@@ -178,6 +213,10 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 
 	if err := headTree.Err(); err != nil {
 		return trace{}, fmt.Errorf("head tree: %w", err)
+	}
+
+	if err := startTree.Err(); err != nil {
+		return trace{}, fmt.Errorf("merge base tree: %w", err)
 	}
 
 	tr := trace{
@@ -201,23 +240,35 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 
 // runScanners scans the workflows the change adds or modifies. A deleted file
 // has nothing left to scan. An error here ends the review (D6).
-func runScanners(ctx context.Context, opt ScanOptions, diff changeset.Diff, head scanners.Tree) (scanners.Report, error) {
+func runScanners(ctx context.Context, opt ScanOptions, diff changeset.Diff, base, head scanners.Tree) (scanners.Report, error) {
 	if opt.NoScanners {
-		return scanners.Report{}, nil
+		return scanners.Report{Findings: nil, Degraded: false, Skipped: true}, nil
 	}
 
-	changed := make([]review.Untrusted, 0, len(diff.Files))
-
-	for _, f := range diff.Files {
-		if f.Status != changeset.StatusDeleted {
-			changed = append(changed, f.Path())
-		}
-	}
-
-	found, err := scanners.Run(ctx, opt.Scanners, scanners.Input{Changed: changed, Head: head})
+	found, err := scanners.Run(ctx, opt.Scanners, scannerInput(diff, base, head))
 	if err != nil {
 		return scanners.Report{}, fmt.Errorf("scanners: %w", err)
 	}
 
 	return found, nil
+}
+
+// scannerInput lists the regular files the change leaves in head. A symlink or a
+// submodule has no workflow text of its own to scan.
+func scannerInput(diff changeset.Diff, base, head scanners.Tree) scanners.Input {
+	in := scanners.Input{Changed: nil, Renames: nil, Base: base, Head: head}
+
+	for _, f := range diff.Files {
+		if f.Status == changeset.StatusDeleted || f.NewMode == modeSymlink || f.NewMode == modeGitlink {
+			continue
+		}
+
+		in.Changed = append(in.Changed, f.Path())
+
+		if f.Status == changeset.StatusRenamed {
+			in.Renames = append(in.Renames, scanners.Rename{Old: f.OldPath, New: f.NewPath})
+		}
+	}
+
+	return in
 }

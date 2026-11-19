@@ -17,7 +17,7 @@ import (
 
 // traceFormat is the version in meta.json. Replay rejects any other, so a
 // change to the layout below must bump it.
-const traceFormat = 2
+const traceFormat = 3
 
 // The trace's file names. They are fixed, never derived from the change.
 // diff.patch is the one file that holds PR bytes unencoded: it is the raw
@@ -76,6 +76,7 @@ type (
 	// this is the only record of their results.
 	traceScanners struct {
 		Degraded bool           `json:"degraded"`
+		Skipped  bool           `json:"skipped"`
 		Findings []traceFinding `json:"findings"`
 	}
 
@@ -195,6 +196,7 @@ func (t trace) write(dir string) error {
 
 	scanned := traceScanners{
 		Degraded: t.scanned.Degraded,
+		Skipped:  t.scanned.Skipped,
 		Findings: make([]traceFinding, 0, len(t.scanned.Findings)),
 	}
 	for _, f := range t.scanned.Findings {

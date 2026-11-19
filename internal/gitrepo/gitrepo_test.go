@@ -381,6 +381,59 @@ func TestDiffNoMergeBase(t *testing.T) {
 	}
 }
 
+func TestMergeBase(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	start := commitAll(t, dir, "start")
+	tip := commitAll(t, dir, "main moves on")
+
+	gitRun(t, dir, nil, "checkout", "-q", "-b", "feature", start)
+	head := commitAll(t, dir, "feature")
+
+	got, err := openRepo(t, dir).MergeBase(t.Context(), tip, head)
+	if err != nil {
+		t.Fatalf("MergeBase() error = %v", err)
+	}
+
+	if got != start {
+		t.Errorf("MergeBase() = %s, want the fork point %s", got, start)
+	}
+}
+
+func TestMergeBaseFailures(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	writeFile(t, dir, "a.txt", []byte("a\n"))
+	base := commitAll(t, dir, "base")
+
+	gitRun(t, dir, nil, "checkout", "-q", "--orphan", "other")
+	gitRun(t, dir, nil, "rm", "-q", "-r", "--cached", ".")
+	unrelated := commitAll(t, dir, "unrelated")
+
+	tests := []struct {
+		name       string
+		base, head string
+		want       error
+	}{
+		{name: "unrelated histories", base: base, head: unrelated, want: ErrNoMergeBase},
+		{name: "base is not an object id", base: "main", head: unrelated, want: ErrBadRef},
+		{name: "head is not an object id", base: base, head: "--all", want: ErrBadRef},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := openRepo(t, dir).MergeBase(t.Context(), tc.base, tc.head)
+			if diff := cmp.Diff(tc.want, err, cmpopts.EquateErrors()); diff != "" {
+				t.Errorf("MergeBase() error mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
 func TestCommits(t *testing.T) {
 	t.Parallel()
 
@@ -818,5 +871,75 @@ func TestValidOID(t *testing.T) {
 		if got := ValidOID(tc.in); got != tc.want {
 			t.Errorf("ValidOID(%q) = %v, want %v", tc.in, got, tc.want)
 		}
+	}
+}
+
+func TestRoot(t *testing.T) {
+	t.Parallel()
+	requireGit(t)
+
+	tests := []struct {
+		name  string
+		build func(t *testing.T) (open, want string)
+	}{
+		{
+			name: "the top of a work tree",
+			build: func(t *testing.T) (string, string) {
+				t.Helper()
+
+				dir := newRepo(t)
+
+				return dir, dir
+			},
+		},
+		{
+			name: "a subdirectory of a work tree",
+			build: func(t *testing.T) (string, string) {
+				t.Helper()
+
+				dir := newRepo(t)
+				writeFile(t, dir, "sub/deep/file.txt", []byte("x\n"))
+
+				return filepath.Join(dir, "sub", "deep"), dir
+			},
+		},
+		{
+			name: "a bare repository",
+			build: func(t *testing.T) (string, string) {
+				t.Helper()
+
+				dir := t.TempDir()
+				gitRun(t, dir, nil, "init", "-q", "--bare")
+
+				return dir, dir
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			open, want := tc.build(t)
+
+			got, err := openRepo(t, open).Root(context.Background())
+			if err != nil {
+				t.Fatalf("Root() error = %v", err)
+			}
+
+			wantInfo, err := os.Stat(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			gotInfo, err := os.Stat(got)
+			if err != nil {
+				t.Fatalf("Root() = %q: %v", got, err)
+			}
+
+			if !os.SameFile(wantInfo, gotInfo) {
+				t.Errorf("Root() = %q, want %q", got, want)
+			}
+		})
 	}
 }

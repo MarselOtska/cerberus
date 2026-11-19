@@ -1,0 +1,70 @@
+# zizmor flags block-form triggers on the bare "on:" line. Swapping one dangerous
+# trigger for another keeps that line, so the trigger's name identifies the finding.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exec git checkout -q -b replaced
+cp $WORK/replaced.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'replace the trigger'
+
+exits 1 cerberus scan --base main --head replaced
+stdout 'zizmor/dangerous-triggers'
+stdout '^verdict: fail$'
+
+# A comment inside the same block changes no trigger.
+exec git checkout -q main
+exec git checkout -q -b commented
+cp $WORK/commented.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'comment the trigger'
+
+exits 0 cerberus scan --base main --head commented
+! stdout 'zizmor/dangerous-triggers'
+stdout '^verdict: pass$'
+
+-- repo/.github/workflows/ci.yml --
+name: ci
+on:
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- replaced.yml --
+name: ci
+on:
+  pull_request_target:
+    types: [opened]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- commented.yml --
+name: ci
+on:
+  workflow_run:
+    # Runs after the build finishes.
+    workflows: [build]
+    types: [completed]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello

@@ -10,7 +10,13 @@ require (
 
 require github.com/hmarr/codeowners v1.2.1
 
-require go.uber.org/goleak v1.3.0
+require (
+	github.com/landlock-lsm/go-landlock v0.11.2
+	go.uber.org/goleak v1.3.0
+	golang.org/x/sync v0.25.0
+)
+
+require kernel.org/pub/linux/libs/security/libcap/psx v1.2.78 // indirect
 
 require (
 	github.com/rogpeppe/go-internal v1.16.0

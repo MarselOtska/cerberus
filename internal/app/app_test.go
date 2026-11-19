@@ -358,7 +358,7 @@ func TestDecodeTrace(t *testing.T) {
 		{name: "valid", mutate: func(_, _, _, _ *[]byte) {}, want: nil},
 		{
 			name:   "unknown format",
-			mutate: func(m, _, _, _ *[]byte) { *m = bytes.Replace(*m, []byte(`"format":2`), []byte(`"format":3`), 1) },
+			mutate: func(m, _, _, _ *[]byte) { *m = bytes.Replace(*m, []byte(`"format":3`), []byte(`"format":4`), 1) },
 			want:   ErrTraceFormat,
 		},
 		{

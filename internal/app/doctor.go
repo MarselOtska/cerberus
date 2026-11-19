@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,13 +56,21 @@ func doctor(ctx context.Context, dir string, tools scanners.Tools, stdout io.Wri
 		line(true, "git", v.String())
 	}
 
-	if _, err := gitrepo.Open(ctx, dir); err != nil {
+	if repo, err := gitrepo.Open(ctx, dir); err != nil {
 		line(false, "repo", err.Error())
 	} else {
 		line(true, "repo", "inside a git repository")
+
+		// Without a root the scanners are still reported, only not their location.
+		if root, err := repo.Root(ctx); err == nil {
+			tools.RepoDir = root
+		}
 	}
 
-	b.WriteString(scannerChecks(ctx, tools))
+	checks, mismatched := scannerChecks(ctx, tools)
+	b.WriteString(checks)
+
+	failed += mismatched
 
 	if _, err := io.WriteString(stdout, b.String()); err != nil {
 		return fmt.Errorf("doctor: %w", err)
@@ -74,35 +83,47 @@ func doctor(ctx context.Context, dir string, tools scanners.Tools, stdout io.Wri
 	return nil
 }
 
-// scannerChecks reports the sandbox and the scanners. Their problems are
-// warnings: a repository whose changes touch no workflow needs neither, and a
-// scan that does need them fails on its own.
-func scannerChecks(ctx context.Context, tools scanners.Tools) string {
+// scannerChecks reports the sandbox and the scanners, and how many checks failed.
+// A missing scanner is a warning: a repository whose changes touch no workflow
+// needs none, and a scan that does need one fails on its own. A scanner at another
+// version than the pinned one is a failure, because its output is what the
+// adapters were written against.
+func scannerChecks(ctx context.Context, tools scanners.Tools) (string, int) {
 	inspection, err := scanners.Inspect(ctx, tools)
 	if err != nil {
-		return "warn sandbox: scanners cannot run here\n"
+		return "warn sandbox: scanners cannot run here\n", 0
 	}
 
 	var b strings.Builder
 
 	isolation := inspection.Isolation
 	if len(isolation.Degraded) == 0 {
-		b.WriteString("ok sandbox: " + isolation.Backend + ", network and file system isolated\n")
+		b.WriteString("ok sandbox: " + isolation.Backend + " abi " + strconv.Itoa(isolation.ABI) +
+			", network and file system isolated\n")
 	}
 
 	for _, reason := range isolation.Degraded {
 		b.WriteString("warn sandbox: " + reason + "\n")
 	}
 
+	failed := 0
+
 	for _, tool := range inspection.Tools {
-		if tool.Problem != "" {
+		switch {
+		case tool.Missing():
 			b.WriteString("warn " + tool.Name + ": " + tool.Problem + "\n")
+		case tool.Problem != "":
+			failed++
 
-			continue
+			b.WriteString("fail " + tool.Name + ": " + tool.Problem + "\n")
+		case tool.Version != tool.Pinned:
+			failed++
+
+			b.WriteString("fail " + tool.Name + ": " + tool.Version + ", want " + tool.Pinned + "\n")
+		default:
+			b.WriteString("ok " + tool.Name + ": " + tool.Version + "\n")
 		}
-
-		b.WriteString("ok " + tool.Name + ": " + tool.Version + "\n")
 	}
 
-	return b.String()
+	return b.String(), failed
 }

@@ -5,9 +5,10 @@ package sandbox
 import "context"
 
 // probe reports that nothing can be enforced here.
-func probe(context.Context) (string, Isolation) {
-	return "", Isolation{
+func probe() Isolation {
+	return Isolation{
 		Backend:    BackendRlimits,
+		ABI:        0,
 		Network:    false,
 		Filesystem: false,
 		Degraded:   []string{"platform: scanners do not run on this platform"},
