@@ -1,0 +1,14 @@
+#!/bin/sh
+case "$1" in
+--version) echo "zizmor 1.29.0"; exit 0 ;;
+-version) echo "1.7.12"; exit 0 ;;
+esac
+# Audits the canary but finds nothing in it, which no working zizmor does.
+for arg in "$@"; do
+  case "$arg" in
+  */cerberus-canary.yml) echo '{"version":"2.1.0","runs":[{"results":[]}]}'; exit 0 ;;
+  esac
+done
+for last; do :; done
+printf 'fatal: no audit was performed\nfailed to load file://./%s as workflow\n\nCaused by:\n    0: invalid YAML syntax: did not find expected node\n' "${last#./}" >&2
+exit 1

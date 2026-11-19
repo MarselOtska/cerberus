@@ -1,0 +1,22 @@
+#!/bin/sh
+case "$1" in
+--version) echo "zizmor 1.29.0"; exit 0 ;;
+-version) echo "1.7.12"; exit 0 ;;
+esac
+# The canary always audits, as it does on a working zizmor.
+for arg in "$@"; do
+  case "$arg" in
+  */cerberus-canary.yml) echo '{"version":"2.1.0","runs":[{"results":[{"ruleId":"zizmor/dangerous-triggers","level":"error","properties":{"zizmor/severity":"High"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":".github/workflows/cerberus-canary.yml"},"region":{"startLine":1,"endLine":1}}}]}]}]}'; exit 0 ;;
+  esac
+done
+refuse() {
+  printf 'fatal: no audit was performed\nfailed to load file://./%s as workflow\n\nCaused by:\n    0: invalid YAML syntax: did not find expected node\n' "${1#./}" >&2
+  exit 1
+}
+# Refuses a set of files but accepts each one alone, so no file is at fault.
+count=0
+for arg in "$@"; do
+  case "$arg" in ./*) count=$((count + 1)); last=$arg ;; esac
+done
+[ "$count" -le 1 ] || refuse "$last"
+echo '{"version":"2.1.0","runs":[{"results":[]}]}'

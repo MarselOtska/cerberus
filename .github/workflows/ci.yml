@@ -49,8 +49,30 @@ jobs:
       - name: Lint
         run: golangci-lint run
 
+      # The scanner tests run the real binaries, at the versions in mise.toml.
+      - name: Install scanners
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          pipx install zizmor==1.29.0
+
       - name: Test
         run: go test -race -shuffle=on -count=1 ./...
+
+      # These run the test binary under the sandbox's address space limit, which
+      # a race-enabled binary cannot start in. A kernel without Landlock skips them
+      # and go test still exits 0, so each one must be seen to pass.
+      - name: Test the Landlock rules
+        shell: bash
+        run: |
+          go test -shuffle=on -count=1 -run '^TestLandlock' -v ./internal/scanners/sandbox/ | tee "$RUNNER_TEMP/landlock.log"
+          grep -q '^--- PASS: TestLandlockDeniesTCPConnect ' "$RUNNER_TEMP/landlock.log"
+          grep -q '^--- PASS: TestLandlockFilesystem ' "$RUNNER_TEMP/landlock.log"
+
+      # A runner that lost Landlock would otherwise degrade without failing.
+      - name: Check the sandbox
+        shell: bash
+        run: |
+          go run ./cmd/cerberus doctor | tee /dev/stderr | grep -q '^ok sandbox: landlock'
 
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...

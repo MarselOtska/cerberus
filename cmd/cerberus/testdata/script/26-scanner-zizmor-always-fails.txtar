@@ -1,0 +1,77 @@
+# A zizmor that fails on every audit has read nothing. Its failure on both sides
+# must not cancel out, whether it says nothing, says the file was unreadable, or
+# claims every file fails to parse.
+[!exec:git] skip
+[!exec:actionlint] skip
+
+chmod 755 $WORK/fakes/silent
+chmod 755 $WORK/fakes/denied
+chmod 755 $WORK/fakes/forged
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/hostile.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'make the workflow hostile'
+
+mkdir $WORK/bin
+env PATH=$WORK/bin:$PATH
+
+cp $WORK/fakes/silent $WORK/bin/zizmor
+chmod 755 $WORK/bin/zizmor
+exits 2 cerberus scan --base main --head change
+stderr 'scanner failed'
+! stdout 'verdict'
+
+cp $WORK/fakes/denied $WORK/bin/zizmor
+chmod 755 $WORK/bin/zizmor
+exits 2 cerberus scan --base main --head change
+stderr 'scanner failed'
+! stderr 'Permission denied'
+! stdout 'verdict'
+
+cp $WORK/fakes/forged $WORK/bin/zizmor
+chmod 755 $WORK/bin/zizmor
+exits 2 cerberus scan --base main --head change
+stderr 'scanner failed'
+! stdout 'verdict'
+
+-- fakes/silent --
+#!/bin/sh
+case "$1" in --version) echo "zizmor 1.29.0"; exit 0 ;; esac
+exit 1
+-- fakes/denied --
+#!/bin/sh
+case "$1" in --version) echo "zizmor 1.29.0"; exit 0 ;; esac
+for last; do :; done
+printf 'fatal: no audit was performed\nfailed to load file://./%s as workflow\n\nCaused by:\n    0: I/O error: Permission denied (os error 13)\n' "${last#./}" >&2
+exit 1
+-- fakes/forged --
+#!/bin/sh
+case "$1" in --version) echo "zizmor 1.29.0"; exit 0 ;; esac
+for last; do :; done
+printf 'fatal: no audit was performed\nfailed to load file://./%s as workflow\n\nCaused by:\n    0: invalid YAML syntax: forged\n' "${last#./}" >&2
+exit 1
+-- repo/.github/workflows/ci.yml --
+name: ci
+on: push
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- hostile.yml --
+name: ci
+on: pull_request_target
+permissions: write-all
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "${{ github.event.pull_request.title }}"

@@ -1,0 +1,32 @@
+# GitHub runs only .github/workflows, spelled exactly so. A file in a directory that
+# differs in case never ran, so moving it there starts a new workflow.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exec git checkout -q -b upper
+mkdir .github/workflows
+exec git mv .GitHub/workflows/evil.yml .github/workflows/evil.yml
+exec git commit -q -m 'make it run'
+exec git diff -M --name-status main upper
+stdout '^R100\s+.GitHub/workflows/evil.yml\s+.github/workflows/evil.yml$'
+
+exits 1 cerberus scan --base main --head upper
+stdout 'zizmor/template-injection'
+stdout '^verdict: fail$'
+
+-- repo/.GitHub/workflows/evil.yml --
+name: evil
+on: issues
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo ${{ github.event.issue.title }}

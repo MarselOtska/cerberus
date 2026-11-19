@@ -1,0 +1,156 @@
+# A dangerous trigger the base already has is not new, whatever else changes
+# inside the block of triggers around it.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exec git checkout -q main
+exec git checkout -q -b dispatch
+cp $WORK/dispatch.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m dispatch
+exits 0 cerberus scan --base main --head dispatch
+! stdout 'zizmor/dangerous-triggers'
+
+exec git checkout -q main
+exec git checkout -q -b branches
+cp $WORK/branches.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m branches
+exits 0 cerberus scan --base main --head branches
+! stdout 'zizmor/dangerous-triggers'
+
+exec git checkout -q main
+exec git checkout -q -b nopush
+cp $WORK/nopush.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m nopush
+exits 0 cerberus scan --base main --head nopush
+! stdout 'zizmor/dangerous-triggers'
+
+exec git checkout -q main
+exec git checkout -q -b reorder
+cp $WORK/reorder.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m reorder
+exits 0 cerberus scan --base main --head reorder
+! stdout 'zizmor/dangerous-triggers'
+
+exec git checkout -q main
+exec git checkout -q -b narrow
+cp $WORK/narrow.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m narrow
+exits 0 cerberus scan --base main --head narrow
+! stdout 'zizmor/dangerous-triggers'
+
+exec git checkout -q main
+exec git checkout -q -b comment
+cp $WORK/comment.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m comment
+exits 0 cerberus scan --base main --head comment
+! stdout 'zizmor/dangerous-triggers'
+
+-- repo/.github/workflows/ci.yml --
+name: ci
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- dispatch.yml --
+name: ci
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- branches.yml --
+name: ci
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+  push:
+    branches: [main, release]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- nopush.yml --
+name: ci
+on:
+  pull_request_target:
+    types: [opened, synchronize]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- reorder.yml --
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request_target:
+    types: [opened, synchronize]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- narrow.yml --
+name: ci
+on:
+  pull_request_target:
+    types: [opened]
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- comment.yml --
+name: ci
+on: # triggers
+  pull_request_target:
+    types: [opened, synchronize]
+  push:
+    branches: [main]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello

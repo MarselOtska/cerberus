@@ -1,0 +1,62 @@
+# Moving an action fixture into .github/workflows makes it run. What the fixture
+# already had is new in a workflow, so the fixture is not the workflow's base.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+exec git mv testdata/action.yml .github/workflows/deploy.yml
+cp $WORK/deploy.yml .github/workflows/deploy.yml
+exec git add -A
+exec git commit -q -m 'promote the fixture'
+exec git diff -M --name-status main change
+stdout '^R[0-9]+\s+testdata/action.yml\s+.github/workflows/deploy.yml$'
+
+exits 1 cerberus scan --base main --head change
+stdout 'zizmor/template-injection'
+stdout '^verdict: fail$'
+
+-- repo/README.md --
+# Project
+-- repo/testdata/action.yml --
+# This file greets the author of a pull request.
+# It keeps the greeting in one place.
+# It is used by the tests of the greeting.
+# The greeting prints the title of the pull request.
+# Nothing else depends on the greeting.
+# The title comes from the event payload.
+# The payload is provided by the runner.
+# The runner sets it for every event.
+name: greet
+description: greet the author
+runs:
+  using: composite
+  steps:
+    - name: greet the author of the pull request
+      shell: bash
+      run: echo "${{ github.event.pull_request.title }}"
+-- deploy.yml --
+# This file greets the author of a pull request.
+# It keeps the greeting in one place.
+# It is used by the tests of the greeting.
+# The greeting prints the title of the pull request.
+# Nothing else depends on the greeting.
+# The title comes from the event payload.
+# The payload is provided by the runner.
+# The runner sets it for every event.
+name: greet
+on: pull_request
+permissions: {}
+jobs:
+  greet:
+    name: greet
+    runs-on: ubuntu-24.04
+    steps:
+    - name: greet the author of the pull request
+      shell: bash
+      run: echo "${{ github.event.pull_request.title }}"

@@ -1,0 +1,33 @@
+# The pull request cannot silence a scanner with a comment of its own.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+cp $WORK/ci.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'add a workflow'
+
+exits 1 cerberus scan --base main --head change
+stdout 'zizmor/template-injection'
+stdout '^verdict: fail$'
+
+-- repo/README.md --
+# Project
+-- ci.yml --
+name: ci
+on:
+  pull_request:
+permissions: {}
+jobs:
+  greet:
+    name: greet
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo "${{ github.event.pull_request.title }}" # zizmor: ignore[template-injection]

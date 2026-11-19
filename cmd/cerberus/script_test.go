@@ -15,6 +15,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/rogpeppe/go-internal/testscript"
+
+	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
 
 //nolint:gochecknoglobals // test flags are package variables by design.
@@ -24,6 +26,7 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata/sc
 // this test binary under that name, so the scripts drive the real CLI with
 // its real exit codes.
 func TestMain(m *testing.M) {
+	sandbox.HelperMain()
 	testscript.Main(m, map[string]func(){"cerberus": main})
 }
 

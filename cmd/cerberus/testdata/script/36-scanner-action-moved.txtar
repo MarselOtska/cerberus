@@ -1,0 +1,40 @@
+# An action moved to another directory is a different action to whoever calls it,
+# so what it already had is reported as new.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exec git checkout -q -b moved
+mkdir .github/actions/deploy
+exec git mv testdata/fix/action.yml .github/actions/deploy/action.yml
+exec git commit -q -m 'move the action'
+exec git diff -M --name-status main moved
+stdout '^R100\s+testdata/fix/action.yml\s+.github/actions/deploy/action.yml$'
+
+exits 1 cerberus scan --base main --head moved
+stdout 'zizmor/template-injection'
+stdout '^verdict: fail$'
+
+# Renaming the file inside its directory keeps what it had.
+exec git checkout -q main
+exec git checkout -q -b renamed
+exec git mv testdata/fix/action.yml testdata/fix/action.yaml
+exec git commit -q -m 'rename the action'
+
+exits 0 cerberus scan --base main --head renamed
+! stdout 'zizmor/template-injection'
+
+-- repo/testdata/fix/action.yml --
+name: fix
+description: apply the fix
+runs:
+  using: composite
+  steps:
+    - name: apply
+      shell: bash
+      run: echo ${{ github.event.pull_request.title }}

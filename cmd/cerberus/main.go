@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/MarselOtska/cerberus/internal/app"
+	"github.com/MarselOtska/cerberus/internal/scanners"
+	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
 
 // The exit codes are a stable contract: CI keys on them.
@@ -26,7 +28,7 @@ const (
 const usageText = `usage:
   cerberus version
   cerberus scan [--base main] [--head HEAD] [--fail-on high|medium|low|none]
-                [--trace DIR] [--timeout 2m] [--dir .]
+                [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners] [--require-sandbox]
   cerberus replay DIR
   cerberus doctor [--dir .]
 
@@ -34,6 +36,10 @@ exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
 `
 
 func main() {
+	// The sandbox re-executes this binary to apply its limits; that run must
+	// not reach the command line parser.
+	sandbox.HelperMain()
+
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 
@@ -80,6 +86,8 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	trace := fs.String("trace", "", "write every stage to this new or empty directory")
 	timeout := fs.Duration("timeout", 2*time.Minute, "give up after this long")
 	dir := fs.String("dir", ".", "a directory inside the repository")
+	noScanners := fs.Bool("no-scanners", false, "skip zizmor and actionlint; changed workflows get the rules only")
+	requireSandbox := fs.Bool("require-sandbox", false, "exit 2 unless the scanner sandbox has full isolation here")
 
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -98,6 +106,7 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	outcome, err := app.Scan(ctx, app.ScanOptions{
 		Dir: *dir, Base: *base, Head: *head, FailOn: sev, Trace: *trace, Timeout: *timeout,
+		NoScanners: *noScanners, RequireSandbox: *requireSandbox, Scanners: scanners.Tools{},
 	}, stdout)
 
 	return exit(outcome.Blocks(), err, stderr)

@@ -1,0 +1,10 @@
+# doctor reports the sandbox and the pinned scanner versions.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+exec git init -q -b main
+exec cerberus doctor
+stdout '^(ok|warn) sandbox: '
+stdout '^ok zizmor: 1\.29\.0$'
+stdout '^ok actionlint: 1\.7\.12$'

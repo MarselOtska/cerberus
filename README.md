@@ -2,7 +2,7 @@
 
 A security gate for pull requests in repositories that coding agents work on.
 
-**Status:** pre-alpha. The CLI runs the deterministic agent-file rules on a local repository. The GitHub Action, the scanners and the model step do not exist yet.
+**Status:** pre-alpha. The CLI runs the deterministic agent-file rules and the workflow scanners on a local repository. The GitHub Action and the model step do not exist yet.
 
 Cerberus checks a pull request for poisoned agent instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor` rules, skills, MCP configs), hidden Unicode, unsafe GitHub workflows, secrets, and risky dependency or MCP additions. It runs as a GitHub Action or a CLI.
 
@@ -31,10 +31,14 @@ cerberus scan                            # HEAD against main
 cerberus scan --base origin/main --fail-on medium
 cerberus scan --trace /tmp/cerberus-trace
 cerberus replay /tmp/cerberus-trace      # same findings, no repository needed
-cerberus doctor                          # git 2.30 or later, inside a repository
+cerberus doctor                          # git, the sandbox and the scanners
 ```
 
 `--fail-on` takes `high` (the default), `medium`, `low` or `none`. Findings below that severity are reported as advice and do not block. `--trace` writes what the scan read into a new or empty directory, so a run can be replayed from a bug report. The diff is stored as `diff.patch`; the JSON files hold commit messages, file contents and findings base64-encoded, so the JSON never carries raw pull request text.
+
+### Scanners
+
+A change that adds or edits a workflow or an action also runs zizmor 1.29.0 and actionlint 1.7.12, which must be installed at those versions; a scanner that is missing, crashes, times out, reports another version or lies inside the repository under review stops the scan with an error instead of passing. Only findings the change adds are reported, and a pull request cannot silence them with its own ignore comments or config files. A file zizmor cannot parse is reported as `zizmor/not-audited`. On Linux the scanners run under Landlock, with no TCP access, and no UDP access from kernel ABI 10. macOS has no network sandbox, so there they run with a timeout and resource limits only, and the report says so. `--require-sandbox` turns reduced isolation into an error before any scanner runs. `--no-scanners` skips them and says so in the report.
 
 Exit codes: 0 means no finding blocked the change, 1 means a finding blocked it, and 2 means an error (a bad flag, a ref that does not name a commit, a blob over the size cap, or a failed doctor check).
 

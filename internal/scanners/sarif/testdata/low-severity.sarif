@@ -1,0 +1,337 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "invocations": [
+        {
+          "executionSuccessful": true
+        }
+      ],
+      "results": [
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "importance": "essential",
+                      "location": {
+                        "logicalLocations": [
+                          {
+                            "properties": {
+                              "symbolic": {
+                                "annotation": "this job",
+                                "feature_kind": "KeyOnly",
+                                "key": {
+                                  "Local": {
+                                    "verbatim_path": "./.github/workflows/ci.yml"
+                                  }
+                                },
+                                "kind": "Primary",
+                                "route": {
+                                  "route": [
+                                    {
+                                      "Key": "jobs"
+                                    },
+                                    {
+                                      "Key": "a"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "message": {
+                          "text": "this job"
+                        },
+                        "physicalLocation": {
+                          "artifactLocation": {
+                            "uri": "./.github/workflows/ci.yml"
+                          },
+                          "region": {
+                            "endColumn": 4,
+                            "endLine": 6,
+                            "snippet": {
+                              "text": "a"
+                            },
+                            "sourceLanguage": "yaml",
+                            "startColumn": 3,
+                            "startLine": 6
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "kind": "review",
+          "level": "note",
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "properties": {
+                    "symbolic": {
+                      "annotation": "this job",
+                      "feature_kind": "KeyOnly",
+                      "key": {
+                        "Local": {
+                          "verbatim_path": "./.github/workflows/ci.yml"
+                        }
+                      },
+                      "kind": "Primary",
+                      "route": {
+                        "route": [
+                          {
+                            "Key": "jobs"
+                          },
+                          {
+                            "Key": "a"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ],
+              "message": {
+                "text": "this job"
+              },
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "./.github/workflows/ci.yml"
+                },
+                "region": {
+                  "endColumn": 4,
+                  "endLine": 6,
+                  "snippet": {
+                    "text": "a"
+                  },
+                  "sourceLanguage": "yaml",
+                  "startColumn": 3,
+                  "startLine": 6
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "workflow or action definition without a name: this job"
+          },
+          "properties": {
+            "zizmor/confidence": "High",
+            "zizmor/persona": "Pedantic",
+            "zizmor/severity": "Informational"
+          },
+          "ruleId": "zizmor/anonymous-definition"
+        },
+        {
+          "codeFlows": [
+            {
+              "threadFlows": [
+                {
+                  "locations": [
+                    {
+                      "importance": "essential",
+                      "location": {
+                        "logicalLocations": [
+                          {
+                            "properties": {
+                              "symbolic": {
+                                "annotation": "workflow is missing concurrency setting",
+                                "feature_kind": "Normal",
+                                "key": {
+                                  "Local": {
+                                    "verbatim_path": "./.github/workflows/ci.yml"
+                                  }
+                                },
+                                "kind": "Primary",
+                                "route": {
+                                  "route": [
+                                    {
+                                      "Key": "on"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "message": {
+                          "text": "workflow is missing concurrency setting"
+                        },
+                        "physicalLocation": {
+                          "artifactLocation": {
+                            "uri": "./.github/workflows/ci.yml"
+                          },
+                          "region": {
+                            "endColumn": 8,
+                            "endLine": 3,
+                            "snippet": {
+                              "text": "on:\n  push:"
+                            },
+                            "sourceLanguage": "yaml",
+                            "startColumn": 1,
+                            "startLine": 2
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "importance": "important",
+                      "location": {
+                        "logicalLocations": [
+                          {
+                            "properties": {
+                              "symbolic": {
+                                "annotation": "job affected by missing workflow concurrency",
+                                "feature_kind": "KeyOnly",
+                                "key": {
+                                  "Local": {
+                                    "verbatim_path": "./.github/workflows/ci.yml"
+                                  }
+                                },
+                                "kind": "Related",
+                                "route": {
+                                  "route": [
+                                    {
+                                      "Key": "jobs"
+                                    },
+                                    {
+                                      "Key": "a"
+                                    }
+                                  ]
+                                }
+                              }
+                            }
+                          }
+                        ],
+                        "message": {
+                          "text": "job affected by missing workflow concurrency"
+                        },
+                        "physicalLocation": {
+                          "artifactLocation": {
+                            "uri": "./.github/workflows/ci.yml"
+                          },
+                          "region": {
+                            "endColumn": 4,
+                            "endLine": 6,
+                            "snippet": {
+                              "text": "a"
+                            },
+                            "sourceLanguage": "yaml",
+                            "startColumn": 3,
+                            "startLine": 6
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "kind": "fail",
+          "level": "note",
+          "locations": [
+            {
+              "logicalLocations": [
+                {
+                  "properties": {
+                    "symbolic": {
+                      "annotation": "workflow is missing concurrency setting",
+                      "feature_kind": "Normal",
+                      "key": {
+                        "Local": {
+                          "verbatim_path": "./.github/workflows/ci.yml"
+                        }
+                      },
+                      "kind": "Primary",
+                      "route": {
+                        "route": [
+                          {
+                            "Key": "on"
+                          }
+                        ]
+                      }
+                    }
+                  }
+                }
+              ],
+              "message": {
+                "text": "workflow is missing concurrency setting"
+              },
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "./.github/workflows/ci.yml"
+                },
+                "region": {
+                  "endColumn": 8,
+                  "endLine": 3,
+                  "snippet": {
+                    "text": "on:\n  push:"
+                  },
+                  "sourceLanguage": "yaml",
+                  "startColumn": 1,
+                  "startLine": 2
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "insufficient job-level concurrency limits: workflow is missing concurrency setting"
+          },
+          "properties": {
+            "zizmor/confidence": "High",
+            "zizmor/persona": "Pedantic",
+            "zizmor/severity": "Low"
+          },
+          "ruleId": "zizmor/concurrency-limits"
+        }
+      ],
+      "tool": {
+        "driver": {
+          "downloadUri": "https://github.com/zizmorcore/zizmor",
+          "informationUri": "https://docs.zizmor.sh",
+          "name": "zizmor",
+          "rules": [
+            {
+              "help": {
+                "markdown": "`anonymous-definition`: workflow or action definition without a name\n\nDocs: <https://docs.zizmor.sh/audits/#anonymous-definition>",
+                "text": "workflow or action definition without a name"
+              },
+              "helpUri": "https://docs.zizmor.sh/audits/#anonymous-definition",
+              "id": "zizmor/anonymous-definition",
+              "name": "anonymous-definition",
+              "properties": {
+                "tags": [
+                  "security"
+                ]
+              }
+            },
+            {
+              "help": {
+                "markdown": "`concurrency-limits`: insufficient job-level concurrency limits\n\nDocs: <https://docs.zizmor.sh/audits/#concurrency-limits>",
+                "text": "insufficient job-level concurrency limits"
+              },
+              "helpUri": "https://docs.zizmor.sh/audits/#concurrency-limits",
+              "id": "zizmor/concurrency-limits",
+              "name": "concurrency-limits",
+              "properties": {
+                "tags": [
+                  "security"
+                ]
+              }
+            }
+          ],
+          "semanticVersion": "1.29.0",
+          "version": "1.29.0"
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

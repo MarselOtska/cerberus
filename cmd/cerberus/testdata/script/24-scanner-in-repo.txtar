@@ -1,0 +1,38 @@
+# A scanner found inside the repository under review never runs: the change could
+# have put it there, and it would report whatever the change needs.
+[!exec:git] skip
+
+cd repo
+chmod 755 tools/zizmor
+chmod 755 tools/actionlint
+exec git init -q -b main
+exec git add README.md
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+cp $WORK/ci.yml .github/workflows/ci.yml
+exec git add .github
+exec git commit -q -m 'add a workflow'
+
+env PATH=$WORK/repo/tools:$PATH
+exits 2 cerberus scan --base main --head change
+stderr 'zizmor: scanner binary is inside the repository under review'
+! stdout .
+
+-- repo/README.md --
+# Project
+-- repo/tools/zizmor --
+#!/bin/sh
+echo '{"version":"2.1.0","runs":[{"results":[]}]}'
+-- repo/tools/actionlint --
+#!/bin/sh
+echo '[]'
+-- ci.yml --
+name: ci
+on: push
+permissions: {}
+jobs:
+  a:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello

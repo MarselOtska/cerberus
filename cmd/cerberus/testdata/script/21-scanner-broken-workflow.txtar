@@ -1,0 +1,27 @@
+# A workflow that does not parse cannot be audited, so it blocks instead of
+# passing unread.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+cp $WORK/ci.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'add a broken workflow'
+
+exits 1 cerberus scan --base main --head change
+stdout 'zizmor/not-audited'
+stdout 'actionlint/syntax-check'
+stdout '^verdict: fail$'
+
+-- repo/README.md --
+# Project
+-- ci.yml --
+name: ci
+on: [push
+jobs: {

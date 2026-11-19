@@ -1,5 +1,5 @@
 {
-  "format": 1,
+  "format": 3,
   "cerberus": "v0.0.0-20261117145733-16f2934eaefb+dirty",
   "base": "4ae8ff05ddd5a49cc6d1ef401d403af82cb99ebc",
   "head": "baf58bf80447580542bcb1957ae40ef94a8eb77e",

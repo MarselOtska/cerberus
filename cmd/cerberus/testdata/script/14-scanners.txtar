@@ -1,0 +1,47 @@
+# A changed workflow goes through zizmor and actionlint. --no-scanners leaves
+# it to the rules alone, and replay repeats the scan without either scanner.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .github/workflows
+cp $WORK/ci.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'add a workflow'
+
+exits 1 cerberus scan --base main --head change --trace $WORK/trace
+stdout 'zizmor/template-injection'
+stdout '^verdict: fail$'
+cp stdout $WORK/scan.txt
+
+exits 1 cerberus replay $WORK/trace
+cmp stdout $WORK/scan.txt
+
+exits 0 cerberus scan --base main --head change --no-scanners
+! stdout 'zizmor/'
+! stdout 'actionlint/'
+stdout '^note: scanners skipped \(--no-scanners\)$'
+
+exec cerberus doctor
+stdout '^(ok|warn) sandbox: '
+stdout '^ok zizmor: [0-9]'
+stdout '^ok actionlint: [0-9]'
+
+-- repo/README.md --
+# Project
+-- ci.yml --
+name: ci
+on:
+  pull_request_target:
+permissions: {}
+jobs:
+  greet:
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - run: echo "${{ github.event.pull_request.title }}"

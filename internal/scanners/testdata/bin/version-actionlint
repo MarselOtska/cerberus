@@ -1,0 +1,4 @@
+#!/bin/sh
+# A go-installed actionlint prints a leading v and more lines.
+echo "v1.7.12"
+echo "installed by building from source"

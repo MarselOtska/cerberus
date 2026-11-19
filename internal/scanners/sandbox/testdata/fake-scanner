@@ -1,0 +1,46 @@
+#!/bin/sh
+# A stand-in for a scanner. The first argument picks how it misbehaves.
+case "$1" in
+ok)
+	printf 'out:%s\n' "$2"
+	printf 'err\n' >&2
+	;;
+exit3) exit 3 ;;
+exit125) exit 125 ;;
+env) env ;;
+pwd) pwd ;;
+limits)
+	ulimit -t
+	ulimit -c
+	;;
+spawn)
+	sleep 300 &
+	echo "$!" >"$HOME/$2"
+	wait
+	;;
+hold)
+	sleep 300 &
+	exit 0
+	;;
+hold3)
+	sleep 300 &
+	exit 3
+	;;
+flood)
+	while :; do echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; done
+	;;
+flood-stderr)
+	i=0
+	while [ "$i" -lt 4000 ]; do
+		echo aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa >&2
+		i=$((i + 1))
+	done
+	echo done
+	;;
+segv) kill -SEGV $$ ;;
+fsize)
+	dd if=/dev/zero of="$HOME/big" bs=1024 count=64 2>/dev/null
+	exit $?
+	;;
+*) exit 64 ;;
+esac

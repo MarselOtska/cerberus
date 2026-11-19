@@ -1,0 +1,88 @@
+# The flagged line of an aliased trigger says nothing about the trigger: changing
+# the anchor leaves "on: *t" as it was. The trigger's name identifies the finding.
+[!exec:git] skip
+[!exec:zizmor] skip
+[!exec:actionlint] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exec git checkout -q -b swapped
+cp $WORK/swapped.yml .github/workflows/ci.yml
+exec git add -A
+exec git commit -q -m 'swap the anchor'
+
+exits 1 cerberus scan --base main --head swapped
+stdout 'zizmor/dangerous-triggers'
+stdout '^verdict: fail$'
+
+# Two dangerous triggers are two findings: the old one does not cover the new one.
+exec git checkout -q main
+exec git checkout -q -b second
+cp $WORK/second-base.yml .github/workflows/two.yml
+exec git add -A
+exec git commit -q -m 'one trigger'
+exec git checkout -q -b both
+cp $WORK/second-head.yml .github/workflows/two.yml
+exec git add -A
+exec git commit -q -m 'two triggers'
+
+exits 1 cerberus scan --base second --head both
+stdout 'zizmor/dangerous-triggers'
+stdout '^verdict: fail$'
+
+-- repo/.github/workflows/ci.yml --
+name: ci
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        v: &t [workflow_run]
+    steps:
+      - run: echo hello
+on: *t
+-- swapped.yml --
+name: ci
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        v: &t [pull_request_target]
+    steps:
+      - run: echo hello
+on: *t
+-- second-base.yml --
+name: two
+on:
+  pull_request_target:
+    types: [opened]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
+-- second-head.yml --
+name: two
+on:
+  pull_request_target:
+    types: [opened]
+  workflow_run:
+    workflows: [build]
+    types: [completed]
+permissions: {}
+jobs:
+  a:
+    name: a
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo hello
