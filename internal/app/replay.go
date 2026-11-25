@@ -62,34 +62,9 @@ type replayInput struct {
 // a High gitleaks/not-scanned finding, which fixes the verdict, so the verdict
 // is always compared.
 func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, error) {
-	files, err := readTrace(dir)
+	findings, outcome, scanned, err := verifyTrace(ctx, dir)
 	if err != nil {
 		return 0, err
-	}
-
-	ri, err := decodeTrace(files[fileMeta], files[fileDiff], files[fileCommits], files[fileReads])
-	if err != nil {
-		return 0, fmt.Errorf("replay: %w", err)
-	}
-
-	if err := ctx.Err(); err != nil {
-		return 0, fmt.Errorf("replay: %w", err)
-	}
-
-	scanned, err := decodeScanners(files[fileScanners])
-	if err != nil {
-		return 0, fmt.Errorf("replay: %s: %w", fileScanners, err)
-	}
-
-	if err := checkWithheld(ri.in, scanned.Withheld); err != nil {
-		return 0, fmt.Errorf("replay: %s: %w", fileScanners, err)
-	}
-
-	findings, outcome := evaluate(ri.in, scanned.Findings, ri.failOn)
-	scanners.WithholdEvidence(findings, scanned.Withheld)
-
-	if err := checkFindings(files[fileFindings], findings, outcome, scanned.Withheld); err != nil {
-		return 0, fmt.Errorf("replay: %s: %w", fileFindings, err)
 	}
 
 	if err := report(stdout, findings, outcome, scanned); err != nil {
@@ -97,6 +72,45 @@ func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, 
 	}
 
 	return outcome, nil
+}
+
+// verifyTrace is everything Replay checks before it prints: the strict decode
+// under the size caps, the rules run again, and the comparison with
+// findings.json. Report calls it too, so an artifact from another job is held
+// to exactly what a replay holds it to (T4). Its errors keep the "replay:"
+// prefix, as the check they name is the replay.
+func verifyTrace(ctx context.Context, dir string) ([]review.Finding, decide.Outcome, scanners.Report, error) {
+	files, err := readTrace(dir)
+	if err != nil {
+		return nil, 0, scanners.Report{}, err
+	}
+
+	ri, err := decodeTrace(files[fileMeta], files[fileDiff], files[fileCommits], files[fileReads])
+	if err != nil {
+		return nil, 0, scanners.Report{}, fmt.Errorf("replay: %w", err)
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, 0, scanners.Report{}, fmt.Errorf("replay: %w", err)
+	}
+
+	scanned, err := decodeScanners(files[fileScanners])
+	if err != nil {
+		return nil, 0, scanners.Report{}, fmt.Errorf("replay: %s: %w", fileScanners, err)
+	}
+
+	if err := checkWithheld(ri.in, scanned.Withheld); err != nil {
+		return nil, 0, scanners.Report{}, fmt.Errorf("replay: %s: %w", fileScanners, err)
+	}
+
+	findings, outcome := evaluate(ri.in, scanned.Findings, ri.failOn)
+	scanners.WithholdEvidence(findings, scanned.Withheld)
+
+	if err := checkFindings(files[fileFindings], findings, outcome, scanned.Withheld); err != nil {
+		return nil, 0, scanners.Report{}, fmt.Errorf("replay: %s: %w", fileFindings, err)
+	}
+
+	return findings, outcome, scanned, nil
 }
 
 // readTrace reads the six files Replay needs, within one budget. os.Root

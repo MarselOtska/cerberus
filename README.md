@@ -31,6 +31,7 @@ cerberus scan                            # HEAD against main
 cerberus scan --base origin/main --fail-on medium
 cerberus scan --trace /tmp/cerberus-trace
 cerberus replay /tmp/cerberus-trace      # same findings, no repository needed
+cerberus report --sarif out.sarif --summary summary.md /tmp/cerberus-trace  # replay, plus SARIF and a Markdown summary
 cerberus doctor                          # git, the sandbox and the scanners
 ```
 

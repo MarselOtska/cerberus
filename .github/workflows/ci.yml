@@ -134,5 +134,11 @@ jobs:
       - name: Audit workflows
         run: pipx run zizmor==1.29.0 --offline .github/workflows
 
+      # --check fails on an action not pinned to a full commit SHA and never
+      # rewrites a file. Local (./) and reusable workflow uses are covered:
+      # pinact skips the local ones and checks the remote ones like actions.
+      - name: Check action pins
+        run: go run github.com/suzuki-shunsuke/pinact/v3/cmd/pinact@v3.10.1 run --check
+
       - name: Secret scan
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --redact --no-banner

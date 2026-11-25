@@ -44,8 +44,11 @@ Status says what holds in the code on the date of this document. "Planned" names
 
 - **Vector:** a "comment and control" prompt that asks the model or a tool to print or send a token.
 - **Mitigation:** the Reason job has `permissions: {}` and no `GITHUB_TOKEN`, no checkout and no tools. The model key is never in the model's context. Egress from Reason is limited to the model host with harden-runner. The Analyze job, which runs the scanners, holds no secret at all.
-- **Status today:** no job holds a secret yet; the workflows land in S9b.
-- **Planned:** `review.yml` with the three jobs and harden-runner (S9b); `internal/reason` (S11).
+- **Status today:** no job holds a secret beyond its read-only job token. Analyze hands that token to one `git fetch` of the base commit, through the environment, before any process derived from the pull request runs (`review.yml:68`).
+  - `.github/workflows/review.yml:24` sets `permissions: {}`; Analyze (`:32`) and Report (`:169`) each get `contents: read` only, and every checkout sets `persist-credentials: false`.
+  - harden-runner runs in audit mode in both jobs (`review.yml:40`, `:174`) to record the real egress first.
+  - Reason is not built; `review.yml:156` marks where it goes.
+- **Planned:** Reason with the model key and harden-runner in block mode (S11); `internal/reason` (S11).
 
 ### T3: Cerberus's comment becomes an attack
 
@@ -61,10 +64,13 @@ Status says what holds in the code on the date of this document. "Planned" names
 
 - **Vector:** a fork PR uploads crafted `pack.json` or `llm.json` for the poster that runs with a write token in the base repository.
 - **Mitigation:** fixed artifact names, a strict schema, size caps, nothing executed, and PR code never checked out in the poster.
-- **Status today:** the same rule already applies to the one artifact Cerberus reads back, a trace file.
+- **Status today:** the one artifact Cerberus passes between jobs is the trace, and Report reads it only through the replay checks.
   - `internal/app/replay.go:30` caps a trace at 300 MiB and fails closed above it.
-  - `internal/app/replay.go:215` treats a missing or null key as a forgery, not as "the scanners found nothing".
-- **Planned:** `post-fork.yml` and the artifact schema (S9b).
+  - `internal/app/replay.go:229` treats a missing or null key as a forgery, not as "the scanners found nothing".
+  - `internal/app/report.go:39` runs `verifyTrace` (`replay.go:82`), the same checks as `cerberus replay`, before it writes the SARIF log or the summary; a trace that fails writes nothing (testscript `55`).
+  - `.github/workflows/review.yml:197` and `.github/workflows/post-fork.yml:66` download the fixed artifact name `cerberus-analyze`; neither job checks out the pull request, and the tool is built from `cerberus-ref`.
+- **Limit:** the checks prove the findings match what the trace says the change was, not that the trace is the pull request's real content. A fork controls the workflow file of its own run, so it can upload a forged but self-consistent trace. Binding the trace's head SHA to the `workflow_run` head SHA comes with posting (S10). download-artifact also unpacks the whole archive before the 300 MiB cap applies, so a crafted archive can fill the runner's disk; that ends only the one job, which has a timeout and no write token yet.
+- **Planned:** the `workflow_run` caller for `post-fork.yml` and the head SHA binding (S10); `pack.json` and `llm.json` (S11).
 
 ### T5: the pull request disables Cerberus
 
@@ -74,6 +80,7 @@ Status says what holds in the code on the date of this document. "Planned" names
   - `internal/rules/run.go:18` takes CODEOWNERS from the base tree only.
   - `internal/app/config.go:22` reads `.cerberus.yaml` from the base tip only; a change to it in the head has no effect on the verdict (testscript `52`). A config that does not parse, or a symlink or submodule in its place, fails the scan.
   - `internal/gitrepo/tree.go:186` `RegularFile` never follows a symlink and reports a failed read as an error, not as a missing file.
+  - `.github/workflows/cerberus.yml:23` builds the tool from the base SHA, so a pull request cannot change the scanner or the rules that review it (`review.yml:89`, `:182`).
 - **Planned:** AGT-008 flags PR edits to `.cerberus.yaml` and the workflow (S15).
 - **Limit (D1):** on `pull_request`, GitHub runs the workflow file from the PR head. A pull request from a branch of the same repository can edit or delete the Cerberus workflow, and that run then does whatever the edited file says. Reading config from the base branch does not stop this. The supported fix is a repository or organization ruleset that makes the Cerberus workflow a required workflow: GitHub then runs the version from the ruleset's source, and the edited file in the PR is not used. A repository without that ruleset relies on code review of workflow changes. Fork PRs cannot use secrets on `pull_request`, but they can still edit the workflow file in the same way, so the ruleset matters for them too.
 
@@ -93,9 +100,11 @@ Status says what holds in the code on the date of this document. "Planned" names
 - **Mitigation:** actions pinned by full commit SHA, few Go dependencies, govulncheck, signed releases with cosign, SLSA provenance, an SBOM and `cerberus verify`.
 - **Status today:**
   - `.github/workflows/ci.yml` pins every action by SHA and runs govulncheck.
+  - `.github/workflows/ci.yml:141` runs `pinact run --check`, which fails on any action or remote reusable workflow not pinned to a full commit SHA; `just workflows` runs it too.
+  - `review.yml:100`, `:191` and `post-fork.yml:60` turn the setup-go cache off, so no run restores a cache entry another pull request wrote.
   - `internal/report/sarif.go` writes SARIF in-house instead of adding go-sarif and its dependencies to the job that holds the write token (ADR 0007).
   - The config parser adds one YAML library with no dependencies of its own (ADR 0004).
-- **Planned:** pinact in CI (S9b); signing, provenance, SBOM and `cerberus verify` (S19).
+- **Planned:** signing, provenance, SBOM and `cerberus verify` (S19).
 
 ### T8: cost or denial of service
 
