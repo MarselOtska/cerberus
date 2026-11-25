@@ -75,6 +75,8 @@ func runProbe(op string, args []string) int {
 	case op == "read" && len(args) == 1:
 		//nolint:gosec // G703: the probe exists to try this read under the sandbox.
 		_, err = os.ReadFile(args[0])
+	case op == "list" && len(args) == 1:
+		_, err = os.ReadDir(args[0])
 	default:
 		return probeBroken
 	}
@@ -502,23 +504,26 @@ func TestCommandGrantsReadOnlyPaths(t *testing.T) {
 func TestHelperCallRoundTrip(t *testing.T) {
 	t.Parallel()
 
-	want := helperCall{
-		limits: Limits{CPUSeconds: 1, MemoryBytes: 2, FileSizeBytes: 3, Processes: 4},
-		paths: confinePaths{
-			binary: "/opt/bin/scanner", input: "/tmp/in", scratch: "/tmp/scratch",
-			readOnly: []string{"/var/db/osv", "/opt/data"},
-		},
-		env:  []string{"PATH=/usr/bin", "HOME=/tmp"},
-		argv: []string{"/bin/scanner", "--flag", "", "./--odd name"},
-	}
+	// Both values of listDirs, so a decoder that always returns one fails.
+	for _, listDirs := range []bool{true, false} {
+		want := helperCall{
+			limits: Limits{CPUSeconds: 1, MemoryBytes: 2, FileSizeBytes: 3, Processes: 4},
+			paths: confinePaths{
+				binary: "/opt/bin/scanner", input: "/tmp/in", scratch: "/tmp/scratch",
+				readOnly: []string{"/var/db/osv", "/opt/data"}, listDirs: listDirs,
+			},
+			env:  []string{"PATH=/usr/bin", "HOME=/tmp"},
+			argv: []string{"/bin/scanner", "--flag", "", "./--odd name"},
+		}
 
-	got, err := decodeHelper(want.encode()[1:])
-	if err != nil {
-		t.Fatalf("decodeHelper() error = %v", err)
-	}
+		got, err := decodeHelper(want.encode()[1:])
+		if err != nil {
+			t.Fatalf("decodeHelper(listDirs=%v) error = %v", listDirs, err)
+		}
 
-	if diff := cmp.Diff(want, got, cmp.AllowUnexported(helperCall{}, confinePaths{})); diff != "" {
-		t.Errorf("round trip (-want +got):\n%s", diff)
+		if diff := cmp.Diff(want, got, cmp.AllowUnexported(helperCall{}, confinePaths{})); diff != "" {
+			t.Errorf("round trip listDirs=%v (-want +got):\n%s", listDirs, diff)
+		}
 	}
 }
 
@@ -531,22 +536,23 @@ func TestDecodeHelperRejects(t *testing.T) {
 	}{
 		{name: "empty", args: nil},
 		{name: "short", args: []string{"1", "2", "3"}},
-		{name: "limit not a number", args: []string{"x", "2", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "zero cpu limit", args: []string{"0", "2", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "zero memory limit", args: []string{"1", "0", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "zero file size limit", args: []string{"1", "2", "0", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "zero process limit", args: []string{"1", "2", "3", "0", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "limit is rlim infinity on linux", args: []string{"18446744073709551615", "2", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "limit is rlim infinity on darwin", args: []string{"1", "9223372036854775807", "3", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "limit past int64", args: []string{"1", "2", "9223372036854775808", "4", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "limit past uint64", args: []string{"1", "2", "3", "18446744073709551616", "/b", "/i", "/s", "0", "0", "/bin/a"}},
-		{name: "negative env count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "0", "-1", "/bin/a"}},
-		{name: "env count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "0", "9", "/bin/a"}},
-		{name: "no command", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "0", "1", "A=b"}},
-		{name: "negative read-only count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "-1", "0", "/bin/a"}},
-		{name: "read-only count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "9", "0", "/bin/a"}},
-		{name: "read-only count past the limit", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "5", "/1", "/2", "/3", "/4", "/5", "0", "/bin/a"}},
-		{name: "relative read-only path", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "1", "db", "0", "/bin/a"}},
+		{name: "limit not a number", args: []string{"x", "2", "3", "4", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "zero cpu limit", args: []string{"0", "2", "3", "4", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "zero memory limit", args: []string{"1", "0", "3", "4", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "zero file size limit", args: []string{"1", "2", "0", "4", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "zero process limit", args: []string{"1", "2", "3", "0", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "limit is rlim infinity on linux", args: []string{"18446744073709551615", "2", "3", "4", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "limit is rlim infinity on darwin", args: []string{"1", "9223372036854775807", "3", "4", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "limit past int64", args: []string{"1", "2", "9223372036854775808", "4", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "limit past uint64", args: []string{"1", "2", "3", "18446744073709551616", "/b", "/i", "/s", "false", "0", "0", "/bin/a"}},
+		{name: "negative env count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "false", "0", "-1", "/bin/a"}},
+		{name: "env count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "false", "0", "9", "/bin/a"}},
+		{name: "no command", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "false", "0", "1", "A=b"}},
+		{name: "negative read-only count", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "false", "-1", "0", "/bin/a"}},
+		{name: "read-only count too large", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "false", "9", "0", "/bin/a"}},
+		{name: "read-only count past the limit", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "false", "5", "/1", "/2", "/3", "/4", "/5", "0", "/bin/a"}},
+		{name: "list flag not a bool", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "1", "0", "0", "/bin/a"}},
+		{name: "relative read-only path", args: []string{"1", "2", "3", "4", "/b", "/i", "/s", "false", "1", "db", "0", "/bin/a"}},
 	}
 
 	for _, tc := range tests {

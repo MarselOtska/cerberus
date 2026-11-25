@@ -177,10 +177,10 @@ func Run(ctx context.Context, tools Tools, in Input) (Report, error) {
 	defer func() { _ = os.RemoveAll(dir) }()
 
 	at := func(name string) session {
-		return session{box: box, dir: filepath.Join(dir, name), timeout: timeoutOf(tools), readOnly: nil}
+		return session{box: box, dir: filepath.Join(dir, name), timeout: timeoutOf(tools), readOnly: nil, listDirs: false}
 	}
 
-	if err := requirePinned(ctx, session{box: box, dir: dir, timeout: timeoutOf(tools), readOnly: nil}, bins); err != nil {
+	if err := requirePinned(ctx, session{box: box, dir: dir, timeout: timeoutOf(tools), readOnly: nil, listDirs: false}, bins); err != nil {
 		return Report{}, err
 	}
 
@@ -323,6 +323,8 @@ type session struct {
 	timeout time.Duration
 	// readOnly lists directories outside dir the scanner may read.
 	readOnly []string
+	// listDirs lets the scanner list every directory: see sandbox.Spec.ListDirs.
+	listDirs bool
 }
 
 // binaries are the resolved scanner paths. A scanner the change does not need
@@ -560,6 +562,7 @@ func spec(bin string, args []string, s session) sandbox.Spec {
 		Args:     args,
 		Dir:      s.dir,
 		ReadOnly: s.readOnly,
+		ListDirs: s.listDirs,
 		Timeout:  s.timeout,
 		Limits: sandbox.Limits{
 			CPUSeconds:    limitCPUSeconds,
