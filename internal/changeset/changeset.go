@@ -4,10 +4,11 @@
 // under pr://.
 //
 // Every path and line of text is attacker-controlled, so it is held as
-// review.Untrusted. Parse reads the whole input; the caller caps its size.
+// review.Untrusted. The caller caps the input's size; Parse caps its lines.
 package changeset
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -136,12 +137,34 @@ func (e *ParseError) Error() string {
 
 func (e *ParseError) Unwrap() error { return ErrMalformed }
 
+// MaxLines caps the newlines in a diff Parse reads. go-gitdiff keeps a value
+// per line, so memory grows with lines, not bytes. A change that adds an 8 MiB
+// file of newlines, well under gitrepo.MaxDiffBytes, took `cerberus scan` to a
+// peak RSS of 1.46 GB, and a 30 MiB one to 2.65 GB. A diff just under this cap
+// peaked at 191 MB. A change with more lines than this is a dump, not code a
+// person reviews line by line.
+const MaxLines = 1 << 20
+
+// ErrTooManyLines is returned for a diff over MaxLines. The change is not
+// reviewed, so the caller must fail, never pass it.
+var ErrTooManyLines = errors.New("changeset: diff not reviewed: too many lines")
+
 // Parse reads a git unified diff, as `git diff` or the GitHub diff media type
-// produces it. Text before the first file header is ignored.
+// produces it. Text before the first file header is ignored. A diff with more
+// than MaxLines newlines fails with ErrTooManyLines, before the rest of it is
+// read.
 func Parse(r io.Reader) (Diff, error) {
-	er := &errReader{r: r, err: nil}
+	return parse(r, MaxLines)
+}
+
+func parse(r io.Reader, maxLines int) (Diff, error) {
+	er := &errReader{r: &lineCapReader{r: r, left: maxLines, max: maxLines}, err: nil}
 
 	files, _, err := gitdiff.Parse(er)
+	if errors.Is(er.err, ErrTooManyLines) {
+		return Diff{}, er.err
+	}
+
 	if er.err != nil {
 		// A failed read is not a malformed diff. The error comes from the
 		// caller's reader, not from the input text.
@@ -279,6 +302,26 @@ func (e *errReader) Read(p []byte) (int, error) {
 	n, err := e.r.Read(p)
 	if err != nil && !errors.Is(err, io.EOF) && e.err == nil {
 		e.err = err
+	}
+
+	return n, err //nolint:wrapcheck // go-gitdiff must see io.EOF unwrapped.
+}
+
+// lineCapReader fails once more than max newlines have passed through it. It
+// counts as it reads, so parsing stops at the cap instead of after building a
+// value for every line of the input.
+type lineCapReader struct {
+	r    io.Reader
+	left int
+	max  int
+}
+
+func (l *lineCapReader) Read(p []byte) (int, error) {
+	n, err := l.r.Read(p)
+
+	l.left -= bytes.Count(p[:n], []byte{'\n'})
+	if l.left < 0 {
+		return 0, fmt.Errorf("%w: more than %d", ErrTooManyLines, l.max)
 	}
 
 	return n, err //nolint:wrapcheck // go-gitdiff must see io.EOF unwrapped.
