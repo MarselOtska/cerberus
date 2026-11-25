@@ -78,7 +78,7 @@ func workflowRepo(t *testing.T) string {
 }
 
 func scanOptions(dir string, tools scanners.Tools) ScanOptions {
-	return ScanOptions{Dir: dir, Base: "main", Head: "change", FailOn: review.SeverityHigh, Scanners: tools}
+	return ScanOptions{Dir: dir, Base: "main", Head: "change", FailOn: review.SeverityHigh, FailOnSet: true, Scanners: tools}
 }
 
 func TestScanReportsScannerFindings(t *testing.T) {

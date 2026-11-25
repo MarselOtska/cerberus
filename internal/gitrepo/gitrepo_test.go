@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -649,6 +650,60 @@ func TestTreeBlobOverCap(t *testing.T) {
 	}
 }
 
+// TestTreeRegularFile checks that RegularFile serves only regular files, never
+// follows a symlink or a submodule, and reports a failed read as the error it
+// is rather than as a missing file.
+func TestTreeRegularFile(t *testing.T) {
+	t.Parallel()
+
+	dir := newRepo(t)
+	writeFile(t, dir, "plain.yaml", []byte("version: 1\n"))
+	writeFile(t, dir, "big.bin", bytes.Repeat([]byte("a"), MaxBlobBytes+1))
+	writeFile(t, dir, ".cerberus.yaml/inner", []byte("version: 1\n"))
+	first := commitAll(t, dir, "files")
+
+	target := gitRun(t, dir, []byte("plain.yaml"), "hash-object", "-w", "--stdin")
+	gitRun(t, dir, nil, "update-index", "--add", "--cacheinfo", "120000,"+target+",link.yaml")
+	gitRun(t, dir, nil, "update-index", "--add", "--cacheinfo", "100755,"+target+",exec.yaml")
+	gitRun(t, dir, nil, "update-index", "--add", "--cacheinfo", "160000,"+first+",module")
+	gitRun(t, dir, nil, "commit", "-q", "-m", "special entries")
+	oid := gitRun(t, dir, nil, "rev-parse", "HEAD")
+
+	type result struct {
+		Content string
+		Err     error
+	}
+
+	tests := []struct {
+		path string
+		want result
+	}{
+		{path: "plain.yaml", want: result{Content: "version: 1\n", Err: nil}},
+		{path: "exec.yaml", want: result{Content: "plain.yaml", Err: nil}},
+		{path: "link.yaml", want: result{Content: "", Err: ErrNotRegular}},
+		{path: "module", want: result{Content: "", Err: ErrNotRegular}},
+		{path: "missing.yaml", want: result{Content: "", Err: fs.ErrNotExist}},
+		// ls-tree -r lists no entry for a directory, so it reads as missing.
+		{path: ".cerberus.yaml", want: result{Content: "", Err: fs.ErrNotExist}},
+		{path: "big.bin", want: result{Content: "", Err: ErrTooLarge}},
+		// The tree has failed: the missing file is not reported as missing.
+		{path: "missing.yaml", want: result{Content: "", Err: ErrTooLarge}},
+	}
+
+	tree, err := openRepo(t, dir).Tree(t.Context(), oid)
+	if err != nil {
+		t.Fatalf("Tree: %v", err)
+	}
+	defer tree.Close()
+
+	for _, tc := range tests {
+		data, err := tree.RegularFile(tc.path)
+		if diff := cmp.Diff(tc.want, result{Content: data.Raw(), Err: err}, cmpopts.EquateErrors()); diff != "" {
+			t.Errorf("RegularFile(%q) mismatch (-want +got):\n%s", tc.path, diff)
+		}
+	}
+}
+
 // TestTreeCaps lowers the caps so the boundaries can be tested without
 // hundreds of megabytes.
 func TestTreeCaps(t *testing.T) {
@@ -813,37 +868,60 @@ func TestParseList(t *testing.T) {
 	oid := strings.Repeat("a", 40)
 	blob := func(p string) string { return "100644 blob " + oid + "\t" + p + "\x00" }
 
+	type result struct {
+		Blobs     map[string]string
+		Irregular map[string]bool
+	}
+
+	none := map[string]bool{}
+
 	tests := []struct {
 		name    string
 		in      string
-		want    map[string]string
+		want    result
 		wantErr error
 	}{
-		{name: "empty", in: "", want: map[string]string{}, wantErr: nil},
+		{name: "empty", in: "", want: result{Blobs: map[string]string{}, Irregular: none}, wantErr: nil},
 		{
 			name:    "blobs and a submodule",
 			in:      blob("a") + "160000 commit " + oid + "\tmod\x00" + blob("dir/b\nc"),
-			want:    map[string]string{"a": oid, "dir/b\nc": oid},
+			want:    result{Blobs: map[string]string{"a": oid, "dir/b\nc": oid}, Irregular: map[string]bool{"mod": true}},
 			wantErr: nil,
 		},
-		{name: "unterminated", in: strings.TrimSuffix(blob("a"), "\x00"), want: nil, wantErr: ErrMalformed},
-		{name: "no tab", in: "100644 blob " + oid + " a\x00", want: nil, wantErr: ErrMalformed},
-		{name: "empty path", in: blob(""), want: nil, wantErr: ErrMalformed},
-		{name: "short id", in: "100644 blob abc\ta\x00", want: nil, wantErr: ErrMalformed},
-		{name: "duplicate path", in: blob("a") + blob("a"), want: nil, wantErr: ErrMalformed},
-		{name: "extra field", in: "100644 blob " + oid + " x\ta\x00", want: nil, wantErr: ErrMalformed},
+		{
+			name:    "executable and symlink",
+			in:      "100755 blob " + oid + "\tx\x00" + "120000 blob " + oid + "\tlink\x00",
+			want:    result{Blobs: map[string]string{"x": oid, "link": oid}, Irregular: map[string]bool{"link": true}},
+			wantErr: nil,
+		},
+		{
+			// git cannot write this mode (it canonicalizes 100664 to 100644,
+			// even through mktree and hash-object --literally), so only the
+			// listing parser can be shown a group-writable file.
+			name:    "group-writable mode",
+			in:      "100664 blob " + oid + "\tg.yaml\x00",
+			want:    result{Blobs: map[string]string{"g.yaml": oid}, Irregular: map[string]bool{"g.yaml": true}},
+			wantErr: nil,
+		},
+		{name: "unterminated", in: strings.TrimSuffix(blob("a"), "\x00"), want: result{}, wantErr: ErrMalformed},
+		{name: "no tab", in: "100644 blob " + oid + " a\x00", want: result{}, wantErr: ErrMalformed},
+		{name: "empty path", in: blob(""), want: result{}, wantErr: ErrMalformed},
+		{name: "short id", in: "100644 blob abc\ta\x00", want: result{}, wantErr: ErrMalformed},
+		{name: "duplicate path", in: blob("a") + blob("a"), want: result{}, wantErr: ErrMalformed},
+		{name: "duplicate submodule", in: "160000 commit " + oid + "\ta\x00" + blob("a"), want: result{}, wantErr: ErrMalformed},
+		{name: "extra field", in: "100644 blob " + oid + " x\ta\x00", want: result{}, wantErr: ErrMalformed},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := parseList([]byte(tc.in))
+			blobs, irregular, err := parseList([]byte(tc.in))
 			if diff := cmp.Diff(tc.wantErr, err, cmpopts.EquateErrors()); diff != "" {
 				t.Fatalf("parseList() error mismatch (-want +got):\n%s", diff)
 			}
 
-			if diff := cmp.Diff(tc.want, got); diff != "" {
+			if diff := cmp.Diff(tc.want, result{Blobs: blobs, Irregular: irregular}); diff != "" {
 				t.Errorf("parseList() mismatch (-want +got):\n%s", diff)
 			}
 		})

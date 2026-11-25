@@ -6,8 +6,8 @@ Each record follows the Nygard format: status, date, context, decision, conseque
 |---|---|---|
 | [0001](0001-go.md) | Write Cerberus in Go | Accepted |
 | [0002](0002-positioning.md) | Positioning and name | Accepted |
-| 0003 | Planned, see build plan | Planned |
-| 0004 | Planned, see build plan | Planned |
+| [0003](0003-privilege-split.md) | Three jobs with split privileges | Accepted |
+| [0004](0004-config-from-base-branch.md) | Configuration comes from the base branch | Accepted |
 | 0005 | Planned, see build plan | Planned |
 | [0006](0006-sandboxed-subprocess-scanners.md) | Scanners run as sandboxed subprocesses | Accepted |
 | [0007](0007-report-output.md) | Report output: in-house SARIF, fingerprints and sticky comments | Accepted |

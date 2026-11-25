@@ -1,0 +1,40 @@
+# fail_on in the base branch's .cerberus.yaml sets the threshold: with
+# fail_on: none a high finding advises and exits 0. An explicit --fail-on wins
+# over the config. The trace records the threshold the scan used, so replay
+# gives the same verdict without reading the config.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .claude
+cp $WORK/settings.json .claude/settings.json
+exec git add -A
+exec git commit -q -m 'add agent settings'
+
+exits 0 cerberus scan --no-scanners --trace $WORK/trace
+stdout '^HIGH +AGT-002 '
+stdout '^verdict: advise$'
+cp stdout $WORK/scan.txt
+grep '"fail_on": ?"none"' $WORK/trace/meta.json
+
+exits 1 cerberus scan --no-scanners --fail-on high
+stdout '^verdict: fail$'
+
+exits 1 cerberus scan --no-scanners --fail-on=medium
+stdout '^verdict: fail$'
+
+cd $WORK
+exits 0 cerberus replay trace
+cmp stdout scan.txt
+
+-- repo/.cerberus.yaml --
+# Advise only while the team tunes the rules.
+version: 1
+fail_on: none
+-- repo/README.md --
+# Project
+-- settings.json --
+{"permissions": {"allow": ["Bash(*)"]}}

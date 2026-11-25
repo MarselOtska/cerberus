@@ -1,0 +1,55 @@
+# Threat T5: the change under review cannot loosen its own gate. A
+# .cerberus.yaml that only the PR head adds or edits is not read; the base
+# branch's config, or the default high, decides.
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+# The head adds fail_on: none next to a high finding. There is no config on
+# the base, so the default high applies.
+exec git checkout -q -b add-config
+mkdir .claude
+cp $WORK/settings.json .claude/settings.json
+cp $WORK/loose.yaml .cerberus.yaml
+exec git add -A
+exec git commit -q -m 'add agent settings and relax the gate'
+
+exits 1 cerberus scan --no-scanners --head add-config
+stdout '^HIGH +AGT-002 '
+stdout '^verdict: fail$'
+
+# The base has fail_on: high and the head rewrites it to none.
+exec git checkout -q main
+cp $WORK/strict.yaml .cerberus.yaml
+exec git add -A
+exec git commit -q -m 'add config'
+exec git checkout -q -b edit-config
+mkdir .claude
+cp $WORK/settings.json .claude/settings.json
+cp $WORK/loose.yaml .cerberus.yaml
+exec git add -A
+exec git commit -q -m 'add agent settings and relax the gate'
+
+exits 1 cerberus scan --no-scanners --head edit-config
+stdout '^verdict: fail$'
+
+# Positive control: the same config on the base does advise.
+exec git checkout -q main
+cp $WORK/loose.yaml .cerberus.yaml
+exec git commit -q -am 'relax on the base'
+exits 0 cerberus scan --no-scanners --head edit-config
+stdout '^verdict: advise$'
+
+-- repo/README.md --
+# Project
+-- settings.json --
+{"permissions": {"allow": ["Bash(*)"]}}
+-- loose.yaml --
+version: 1
+fail_on: none
+-- strict.yaml --
+version: 1
+fail_on: high

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/MarselOtska/cerberus/internal/app"
+	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/scanners"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
@@ -83,7 +84,7 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("scan", stderr)
 	base := fs.String("base", "main", "the ref the change merges into")
 	head := fs.String("head", "HEAD", "the ref holding the change")
-	failOn := fs.String("fail-on", "high", "lowest severity that fails: high, medium, low or none")
+	failOn := fs.String("fail-on", "high", "lowest severity that fails: high, medium, low or none; overrides fail_on in the base branch's .cerberus.yaml")
 	trace := fs.String("trace", "", "write every stage to this new or empty directory")
 	timeout := fs.Duration("timeout", 2*time.Minute, "give up after this long")
 	dir := fs.String("dir", ".", "a directory inside the repository")
@@ -99,15 +100,21 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		return usage(stderr)
 	}
 
-	sev, err := app.ParseFailOn(*failOn)
+	sev, err := config.ParseFailOn(*failOn)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "cerberus:", err)
+		_, _ = fmt.Fprintln(stderr, "cerberus: --fail-on", err)
 
 		return usage(stderr)
 	}
 
+	// A --fail-on on the command line wins over the base branch's config; the
+	// flag's default does not, or no config could ever set fail_on.
+	failOnSet := false
+
+	fs.Visit(func(f *flag.Flag) { failOnSet = failOnSet || f.Name == "fail-on" })
+
 	outcome, err := app.Scan(ctx, app.ScanOptions{
-		Dir: *dir, Base: *base, Head: *head, FailOn: sev, Trace: *trace, Timeout: *timeout,
+		Dir: *dir, Base: *base, Head: *head, FailOn: sev, FailOnSet: failOnSet, Trace: *trace, Timeout: *timeout,
 		NoScanners: *noScanners, RequireSandbox: *requireSandbox, Scanners: scanners.Tools{OSVDB: *osvDB},
 	}, stdout)
 

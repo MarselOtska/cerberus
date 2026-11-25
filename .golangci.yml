@@ -169,6 +169,12 @@ linters:
         linters:
           - forbidigo
         text: Untrusted\.Raw
+      # The base branch's .cerberus.yaml bytes go only to the YAML parser;
+      # Parse's errors name a line and a sentinel, never the file's text.
+      - path: (^|/)internal/config/config\.go$
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
       - path: _test\.go
         linters:
           - forbidigo

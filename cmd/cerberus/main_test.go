@@ -29,7 +29,7 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name: "scan bad fail-on", args: []string{"scan", "--fail-on", "critical"},
-			wantCode: exitUsage, wantStdout: "", wantStderr: "cerberus: fail-on must be high, medium, low or none\nusage:",
+			wantCode: exitUsage, wantStdout: "", wantStderr: "cerberus: --fail-on must be high, medium, low or none\nusage:",
 		},
 		{name: "scan extra arg", args: []string{"scan", "main"}, wantCode: exitUsage, wantStdout: "", wantStderr: "usage:"},
 		{name: "scan zero timeout", args: []string{"scan", "--timeout", "0s"}, wantCode: exitUsage, wantStdout: "", wantStderr: "usage:"},

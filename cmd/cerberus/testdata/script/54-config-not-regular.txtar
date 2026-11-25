@@ -1,0 +1,34 @@
+# A .cerberus.yaml on the base that is a symlink or a submodule is exit 2. It
+# is never followed: a symlink's target could be a file the change edits.
+[!exec:git] skip
+[windows] skip
+
+cd repo
+exec git init -q -b main
+symlink .cerberus.yaml -> real.yaml
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/loose.yaml real.yaml
+exec git commit -q -am 'edit the link target'
+
+exits 2 cerberus scan --no-scanners
+! stdout .
+cmp stderr $WORK/regular.txt
+
+exec git checkout -q main
+exec git rm -q --cached .cerberus.yaml
+exec git update-index --add --cacheinfo 160000,1111111111111111111111111111111111111111,.cerberus.yaml
+exec git commit -q -m 'config as a submodule'
+exits 2 cerberus scan --no-scanners --head main
+cmp stderr $WORK/regular.txt
+
+-- repo/real.yaml --
+version: 1
+-- repo/README.md --
+# Project
+-- loose.yaml --
+version: 1
+fail_on: none
+-- regular.txt --
+cerberus: base .cerberus.yaml: not a regular file

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"io/fs"
 	"maps"
 	"os/exec"
 	"slices"
@@ -28,8 +29,11 @@ type Tree struct {
 	// map keys and never enter the cat-file protocol, so a path holding a
 	// newline cannot inject a query.
 	blobs map[string]string
-	cache map[string]review.Untrusted
-	cat   *catFile
+	// irregular holds the paths whose entry is not a regular file: symlinks,
+	// submodules and any mode git does not write for a plain file.
+	irregular map[string]bool
+	cache     map[string]review.Untrusted
+	cat       *catFile
 	// total is the content served so far, held under maxTotal.
 	total    int64
 	maxBlob  int64
@@ -50,7 +54,7 @@ func (r *Repo) Tree(ctx context.Context, commit string) (*Tree, error) {
 		return nil, err
 	}
 
-	blobs, err := parseList(list)
+	blobs, irregular, err := parseList(list)
 	if err != nil {
 		return nil, err
 	}
@@ -61,11 +65,12 @@ func (r *Repo) Tree(ctx context.Context, commit string) (*Tree, error) {
 	}
 
 	return &Tree{
-		blobs:    blobs,
-		cache:    map[string]review.Untrusted{},
-		cat:      cat,
-		maxBlob:  MaxBlobBytes,
-		maxTotal: MaxTreeBytes,
+		blobs:     blobs,
+		irregular: irregular,
+		cache:     map[string]review.Untrusted{},
+		cat:       cat,
+		maxBlob:   MaxBlobBytes,
+		maxTotal:  MaxTreeBytes,
 	}, nil
 }
 
@@ -86,14 +91,16 @@ func (t *Tree) Paths() []review.Untrusted {
 
 // parseList reads ls-tree -z output: "<mode> <type> <id>\t<path>\x00" per
 // entry. Entries that are not blobs, such as submodule commits, have no
-// content to serve and are skipped.
-func parseList(data []byte) (map[string]string, error) {
-	blobs := map[string]string{}
+// content to serve and are left out of blobs. Every entry that is not a
+// regular file, a symlink blob included, is also listed in irregular.
+func parseList(data []byte) (blobs map[string]string, irregular map[string]bool, err error) {
+	blobs = map[string]string{}
+	irregular = map[string]bool{}
 
 	for len(data) > 0 {
 		rec, rest, found := bytes.Cut(data, []byte{0})
 		if !found {
-			return nil, ErrMalformed
+			return nil, nil, ErrMalformed
 		}
 
 		data = rest
@@ -102,21 +109,23 @@ func parseList(data []byte) (map[string]string, error) {
 		fields := strings.Split(string(meta), " ")
 
 		if !ok || len(p) == 0 || len(fields) != 3 || !ValidOID(fields[2]) {
-			return nil, ErrMalformed
+			return nil, nil, ErrMalformed
 		}
 
-		if fields[1] != "blob" {
-			continue
+		if _, dup := blobs[string(p)]; dup || irregular[string(p)] {
+			return nil, nil, ErrMalformed
 		}
 
-		if _, dup := blobs[string(p)]; dup {
-			return nil, ErrMalformed
+		if fields[0] != "100644" && fields[0] != "100755" {
+			irregular[string(p)] = true
 		}
 
-		blobs[string(p)] = fields[2]
+		if fields[1] == "blob" {
+			blobs[string(p)] = fields[2]
+		}
 	}
 
-	return blobs, nil
+	return blobs, irregular, nil
 }
 
 // File returns the content of the file at p, or false when the commit has
@@ -165,6 +174,36 @@ func (t *Tree) File(p review.Untrusted) (review.Untrusted, bool) {
 	t.cache[oid] = content
 
 	return content, true
+}
+
+// RegularFile returns the content of the regular file at p. It is for a file
+// that steers the gate itself, such as .cerberus.yaml read from the base
+// branch. The content stays review.Untrusted, so only a caller on the Raw
+// allowlist in .golangci.yml can reach its bytes. A symlink or a submodule at
+// p is ErrNotRegular and is never followed. No file at p, a directory
+// included, is fs.ErrNotExist. A failed read returns the tree's error, so a
+// failure is never taken for a missing file (T1).
+func (t *Tree) RegularFile(p string) (review.Untrusted, error) {
+	none := review.NewUntrusted("")
+
+	t.mu.Lock()
+	irregular := t.irregular[p]
+	t.mu.Unlock()
+
+	if irregular {
+		return none, ErrNotRegular
+	}
+
+	content, ok := t.File(review.NewUntrusted(p))
+	if !ok {
+		if err := t.Err(); err != nil {
+			return none, err
+		}
+
+		return none, fs.ErrNotExist
+	}
+
+	return content, nil
 }
 
 // Err returns the first read error, or nil if every read succeeded.

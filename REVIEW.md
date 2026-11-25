@@ -13,7 +13,7 @@ What a reviewer checks before approving. The tiers and hard rules are defined in
 
 ## T3 pull requests
 
-- **Threat check.** The description names the threats from T1 to T10 the change touches and why it does not weaken them. Until `docs/threat-model.md` lands (S9), the author lists the threats considered.
+- **Threat check.** The description names the threats from T1 to T10 the change touches and why it does not weaken them, using [docs/threat-model.md](docs/threat-model.md).
 - **Different reviewer.** The reviewer is a different model or person than the author.
 - **Privilege split.** Report still cannot import `internal/reason` or a model SDK; Reason's GITHUB_TOKEN still has no permissions and is never passed to a step; Analyze still has no secrets. Check workflow `permissions:` and `env:` blocks as well as Go imports.
 - **Cite-or-drop.** No path lets a model finding reach Report without passing Verify.
