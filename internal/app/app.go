@@ -101,6 +101,12 @@ func report(w io.Writer, findings []review.Finding, outcome decide.Outcome, scan
 		b.WriteString(noteDegraded + "\n")
 	}
 
+	// A note is fixed text from the adapters, never PR text; replay checks
+	// each one against scanners.ValidNote.
+	for _, n := range scanned.Notes {
+		b.WriteString("note: " + n + "\n")
+	}
+
 	if err := render.Terminal(&b, findings); err != nil {
 		return fmt.Errorf("report: %w", err)
 	}

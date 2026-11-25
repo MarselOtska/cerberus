@@ -1,6 +1,7 @@
 # zizmor flags block-form triggers on the bare "on:" line. Swapping one dangerous
 # trigger for another keeps that line, so the trigger's name identifies the finding.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

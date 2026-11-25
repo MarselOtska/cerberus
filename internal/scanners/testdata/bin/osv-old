@@ -1,0 +1,2 @@
+#!/bin/sh
+echo "osv-scanner version: 1.9.0"

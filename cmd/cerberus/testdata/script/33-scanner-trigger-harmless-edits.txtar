@@ -1,6 +1,7 @@
 # A dangerous trigger the base already has is not new, whatever else changes
 # inside the block of triggers around it.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

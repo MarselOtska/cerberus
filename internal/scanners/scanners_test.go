@@ -81,7 +81,7 @@ func input() Input {
 func TestRunFindings(t *testing.T) {
 	t.Parallel()
 
-	tools := Tools{Zizmor: bin(t, "zizmor"), Actionlint: bin(t, "actionlint"), Timeout: 30 * time.Second}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "zizmor"), Actionlint: bin(t, "actionlint"), Timeout: 30 * time.Second}
 
 	got, err := Run(context.Background(), tools, input())
 	if err != nil {
@@ -114,7 +114,7 @@ func TestRunFindings(t *testing.T) {
 func TestRunOutputIsInertWhenRendered(t *testing.T) {
 	t.Parallel()
 
-	tools := Tools{Zizmor: bin(t, "zizmor"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "zizmor"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
 
 	in := input()
 	in.Head = mapTree{workflowPath: strings.Replace(workflowText, "write-all", "write\x1b[2Jall", 1)}
@@ -172,7 +172,7 @@ func TestRunFailsClosed(t *testing.T) {
 				timeout = 30 * time.Second
 			}
 
-			tools := Tools{Zizmor: bin(t, tc.zizmor), Actionlint: bin(t, tc.actionlint), Timeout: timeout}
+			tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, tc.zizmor), Actionlint: bin(t, tc.actionlint), Timeout: timeout}
 
 			got, err := Run(context.Background(), tools, input())
 			if !errors.Is(err, tc.want) {
@@ -190,7 +190,7 @@ func TestRunFailsClosed(t *testing.T) {
 func TestRunCrashIsAnError(t *testing.T) {
 	t.Parallel()
 
-	tools := Tools{Zizmor: bin(t, "crash"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "crash"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
 
 	_, err := Run(context.Background(), tools, input())
 	if !errors.Is(err, sandbox.ErrCrashed) && !errors.Is(err, ErrScannerFailed) {
@@ -207,8 +207,8 @@ func TestRunMissingBinary(t *testing.T) {
 		name  string
 		tools Tools
 	}{
-		{name: "zizmor", tools: Tools{Zizmor: absent, Actionlint: bin(t, "clean"), Timeout: time.Minute}},
-		{name: "actionlint", tools: Tools{Zizmor: bin(t, "clean-zizmor"), Actionlint: absent, Timeout: time.Minute}},
+		{name: "zizmor", tools: Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: absent, Actionlint: bin(t, "clean"), Timeout: time.Minute}},
+		{name: "actionlint", tools: Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "clean-zizmor"), Actionlint: absent, Timeout: time.Minute}},
 	}
 
 	for _, tc := range tests {
@@ -391,22 +391,19 @@ func TestCheckIsolation(t *testing.T) {
 	}
 }
 
-// A change that touches no workflow needs no scanner, installed or not.
+// A change with no file and no pull request text needs no scanner, installed or
+// not. Any changed file is scanned for secrets (see secrets_test.go).
 func TestRunSkipsWhenNothingToScan(t *testing.T) {
 	t.Parallel()
 
 	absent := filepath.Join(t.TempDir(), "absent")
-	tools := Tools{Zizmor: absent, Actionlint: absent, Timeout: time.Minute}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: absent, Actionlint: absent, Timeout: time.Minute}
 
 	tests := []struct {
 		name string
 		in   Input
 	}{
 		{name: "no change", in: Input{Changed: nil, Renames: nil, Base: mapTree{}, Head: mapTree{workflowPath: "x"}}},
-		{
-			name: "other files",
-			in:   Input{Changed: changed("main.go"), Renames: nil, Base: mapTree{}, Head: mapTree{"main.go": "x", workflowPath: "y"}},
-		},
 	}
 
 	for _, tc := range tests {
@@ -440,7 +437,7 @@ func TestRunDifferential(t *testing.T) {
 
 	const oldPath = ".github/workflows/old.yml"
 
-	tools := Tools{Zizmor: bin(t, "zizmor"), Actionlint: bin(t, "actionlint"), Timeout: 30 * time.Second}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "zizmor"), Actionlint: bin(t, "actionlint"), Timeout: 30 * time.Second}
 	edited := strings.Replace(workflowText, "write-all", "read-all", 1)
 
 	tests := []struct {
@@ -563,7 +560,7 @@ func TestRunReportsFilesZizmorRefuses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			tools := Tools{Zizmor: bin(t, tc.zizmor), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
+			tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, tc.zizmor), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
 
 			got, err := Run(context.Background(), tools, tc.in)
 			if err != nil {
@@ -588,7 +585,7 @@ func TestRunRefusedSetWithoutBadFileFails(t *testing.T) {
 
 	const other = ".github/workflows/other.yml"
 
-	tools := Tools{Zizmor: bin(t, "refuse-set"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "refuse-set"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
 	in := Input{
 		Changed: changed(workflowPath, other),
 		Renames: nil,
@@ -604,7 +601,7 @@ func TestRunRefusedSetWithoutBadFileFails(t *testing.T) {
 func TestRunTreeProblems(t *testing.T) {
 	t.Parallel()
 
-	tools := Tools{Zizmor: bin(t, "clean-zizmor"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "clean-zizmor"), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
 
 	tests := []struct {
 		name string
@@ -860,7 +857,7 @@ func TestZizmorArgsPinSafety(t *testing.T) {
 func TestActionlintSkipsActionMetadata(t *testing.T) {
 	t.Parallel()
 
-	tools := Tools{Zizmor: bin(t, "clean-zizmor"), Actionlint: bin(t, "exit3"), Timeout: 30 * time.Second}
+	tools := Tools{Gitleaks: bin(t, "gitleaks-clean"), Zizmor: bin(t, "clean-zizmor"), Actionlint: bin(t, "exit3"), Timeout: 30 * time.Second}
 	in := Input{Changed: changed("sub/action.yml"), Renames: nil, Base: mapTree{}, Head: mapTree{"sub/action.yml": "name: a\n"}}
 
 	if _, err := Run(context.Background(), tools, in); err != nil {
@@ -880,37 +877,45 @@ func TestInspect(t *testing.T) {
 	}{
 		{
 			name:  "versions",
-			tools: Tools{Zizmor: bin(t, "version-ok"), Actionlint: bin(t, "version-ok"), Timeout: 30 * time.Second},
+			tools: Tools{Zizmor: bin(t, "version-ok"), Actionlint: bin(t, "version-ok"), Gitleaks: bin(t, "version-ok"), OSVScanner: bin(t, "version-ok"), Timeout: 30 * time.Second},
 			want: []ToolVersion{
 				{Name: "zizmor", Version: "1.2.3", Problem: "", Pinned: pinnedZizmor},
 				{Name: "actionlint", Version: "1.2.3", Problem: "", Pinned: pinnedActionlint},
+				{Name: "gitleaks", Version: "1.2.3", Problem: "", Pinned: pinnedGitleaks},
+				{Name: "osv-scanner", Version: "1.2.3", Problem: "", Pinned: pinnedOSV},
 			},
 		},
 		{
 			name:  "problems are fixed text",
-			tools: Tools{Zizmor: absent, Actionlint: bin(t, "version-bad"), Timeout: 30 * time.Second},
+			tools: Tools{Zizmor: absent, Actionlint: bin(t, "version-bad"), Gitleaks: absent, OSVScanner: bin(t, "version-bad"), Timeout: 30 * time.Second},
 			want: []ToolVersion{
 				{Name: "zizmor", Version: "", Problem: problemMissing, Pinned: pinnedZizmor},
 				{Name: "actionlint", Version: "", Problem: problemVersion, Pinned: pinnedActionlint},
+				{Name: "gitleaks", Version: "", Problem: problemMissing, Pinned: pinnedGitleaks},
+				{Name: "osv-scanner", Version: "", Problem: problemVersion, Pinned: pinnedOSV},
 			},
 		},
 		{
 			name:  "a failing scanner",
-			tools: Tools{Zizmor: bin(t, "version-exit3"), Actionlint: bin(t, "version-ok"), Timeout: 30 * time.Second},
+			tools: Tools{Zizmor: bin(t, "version-exit3"), Actionlint: bin(t, "version-ok"), Gitleaks: bin(t, "gitleaks-clean"), OSVScanner: bin(t, "osv-scanner"), Timeout: 30 * time.Second},
 			want: []ToolVersion{
 				{Name: "zizmor", Version: "", Problem: problemVersion, Pinned: pinnedZizmor},
 				{Name: "actionlint", Version: "1.2.3", Problem: "", Pinned: pinnedActionlint},
+				{Name: "gitleaks", Version: "8.30.1", Problem: "", Pinned: pinnedGitleaks},
+				{Name: "osv-scanner", Version: "2.7.1", Problem: "", Pinned: pinnedOSV},
 			},
 		},
 		{
 			name: "a scanner inside the repository",
 			tools: Tools{
-				Zizmor: bin(t, "version-zizmor"), Actionlint: bin(t, "version-actionlint"),
+				Zizmor: bin(t, "version-zizmor"), Actionlint: bin(t, "version-actionlint"), Gitleaks: bin(t, "gitleaks"), OSVScanner: bin(t, "osv-scanner"),
 				Timeout: 30 * time.Second, RepoDir: filepath.Dir(bin(t, "version-zizmor")),
 			},
 			want: []ToolVersion{
 				{Name: "zizmor", Version: "", Problem: problemInRepo, Pinned: pinnedZizmor},
 				{Name: "actionlint", Version: "", Problem: problemInRepo, Pinned: pinnedActionlint},
+				{Name: "gitleaks", Version: "", Problem: problemInRepo, Pinned: pinnedGitleaks},
+				{Name: "osv-scanner", Version: "", Problem: problemInRepo, Pinned: pinnedOSV},
 			},
 		},
 	}

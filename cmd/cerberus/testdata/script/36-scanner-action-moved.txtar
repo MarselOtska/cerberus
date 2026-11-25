@@ -1,6 +1,7 @@
 # An action moved to another directory is a different action to whoever calls it,
 # so what it already had is reported as new.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

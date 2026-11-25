@@ -1,6 +1,7 @@
 # The flagged line of an aliased trigger says nothing about the trigger: changing
 # the anchor leaves "on: *t" as it was. The trigger's name identifies the finding.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

@@ -1,6 +1,7 @@
 # GitHub runs only .github/workflows, spelled exactly so. A file in a directory that
 # differs in case never ran, so moving it there starts a new workflow.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

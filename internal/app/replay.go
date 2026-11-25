@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
+	"strconv"
+	"strings"
 	"syscall"
 
 	"github.com/MarselOtska/cerberus/internal/changeset"
@@ -37,6 +40,9 @@ var (
 	ErrTraceTooLarge = errors.New("trace exceeds a size cap")
 	// ErrTraceFile means a trace file is not a regular file.
 	ErrTraceFile = errors.New("trace file is not a regular file")
+	// ErrTraceDiverged means the rules, run again, did not find what
+	// findings.json says the scan found.
+	ErrTraceDiverged = errors.New("replay diverged from the scan's findings")
 )
 
 // replayInput is a decoded trace, ready to evaluate.
@@ -47,9 +53,13 @@ type replayInput struct {
 
 // Replay re-runs the rules over a trace directory written by Scan, without
 // git, and reports like Scan. For the same trace the output is the same as
-// the scan's. findings.json is not read: the point is to run the rules
-// again, not to repeat what they said. The scanners are the exception: they
-// do not run on replay, so their results come from scanners.json.
+// the scan's. The scanners do not run on replay, so their results come from
+// scanners.json. The findings are the rules' own, run again, and must equal
+// those in findings.json, or Replay fails with ErrTraceDiverged before it
+// prints anything. A path the trace withheld is the exception: the rules read
+// a placeholder there, so findings about it may differ. Each withheld path has
+// a High gitleaks/not-scanned finding, which fixes the verdict, so the verdict
+// is always compared.
 func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, error) {
 	files, err := readTrace(dir)
 	if err != nil {
@@ -70,7 +80,16 @@ func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, 
 		return 0, fmt.Errorf("replay: %s: %w", fileScanners, err)
 	}
 
+	if err := checkWithheld(ri.in, scanned.Withheld); err != nil {
+		return 0, fmt.Errorf("replay: %s: %w", fileScanners, err)
+	}
+
 	findings, outcome := evaluate(ri.in, scanned.Findings, ri.failOn)
+	scanners.WithholdEvidence(findings, scanned.Withheld)
+
+	if err := checkFindings(files[fileFindings], findings, outcome, scanned.Withheld); err != nil {
+		return 0, fmt.Errorf("replay: %s: %w", fileFindings, err)
+	}
 
 	if err := report(stdout, findings, outcome, scanned); err != nil {
 		return 0, err
@@ -79,7 +98,7 @@ func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, 
 	return outcome, nil
 }
 
-// readTrace reads the five files Replay needs, within one budget. os.Root
+// readTrace reads the six files Replay needs, within one budget. os.Root
 // refuses a symlink that leaves dir, and a FIFO or device is refused before
 // it is read: opening with O_NONBLOCK keeps a FIFO from blocking the open.
 func readTrace(dir string) (map[string][]byte, error) {
@@ -92,7 +111,7 @@ func readTrace(dir string) (map[string][]byte, error) {
 	files := map[string][]byte{}
 	budget := int64(maxTraceBytes)
 
-	for _, name := range []string{fileMeta, fileDiff, fileCommits, fileReads, fileScanners} {
+	for _, name := range []string{fileMeta, fileDiff, fileCommits, fileReads, fileScanners, fileFindings} {
 		data, err := readTraceFile(root, name, budget)
 		if err != nil {
 			return nil, fmt.Errorf("replay: %s: %w", name, err)
@@ -184,18 +203,31 @@ func decodeScanners(data []byte) (scanners.Report, error) {
 		Degraded *bool           `json:"degraded"`
 		Skipped  *bool           `json:"skipped"`
 		Findings *[]traceFinding `json:"findings"`
+		Notes    *[]string       `json:"notes"`
+		Withheld *[][]byte       `json:"withheld"`
 	}
 
 	if err := strictJSON(data, &raw); err != nil {
 		return scanners.Report{}, err
 	}
 
-	if raw.Degraded == nil || raw.Skipped == nil || raw.Findings == nil {
+	if raw.Degraded == nil || raw.Skipped == nil || raw.Findings == nil || raw.Notes == nil || raw.Withheld == nil {
 		return scanners.Report{}, ErrTraceMalformed
 	}
 
-	// Scanners that did not run found nothing, in any isolation.
-	if *raw.Skipped && (*raw.Degraded || len(*raw.Findings) != 0) {
+	// Scanners that did not run found nothing, noted nothing and withheld
+	// nothing, in any isolation.
+	if *raw.Skipped && (*raw.Degraded || len(*raw.Findings) != 0 || len(*raw.Notes) != 0 || len(*raw.Withheld) != 0) {
+		return scanners.Report{}, ErrTraceMalformed
+	}
+
+	withheld, err := decodeWithheld(*raw.Withheld)
+	if err != nil {
+		return scanners.Report{}, err
+	}
+
+	notes := *raw.Notes
+	if !validNotes(notes) {
 		return scanners.Report{}, ErrTraceMalformed
 	}
 
@@ -210,7 +242,153 @@ func decodeScanners(data []byte) (scanners.Report, error) {
 		findings = append(findings, finding)
 	}
 
-	return scanners.Report{Findings: findings, Degraded: *raw.Degraded, Skipped: *raw.Skipped}, nil
+	if !matchesNotScanned(withheld, findings) {
+		return scanners.Report{}, ErrTraceMalformed
+	}
+
+	return scanners.Report{
+		Findings: findings, Degraded: *raw.Degraded, Skipped: *raw.Skipped, Secrets: nil, Notes: notes,
+		Withheld: withheld,
+	}, nil
+}
+
+// validNotes reports whether notes are the adapters' own sentences, in the
+// sorted order without repeats that Run writes them in. A note is printed as
+// trusted text.
+func validNotes(notes []string) bool {
+	for i, n := range notes {
+		if !scanners.ValidNote(n) || (i > 0 && notes[i-1] >= n) {
+			return false
+		}
+	}
+
+	return true
+}
+
+// matchesNotScanned reports whether the withheld paths are exactly the paths
+// of the gitleaks/not-scanned findings, as Scan writes them. The list comes
+// from the trace, so without this a forged one could withhold any path and
+// turn off the comparison of its findings (review round 2).
+func matchesNotScanned(withheld []review.Untrusted, findings []review.Finding) bool {
+	var paths []string
+
+	for _, f := range findings {
+		if f.RuleID == scanners.RuleNotScanned {
+			paths = append(paths, string(traceBytes(f.Path)))
+		}
+	}
+
+	slices.Sort(paths)
+	paths = slices.Compact(paths)
+
+	if len(paths) != len(withheld) {
+		return false
+	}
+
+	for i, w := range withheld {
+		if string(traceBytes(w)) != paths[i] {
+			return false
+		}
+	}
+
+	return true
+}
+
+// checkWithheld refuses a withheld path the trace does not have: Scan withholds
+// only a file of the diff, on either side, or a text of the pull request.
+func checkWithheld(in rules.Input, withheld []review.Untrusted) error {
+	have := map[string]bool{}
+
+	for _, f := range in.Diff.Files {
+		have[string(traceBytes(f.OldPath))] = true
+		have[string(traceBytes(f.NewPath))] = true
+	}
+
+	for _, t := range in.Text {
+		have[t.Path] = true
+	}
+
+	delete(have, "")
+
+	for _, w := range withheld {
+		if !have[string(traceBytes(w))] {
+			return ErrTraceMalformed
+		}
+	}
+
+	return nil
+}
+
+// decodeWithheld accepts paths a scan could name, sorted without repeats as
+// write leaves them.
+func decodeWithheld(raw [][]byte) ([]review.Untrusted, error) {
+	out := make([]review.Untrusted, 0, len(raw))
+
+	for i, p := range raw {
+		if !scanners.ValidPath(string(p)) || (i > 0 && bytes.Compare(raw[i-1], p) >= 0) {
+			return nil, ErrTraceMalformed
+		}
+
+		out = append(out, review.NewUntrusted(string(p)))
+	}
+
+	return out, nil
+}
+
+// checkFindings compares the findings of the run with findings.json, in order,
+// leaving out those about a withheld path, and the verdict, always.
+func checkFindings(data []byte, findings []review.Finding, outcome decide.Outcome, withheld []review.Untrusted) error {
+	var recorded traceFindings
+	if err := strictJSON(data, &recorded); err != nil {
+		return err
+	}
+
+	if recorded.Findings == nil {
+		return ErrTraceMalformed
+	}
+
+	skip := make(map[string]bool, len(withheld))
+	for _, w := range withheld {
+		skip[string(traceBytes(w))] = true
+	}
+
+	want := make([]string, 0, len(recorded.Findings))
+	for _, f := range recorded.Findings {
+		if !skip[string(f.Path)] {
+			want = append(want, findingKey(f))
+		}
+	}
+
+	got := make([]string, 0, len(findings))
+	for _, f := range findings {
+		tf := encodeFinding(f, traceBytes)
+		if !skip[string(tf.Path)] {
+			got = append(got, findingKey(tf))
+		}
+	}
+
+	if !slices.Equal(want, got) || recorded.Verdict != outcome.String() {
+		return ErrTraceDiverged
+	}
+
+	return nil
+}
+
+// findingKey is one finding as a string that two findings share only when every
+// field is equal: each field is prefixed with its length. A nil and an empty
+// field are the same, as JSON may give either.
+func findingKey(f traceFinding) string {
+	fields := []string{f.RuleID, f.Severity, string(f.Path), strconv.Itoa(f.Line), string(f.Message), string(f.Evidence)}
+	for _, r := range f.Reviewers {
+		fields = append(fields, string(r))
+	}
+
+	var b strings.Builder
+	for _, field := range fields {
+		b.WriteString(strconv.Itoa(len(field)) + ":" + field)
+	}
+
+	return b.String()
 }
 
 // decodeScannerFinding accepts only a finding the adapters could have produced.

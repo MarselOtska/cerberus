@@ -1,6 +1,7 @@
 # A scanner found inside the repository under review never runs: the change could
 # have put it there, and it would report whatever the change needs.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 chmod 755 tools/zizmor

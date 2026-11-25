@@ -1,6 +1,7 @@
 # A change to ordinary code has no findings: exit 0, verdict pass. Base and
 # head are the defaults, main and HEAD.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main
@@ -11,7 +12,7 @@ cp $WORK/main2.go main.go
 exec git commit -q -am 'change code'
 
 exits 0 cerberus scan
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 ! stderr .
 
 -- repo/main.go --

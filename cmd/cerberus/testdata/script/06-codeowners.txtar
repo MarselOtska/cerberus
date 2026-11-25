@@ -2,6 +2,7 @@
 # CODEOWNERS. The change also rewrites CODEOWNERS, and that must not change
 # who is asked to review.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main
@@ -15,7 +16,7 @@ exec git add -A
 exec git commit -q -m 'add agent settings'
 
 exits 1 cerberus scan
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 ! stdout '@attacker'
 
 -- repo/.github/CODEOWNERS --

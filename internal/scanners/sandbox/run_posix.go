@@ -96,7 +96,7 @@ func (s *Sandbox) Run(ctx context.Context, spec Spec) (Result, error) {
 func (s *Sandbox) command(ctx context.Context, target string, spec Spec, scratch string) *exec.Cmd {
 	call := helperCall{
 		limits: spec.Limits,
-		paths:  confinePaths{binary: target, input: spec.Dir, scratch: scratch},
+		paths:  confinePaths{binary: target, input: spec.Dir, scratch: scratch, readOnly: spec.ReadOnly},
 		env:    baseEnv(scratch),
 		argv:   append([]string{target}, spec.Args...),
 	}

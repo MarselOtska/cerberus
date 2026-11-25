@@ -3,6 +3,7 @@
 # repository config says diff.ignoreSubmodules=all; either would drop the
 # gitlink from a plain git diff.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main
@@ -20,7 +21,7 @@ exec git diff main...change -- .claude
 ! stdout .
 
 exits 1 cerberus scan
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 
 -- repo/README.md --
 # Project

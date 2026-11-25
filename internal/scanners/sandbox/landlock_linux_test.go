@@ -91,6 +91,15 @@ func TestLandlockFilesystem(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	database := t.TempDir()
+	record := filepath.Join(database, "all.zip")
+
+	if err := os.WriteFile(record, []byte("db"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	sp.ReadOnly = []string{database}
+
 	tests := []struct {
 		name string
 		op   string
@@ -104,6 +113,8 @@ func TestLandlockFilesystem(t *testing.T) {
 		{name: "read the input", op: "read", args: []string{allowed}, want: probeAllowed},
 		{name: "read beside the scanner binary", op: "read", args: []string{beside.Name()}, want: probeDenied},
 		{name: "read the scanner binary", op: "read", args: []string{self}, want: probeAllowed},
+		{name: "read a read-only path", op: "read", args: []string{record}, want: probeAllowed},
+		{name: "write to a read-only path", op: "write", args: []string{filepath.Join(database, "out")}, want: probeDenied},
 	}
 
 	for _, tc := range tests {

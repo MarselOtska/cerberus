@@ -75,14 +75,22 @@ func confine(p confinePaths) error {
 		return nil
 	}
 
-	err := landlock.V11.BestEffort().Restrict(
+	rules := []landlock.Rule{
 		landlock.RODirs("/usr", "/lib", "/lib64", "/bin", "/sbin", "/etc").IgnoreIfMissing(),
 		landlock.ROFiles(p.binary),
 		landlock.RODirs(p.input),
 		landlock.PathAccess(scratchRights, p.scratch),
 		landlock.PathAccess(devNullRights, "/dev/null").IgnoreIfMissing(),
 		landlock.PathAccess(devURandomRights, "/dev/urandom").IgnoreIfMissing(),
-	)
+	}
+
+	// A read-only directory that is missing is an error: a scanner that cannot
+	// read its database must fail, not run without it.
+	if len(p.readOnly) > 0 {
+		rules = append(rules, landlock.RODirs(p.readOnly...))
+	}
+
+	err := landlock.V11.BestEffort().Restrict(rules...)
 	if err != nil {
 		return fmt.Errorf("sandbox: landlock: %w", err)
 	}

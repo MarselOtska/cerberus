@@ -1,6 +1,7 @@
 # Moving an action fixture into .github/workflows makes it run. What the fixture
 # already had is new in a workflow, so the fixture is not the workflow's base.
 [!exec:git] skip
+[!exec:gitleaks] skip
 [!exec:zizmor] skip
 [!exec:actionlint] skip
 

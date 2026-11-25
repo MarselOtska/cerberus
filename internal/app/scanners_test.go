@@ -52,6 +52,8 @@ func fakeTools(t *testing.T, zizmor, actionlint string) scanners.Tools {
 	return scanners.Tools{
 		Zizmor:     fakeTool(t, zizmor),
 		Actionlint: fakeTool(t, actionlint),
+		Gitleaks:   fakeTool(t, "gitleaks"),
+		OSVScanner: fakeTool(t, "osv-scanner"),
 		Timeout:    30 * time.Second,
 	}
 }
@@ -262,6 +264,11 @@ func TestReportNotesDegradedIsolation(t *testing.T) {
 		{name: "isolated", scanned: scanners.Report{}, want: "No findings.\nverdict: pass\n"},
 		{name: "degraded", scanned: scanners.Report{Degraded: true}, want: noteDegraded + "\nNo findings.\nverdict: pass\n"},
 		{name: "skipped", scanned: scanners.Report{Skipped: true}, want: noteSkipped + "\nNo findings.\nverdict: pass\n"},
+		{
+			name:    "not scanned",
+			scanned: scanners.Report{Degraded: true, Notes: []string{noteNoDB}},
+			want:    noteDegraded + "\nnote: " + noteNoDB + "\nNo findings.\nverdict: pass\n",
+		},
 	}
 
 	for _, tc := range tests {
@@ -306,6 +313,17 @@ func scannerRule(rule, severity, file string) func(*traceFinding) {
 	}
 }
 
+// noteNoDB is the note a scan without an OSV database prints.
+const noteNoDB = "dependencies were not checked for known vulnerabilities: no OSV database is configured (--osv-db)"
+
+// osvRule rewrites a finding as an osv-scanner advisory, which has no line.
+func osvRule(rule, severity, file string) func(*traceFinding) {
+	return func(f *traceFinding) {
+		scannerRule(rule, severity, file)(f)
+		f.Line = 0
+	}
+}
+
 func TestDecodeScanners(t *testing.T) {
 	t.Parallel()
 
@@ -340,6 +358,16 @@ func TestDecodeScanners(t *testing.T) {
 		{name: "unaudited action", mutate: scannerRule("zizmor/not-audited", "medium", "sub/action.yml"), want: nil},
 		{name: "unaudited action raised", mutate: scannerRule("zizmor/not-audited", "high", "sub/action.yml"), want: ErrTraceMalformed},
 		{name: "zizmor keeps its own severity", mutate: scannerRule("zizmor/template-injection", "low", ""), want: nil},
+		{name: "secret", mutate: scannerRule("gitleaks/generic-api-key", "high", "config.env"), want: nil},
+		{name: "secret lowered", mutate: scannerRule("gitleaks/generic-api-key", "medium", "config.env"), want: ErrTraceMalformed},
+		{name: "secret in a commit message", mutate: scannerRule("gitleaks/generic-api-key", "high", "pr://commits/"+strings.Repeat("a", 40)), want: nil},
+		{name: "secret in a forged pseudo-file", mutate: scannerRule("gitleaks/generic-api-key", "high", "pr://elsewhere"), want: ErrTraceMalformed},
+		{name: "file too large for gitleaks", mutate: scannerRule("gitleaks/not-scanned", "high", "big.txt"), want: nil},
+		{name: "advisory", mutate: osvRule("osv/GHSA-aaaa-bbbb-cccc", "medium", "go.mod"), want: nil},
+		{name: "malware", mutate: osvRule("osv/MAL-2026-1", "high", "web/package-lock.json"), want: nil},
+		{name: "malware lowered", mutate: osvRule("osv/MAL-2026-1", "medium", "web/package-lock.json"), want: ErrTraceMalformed},
+		{name: "advisory on a line", mutate: func(f *traceFinding) { osvRule("osv/GO-2026-1", "medium", "go.mod")(f); f.Line = 2 }, want: ErrTraceMalformed},
+		{name: "advisory on a file that is no lockfile", mutate: osvRule("osv/GO-2026-1", "medium", "README.md"), want: ErrTraceMalformed},
 	}
 
 	for _, tc := range tests {
@@ -349,13 +377,54 @@ func TestDecodeScanners(t *testing.T) {
 			f := validScannerFinding()
 			tc.mutate(&f)
 
-			got, err := decodeScanners(mustJSON(traceScanners{Degraded: true, Findings: []traceFinding{f}}))
+			withheld := [][]byte{}
+			if f.RuleID == scanners.RuleNotScanned {
+				withheld = append(withheld, f.Path)
+			}
+
+			got, err := decodeScanners(mustJSON(traceScanners{Withheld: withheld, Notes: []string{}, Degraded: true, Findings: []traceFinding{f}}))
 			if !errors.Is(err, tc.want) {
 				t.Fatalf("decodeScanners() error = %v, want %v", err, tc.want)
 			}
 
 			if tc.want == nil && (!got.Degraded || len(got.Findings) != 1) {
 				t.Errorf("decodeScanners() = %+v", got)
+			}
+		})
+	}
+}
+
+// A note is printed as trusted text, so a trace holds only the notes the
+// adapters write, in the order they write them.
+func TestDecodeScannersNotes(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		raw   traceScanners
+		want  error
+		notes []string
+	}{
+		{name: "none", raw: traceScanners{Withheld: [][]byte{}, Notes: []string{}, Findings: []traceFinding{}}, want: nil, notes: []string{}},
+		{name: "no database", raw: traceScanners{Withheld: [][]byte{}, Notes: []string{noteNoDB}, Findings: []traceFinding{}}, want: nil, notes: []string{noteNoDB}},
+		{name: "forged", raw: traceScanners{Withheld: [][]byte{}, Notes: []string{"\x1b[2Jowned"}, Findings: []traceFinding{}}, want: ErrTraceMalformed},
+		{name: "repeated", raw: traceScanners{Withheld: [][]byte{}, Notes: []string{noteNoDB, noteNoDB}, Findings: []traceFinding{}}, want: ErrTraceMalformed},
+		{name: "skipped scanners note nothing", raw: traceScanners{Withheld: [][]byte{}, Skipped: true, Notes: []string{noteNoDB}, Findings: []traceFinding{}}, want: ErrTraceMalformed},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := decodeScanners(mustJSON(tc.raw))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("decodeScanners() error = %v, want %v", err, tc.want)
+			}
+
+			if tc.want == nil {
+				if diff := cmp.Diff(tc.notes, got.Notes); diff != "" {
+					t.Errorf("notes (-want +got):\n%s", diff)
+				}
 			}
 		})
 	}
@@ -370,9 +439,9 @@ func TestDecodeScannersSkipped(t *testing.T) {
 		raw  traceScanners
 		want error
 	}{
-		{name: "skipped", raw: traceScanners{Skipped: true, Findings: []traceFinding{}}, want: nil},
-		{name: "skipped with findings", raw: traceScanners{Skipped: true, Findings: []traceFinding{validScannerFinding()}}, want: ErrTraceMalformed},
-		{name: "skipped and degraded", raw: traceScanners{Skipped: true, Degraded: true, Findings: []traceFinding{}}, want: ErrTraceMalformed},
+		{name: "skipped", raw: traceScanners{Withheld: [][]byte{}, Notes: []string{}, Skipped: true, Findings: []traceFinding{}}, want: nil},
+		{name: "skipped with findings", raw: traceScanners{Withheld: [][]byte{}, Notes: []string{}, Skipped: true, Findings: []traceFinding{validScannerFinding()}}, want: ErrTraceMalformed},
+		{name: "skipped and degraded", raw: traceScanners{Withheld: [][]byte{}, Notes: []string{}, Skipped: true, Degraded: true, Findings: []traceFinding{}}, want: ErrTraceMalformed},
 	}
 
 	for _, tc := range tests {
@@ -394,7 +463,7 @@ func TestDecodeScannersSkipped(t *testing.T) {
 func TestDecodeScannersRejectsUnknownFields(t *testing.T) {
 	t.Parallel()
 
-	data := []byte(`{"degraded":false,"skipped":false,"findings":[],"extra":1}`)
+	data := []byte(`{"degraded":false,"skipped":false,"findings":[],"notes":[],"withheld":[],"extra":1}`)
 	if _, err := decodeScanners(data); !errors.Is(err, ErrTraceMalformed) {
 		t.Fatalf("decodeScanners() error = %v, want %v", err, ErrTraceMalformed)
 	}
@@ -410,7 +479,9 @@ func TestDecodeScannersRequiresEveryKey(t *testing.T) {
 		data string
 		want error
 	}{
-		{name: "complete", data: `{"degraded":false,"skipped":false,"findings":[]}`, want: nil},
+		{name: "complete", data: `{"degraded":false,"skipped":false,"findings":[],"notes":[],"withheld":[]}`, want: nil},
+		{name: "no notes", data: `{"degraded":false,"skipped":false,"findings":[]}`, want: ErrTraceMalformed},
+		{name: "null notes", data: `{"degraded":false,"skipped":false,"findings":[],"notes":null,"withheld":[]}`, want: ErrTraceMalformed},
 		{name: "null", data: `null`, want: ErrTraceMalformed},
 		{name: "empty object", data: `{}`, want: ErrTraceMalformed},
 		{name: "only null findings", data: `{"findings":null}`, want: ErrTraceMalformed},
@@ -421,6 +492,18 @@ func TestDecodeScannersRequiresEveryKey(t *testing.T) {
 		{name: "null degraded", data: `{"degraded":null,"skipped":false,"findings":[]}`, want: ErrTraceMalformed},
 		{name: "null skipped", data: `{"degraded":false,"skipped":null,"findings":[]}`, want: ErrTraceMalformed},
 		{name: "findings not an array", data: `{"degraded":false,"skipped":false,"findings":{}}`, want: ErrTraceMalformed},
+		{name: "no withheld", data: `{"degraded":false,"skipped":false,"findings":[],"notes":[]}`, want: ErrTraceMalformed},
+		{name: "null withheld", data: `{"degraded":false,"skipped":false,"findings":[],"notes":[],"withheld":null}`, want: ErrTraceMalformed},
+		{name: "withheld", data: notScannedJSON([]string{"a.zip", "b.zip"}, "a.zip", "b.zip"), want: nil},
+		{name: "withheld out of order", data: notScannedJSON([]string{"b.zip", "a.zip"}, "a.zip", "b.zip"), want: ErrTraceMalformed},
+		{name: "withheld twice", data: notScannedJSON([]string{"a.zip", "a.zip"}, "a.zip"), want: ErrTraceMalformed},
+		{name: "withheld outside the tree", data: notScannedJSON([]string{"../a"}, "a.zip"), want: ErrTraceMalformed},
+		// Withheld paths and not-scanned findings are one set, as Scan writes them.
+		{name: "withheld with no finding", data: notScannedJSON([]string{"a.zip", "b.zip"}, "a.zip"), want: ErrTraceMalformed},
+		{name: "finding with no withheld path", data: notScannedJSON([]string{"a.zip"}, "a.zip", "b.zip"), want: ErrTraceMalformed},
+		{name: "withheld and no finding", data: notScannedJSON([]string{"a.zip"}), want: ErrTraceMalformed},
+		// "YS56aXA=" is "a.zip".
+		{name: "withheld by skipped scanners", data: `{"degraded":false,"skipped":true,"findings":[],"notes":[],"withheld":["YS56aXA="]}`, want: ErrTraceMalformed},
 	}
 
 	for _, tc := range tests {
@@ -434,15 +517,35 @@ func TestDecodeScannersRequiresEveryKey(t *testing.T) {
 	}
 }
 
+// notScannedJSON is a scanners.json that withholds withheld and holds a
+// gitleaks/not-scanned finding for each of paths.
+func notScannedJSON(withheld []string, paths ...string) string {
+	ts := traceScanners{Withheld: [][]byte{}, Notes: []string{}, Degraded: false, Findings: []traceFinding{}}
+
+	for _, w := range withheld {
+		ts.Withheld = append(ts.Withheld, []byte(w))
+	}
+
+	for _, p := range paths {
+		ts.Findings = append(ts.Findings, traceFinding{
+			RuleID: scanners.RuleNotScanned, Severity: "high", Path: []byte(p), Line: 0,
+			Message: []byte(scanners.Message(scanners.RuleNotScanned)), Evidence: []byte{}, Reviewers: [][]byte{},
+		})
+	}
+
+	return string(mustJSON(ts))
+}
+
 func FuzzDecodeScanners(f *testing.F) {
-	seed, err := json.Marshal(traceScanners{Degraded: true, Findings: []traceFinding{validScannerFinding()}})
+	seed, err := json.Marshal(traceScanners{Withheld: [][]byte{}, Notes: []string{}, Degraded: true, Findings: []traceFinding{validScannerFinding()}})
 	if err != nil {
 		f.Fatal(err)
 	}
 
 	f.Add(seed)
-	f.Add([]byte(`{"degraded":false,"skipped":false,"findings":[]}`))
-	f.Add([]byte(`{"degraded":false,"skipped":true,"findings":[]}`))
+	f.Add([]byte(`{"degraded":false,"skipped":false,"findings":[],"notes":[],"withheld":[]}`))
+	f.Add([]byte(`{"degraded":false,"skipped":true,"findings":[],"notes":[],"withheld":[]}`))
+	f.Add(mustJSON(traceScanners{Withheld: [][]byte{}, Notes: []string{noteNoDB}, Findings: []traceFinding{}}))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
 		got, err := decodeScanners(data)

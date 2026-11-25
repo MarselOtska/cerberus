@@ -50,10 +50,30 @@ jobs:
         run: golangci-lint run
 
       # The scanner tests run the real binaries, at the versions in mise.toml.
+      # go install checks each module against the Go checksum database. gitleaks
+      # stamps its version only in release builds, and Cerberus refuses a
+      # gitleaks that does not report 8.30.1, so the stamp is set here.
+      # osv-scanner 2.7.1 needs Go 1.27.3 or later while Cerberus builds with
+      # 1.26, so that one install fetches Go 1.27.4, which the checksum
+      # database also verifies.
       - name: Install scanners
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           pipx install zizmor==1.29.0
+          go install -ldflags=-X=github.com/zricethezav/gitleaks/v8/version.Version=8.30.1 github.com/zricethezav/gitleaks/v8@v8.30.1
+          GOTOOLCHAIN=go1.27.4 go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+
+      # Cerberus never downloads the OSV database; whoever runs it does. These
+      # are the ecosystems osv-scanner reads from the lockfiles Cerberus checks.
+      - name: Download the OSV database
+        shell: bash
+        run: |
+          for eco in npm PyPI Go crates.io; do
+            mkdir -p "$RUNNER_TEMP/osv-db/osv-scalibr/$eco"
+            curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+              --output "$RUNNER_TEMP/osv-db/osv-scalibr/$eco/all.zip" \
+              "https://osv-vulnerabilities.storage.googleapis.com/$eco/all.zip"
+          done
 
       - name: Test
         run: go test -race -shuffle=on -count=1 ./...
@@ -68,11 +88,42 @@ jobs:
           grep -q '^--- PASS: TestLandlockDeniesTCPConnect ' "$RUNNER_TEMP/landlock.log"
           grep -q '^--- PASS: TestLandlockFilesystem ' "$RUNNER_TEMP/landlock.log"
 
-      # A runner that lost Landlock would otherwise degrade without failing.
+      # A runner that lost Landlock would otherwise degrade without failing, and a
+      # database osv-scanner cannot use would leave dependencies unchecked.
       - name: Check the sandbox
         shell: bash
         run: |
-          go run ./cmd/cerberus doctor | tee /dev/stderr | grep -q '^ok sandbox: landlock'
+          go run ./cmd/cerberus doctor --osv-db "$RUNNER_TEMP/osv-db" | tee "$RUNNER_TEMP/doctor.log"
+          grep -q '^ok sandbox: landlock' "$RUNNER_TEMP/doctor.log"
+          grep -q '^ok gitleaks: 8\.30\.1$' "$RUNNER_TEMP/doctor.log"
+          grep -q '^ok osv-scanner: 2\.7\.1$' "$RUNNER_TEMP/doctor.log"
+          grep -q '^ok osv-db: ' "$RUNNER_TEMP/doctor.log"
+
+      # The tests build their own small OSV database. This runs a scan against the
+      # real one: a change that adds lodash 4.17.20, which GHSA-35jh-r3h4-6jhm
+      # affects, must report it and fail. A database osv-scanner reads but
+      # matches nothing in would otherwise pass every check above.
+      - name: Scan against the OSV database
+        shell: bash
+        run: |
+          go build -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus
+          repo="$RUNNER_TEMP/osv-probe"
+          git init -q -b main "$repo"
+          printf '# Probe\n' > "$repo/README.md"
+          git -C "$repo" add -A
+          git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m base
+          git -C "$repo" checkout -q -b change
+          printf '%s\n' '{"name":"probe","version":"1.0.0","lockfileVersion":3,"requires":true,"packages":{"":{"name":"probe","version":"1.0.0"},"node_modules/lodash":{"version":"4.17.20"}}}' > "$repo/package-lock.json"
+          git -C "$repo" add -A
+          git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m 'add lodash'
+          set +e
+          "$RUNNER_TEMP/cerberus" scan --dir "$repo" --base main --head change --osv-db "$RUNNER_TEMP/osv-db" --fail-on low --require-sandbox > "$RUNNER_TEMP/osv-probe.log"
+          code=$?
+          set -e
+          cat "$RUNNER_TEMP/osv-probe.log"
+          test "$code" -eq 1
+          grep -Eq '^[A-Z]+ +osv/GHSA-35jh-r3h4-6jhm +package-lock\.json$' "$RUNNER_TEMP/osv-probe.log"
+          grep -q '^verdict: fail$' "$RUNNER_TEMP/osv-probe.log"
 
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...

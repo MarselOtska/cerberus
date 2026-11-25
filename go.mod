@@ -11,6 +11,7 @@ require (
 require github.com/hmarr/codeowners v1.2.1
 
 require (
+	github.com/h2non/filetype v1.1.3
 	github.com/landlock-lsm/go-landlock v0.11.2
 	go.uber.org/goleak v1.3.0
 	golang.org/x/sync v0.25.0

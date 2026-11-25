@@ -2,6 +2,7 @@
 # git and prints the same. The JSON files hold PR text only as base64; the
 # diff is git's output byte for byte, by design.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main

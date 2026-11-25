@@ -358,7 +358,7 @@ func TestDecodeTrace(t *testing.T) {
 		{name: "valid", mutate: func(_, _, _, _ *[]byte) {}, want: nil},
 		{
 			name:   "unknown format",
-			mutate: func(m, _, _, _ *[]byte) { *m = bytes.Replace(*m, []byte(`"format":3`), []byte(`"format":4`), 1) },
+			mutate: func(m, _, _, _ *[]byte) { *m = bytes.Replace(*m, []byte(`"format":5`), []byte(`"format":6`), 1) },
 			want:   ErrTraceFormat,
 		},
 		{
@@ -590,6 +590,7 @@ func completeTrace(t *testing.T) string {
 	writeTestFile(t, dir, fileCommits, commits)
 	writeTestFile(t, dir, fileReads, reads)
 	writeTestFile(t, dir, fileScanners, []byte(`{"degraded":false,"findings":[]}`))
+	writeTestFile(t, dir, fileFindings, []byte(`{"verdict":"pass","findings":[]}`))
 
 	return dir
 }

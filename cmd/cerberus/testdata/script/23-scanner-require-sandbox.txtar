@@ -3,6 +3,7 @@
 # so it is always degraded there; on Linux the answer depends on the kernel.
 [!darwin] skip 'isolation depends on the kernel'
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main

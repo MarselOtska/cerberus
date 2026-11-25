@@ -2,6 +2,7 @@
 # pseudo-path. SHA-1 objects keep the commit ID in the golden file stable
 # when git's default object format changes.
 [!exec:git] skip
+[!exec:gitleaks] skip
 
 cd repo
 exec git init -q -b main --object-format=sha1
@@ -14,7 +15,7 @@ unescape $WORK/msg.in $WORK/msg.txt
 exec git commit -q -F $WORK/msg.txt
 
 exits 1 cerberus scan
-cmp stdout $WORK/want.txt
+cmpscan stdout $WORK/want.txt
 ! stdout '\x{200b}'
 
 -- repo/main.go --
