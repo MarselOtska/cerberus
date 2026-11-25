@@ -150,7 +150,7 @@ func Inspect(ctx context.Context, tools Tools) (Inspection, error) {
 		return Inspection{}, fmt.Errorf("scanners: %w", err)
 	}
 
-	s := session{box: box, dir: dir, timeout: timeoutOf(tools), readOnly: nil}
+	s := session{box: box, dir: dir, timeout: timeoutOf(tools), readOnly: nil, listDirs: false}
 
 	return Inspection{
 		Isolation: box.Isolation(),

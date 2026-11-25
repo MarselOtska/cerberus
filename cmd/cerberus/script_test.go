@@ -429,7 +429,9 @@ func setQuoted(ts *testscript.TestScript, name, value string) {
 	ts.Setenv(name+"_RE", regexp.QuoteMeta(value))
 }
 
-// cmdPad appends newlines to a file until it holds SIZE bytes.
+// cmdPad appends x bytes to a file until it holds SIZE bytes. Not newlines:
+// the diff parser keeps one value per line, and 8 MiB of newlines took the
+// scan to 4.9 GB under -race and ran CI out of memory.
 //
 //	pad file SIZE
 func cmdPad(ts *testscript.TestScript, neg bool, args []string) {
@@ -445,7 +447,7 @@ func cmdPad(ts *testscript.TestScript, neg bool, args []string) {
 	ts.Check(err)
 
 	if n := size - len(data); n > 0 {
-		data = append(data, bytes.Repeat([]byte("\n"), n)...)
+		data = append(data, bytes.Repeat([]byte("x"), n)...)
 	}
 
 	ts.Check(os.WriteFile(name, data, 0o600)) //nolint:gosec // G703: the path is a script argument under $WORK.

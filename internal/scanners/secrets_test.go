@@ -15,7 +15,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"os/exec"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"testing"
@@ -486,25 +485,22 @@ func zlibOf(t *testing.T, s string) string {
 // library gitleaks uses, so the two must be the same version. gitleaks 8.30.1
 // requires github.com/h2non/filetype v1.1.3 (go.mod:12) and skips MIME type
 // "application" (sources/file.go:195). Raise both together.
+//
+// The version comes from go list, not debug.ReadBuildInfo: a test binary built
+// by Go 1.26 lists no dependencies in its build info, so CI failed there.
 func TestFiletypeMatchesGitleaks(t *testing.T) {
 	t.Parallel()
 
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		t.Fatal("no build info")
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-m",
+		"-f", "{{.Version}} replace={{with .Replace}}{{.Path}}@{{.Version}}{{end}}",
+		"github.com/h2non/filetype").Output()
+	if err != nil {
+		t.Fatalf("go list: %v", err)
 	}
 
-	for _, dep := range info.Deps {
-		if dep.Path == "github.com/h2non/filetype" {
-			if dep.Version != "v1.1.3" || dep.Replace != nil {
-				t.Fatalf("filetype is %s (replace %v), want v1.1.3 as in gitleaks 8.30.1", dep.Version, dep.Replace)
-			}
-
-			return
-		}
+	if got, want := strings.TrimSpace(string(out)), "v1.1.3 replace="; got != want {
+		t.Fatalf("filetype is %q, want %q as in gitleaks 8.30.1", got, want)
 	}
-
-	t.Fatal("filetype is not in the build")
 }
 
 // FuzzUnreadable: any content gets one answer, the same each time, and a file

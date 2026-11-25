@@ -431,6 +431,8 @@ func scanDeps(ctx context.Context, bin, db string, head, base session, plan depP
 
 		side.files = files
 		side.session.readOnly = []string{db}
+		// osv-scanner opens / before it reads a lockfile, and fails without it.
+		side.session.listDirs = true
 
 		if len(files) > 0 {
 			group.Go(func() error { return side.run(groupCtx, bin, db) })

@@ -20,6 +20,9 @@ const (
 		llsyscall.AccessFSMakeDir | llsyscall.AccessFSMakeReg | llsyscall.AccessFSTruncate
 	devNullRights    landlock.AccessFSSet = llsyscall.AccessFSReadFile | llsyscall.AccessFSWriteFile | llsyscall.AccessFSTruncate
 	devURandomRights landlock.AccessFSSet = llsyscall.AccessFSReadFile
+	// listRights hold no read of a file: listing every directory still reads
+	// nothing outside the rules above.
+	listRights landlock.AccessFSSet = llsyscall.AccessFSReadDir
 )
 
 // abiVersion asks the kernel through landlock_create_ruleset. Any error means
@@ -69,7 +72,8 @@ func probe() Isolation {
 // confine restricts this process and whatever it executes. The ruleset holds no
 // network rule, so every TCP bind and connect is denied from ABI 4 on. Best
 // effort only lowers the ruleset to what the kernel knows, which probe reports;
-// an error from a kernel that has Landlock stops the scan.
+// an error from a kernel that has Landlock stops the scan. ListDirs adds
+// READ_DIR on /, which lists every directory but reads no file.
 func confine(p confinePaths) error {
 	if abiVersion() == 0 {
 		return nil
@@ -88,6 +92,12 @@ func confine(p confinePaths) error {
 	// read its database must fail, not run without it.
 	if len(p.readOnly) > 0 {
 		rules = append(rules, landlock.RODirs(p.readOnly...))
+	}
+
+	// Landlock rules cover the whole tree under a path, so letting a scanner open
+	// / means letting it list every directory.
+	if p.listDirs {
+		rules = append(rules, landlock.PathAccess(listRights, "/"))
 	}
 
 	err := landlock.V11.BestEffort().Restrict(rules...)

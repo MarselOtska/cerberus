@@ -104,6 +104,7 @@ func TestLandlockFilesystem(t *testing.T) {
 		name string
 		op   string
 		args []string
+		list bool
 		want int
 	}{
 		{name: "write outside scratch", op: "write", args: []string{filepath.Join(outside, "out")}, want: probeDenied},
@@ -115,13 +116,22 @@ func TestLandlockFilesystem(t *testing.T) {
 		{name: "read the scanner binary", op: "read", args: []string{self}, want: probeAllowed},
 		{name: "read a read-only path", op: "read", args: []string{record}, want: probeAllowed},
 		{name: "write to a read-only path", op: "write", args: []string{filepath.Join(database, "out")}, want: probeDenied},
+		{name: "list outside the allowed set", op: "list", args: []string{outside}, want: probeDenied},
+		{name: "list the root", op: "list", args: []string{"/"}, list: true, want: probeAllowed},
+		{name: "list outside with ListDirs", op: "list", args: []string{outside}, list: true, want: probeAllowed},
+		{name: "read outside with ListDirs", op: "read", args: []string{secret}, list: true, want: probeDenied},
+		{name: "write outside with ListDirs", op: "write", args: []string{filepath.Join(outside, "out")}, list: true, want: probeDenied},
+		{name: "write to the input with ListDirs", op: "write", args: []string{filepath.Join(sp.Dir, "out")}, list: true, want: probeDenied},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
-			if got := probeRun(t, sp, tc.op, tc.args...); got != tc.want {
+			s := sp
+			s.ListDirs = tc.list
+
+			if got := probeRun(t, s, tc.op, tc.args...); got != tc.want {
 				t.Errorf("%s exit = %d, want %d", tc.op, got, tc.want)
 			}
 		})

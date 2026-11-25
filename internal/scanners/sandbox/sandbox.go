@@ -72,7 +72,11 @@ type Spec struct {
 	Dir string
 	// ReadOnly lists further absolute, clean directories the scanner may read,
 	// such as an offline vulnerability database. It may be empty.
-	ReadOnly  []string
+	ReadOnly []string
+	// ListDirs lets the scanner open and list every directory, though not read
+	// the files in them. osv-scanner 2.7.1 opens / as an os.Root and walks down
+	// to each lockfile, so it cannot read one without this.
+	ListDirs  bool
 	Timeout   time.Duration
 	Limits    Limits
 	MaxStdout int64
@@ -186,6 +190,8 @@ type confinePaths struct {
 	scratch string
 	// readOnly are further directories the scanner may read, from Spec.ReadOnly.
 	readOnly []string
+	// listDirs grants listing every directory, from Spec.ListDirs.
+	listDirs bool
 }
 
 // helperCall is what the re-executed binary needs. It travels in argv because
@@ -208,6 +214,7 @@ func (h helperCall) encode() []string {
 		h.paths.binary,
 		h.paths.input,
 		h.paths.scratch,
+		strconv.FormatBool(h.paths.listDirs),
 		strconv.Itoa(len(h.paths.readOnly)),
 	}
 	out = append(out, h.paths.readOnly...)
@@ -222,11 +229,12 @@ func decodeHelper(args []string) (helperCall, error) {
 	const (
 		numbers = 4
 		paths   = 3
-		fixed   = numbers + paths + 1
+		fixed   = numbers + paths + 2
 	)
 
-	// The read-only count follows the fixed paths, then those paths, then the
-	// environment count: a vector too short for any of them is refused.
+	// The list flag follows the fixed paths, then the read-only count and those
+	// paths, then the environment count: a vector too short for any of them is
+	// refused.
 	if len(args) < fixed+1 {
 		return helperCall{}, ErrBadSpec
 	}
@@ -240,6 +248,11 @@ func decodeHelper(args []string) (helperCall, error) {
 		}
 
 		values[i] = v
+	}
+
+	flag := args[numbers+paths]
+	if flag != "true" && flag != "false" {
+		return helperCall{}, ErrBadSpec
 	}
 
 	readOnly, rest, ok := counted(args[fixed-1:])
@@ -256,7 +269,7 @@ func decodeHelper(args []string) (helperCall, error) {
 		limits: Limits{CPUSeconds: values[0], MemoryBytes: values[1], FileSizeBytes: values[2], Processes: values[3]},
 		paths: confinePaths{
 			binary: args[numbers], input: args[numbers+1], scratch: args[numbers+2],
-			readOnly: readOnly,
+			readOnly: readOnly, listDirs: flag == "true",
 		},
 		env:  env,
 		argv: argv,
