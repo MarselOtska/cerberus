@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/app/`, `docs/adr/`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/app/`, `docs/adr/`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -41,7 +41,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/reason/` | Model call; holds the model key; its GITHUB_TOKEN has no permissions |
 | `internal/verify/` | Cite-or-drop: drop any model finding whose quote is not in the diff |
 | `internal/decide/` | Pass, advise or fail |
-| `internal/report/` | Post verified findings; holds the write token, no model key |
+| `internal/report/` | Render verified findings as a sticky PR comment, inline comments, a check run and SARIF, with every PR string sanitized in one file; will hold the write token, no model key (exists) |
 | `internal/forge/github/` | GitHub API client |
 | `internal/config/` | Config and environment; the only place `os.Getenv` is allowed |
 | `internal/app/` | Wiring of the pipeline |

@@ -17,8 +17,9 @@ import (
 //
 // It is an opaque struct, not a string type, so string(u), u+"x", u[i:j] and
 // range u do not compile. The only way to the bytes is Raw, which keeps every
-// use greppable. A go/analysis analyzer that restricts Raw to the sanitizer
-// path lands in S8.
+// use greppable. A forbidigo rule in .golangci.yml fails lint on any call to
+// Raw outside an allowlist of packages and files, and in internal/report only
+// sanitize.go is on it.
 //
 // Every way of printing it yields a placeholder: all fmt verbs (Format), slog
 // (LogValue), and encoding/json or any encoding.TextMarshaler user

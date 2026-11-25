@@ -45,13 +45,13 @@ func Terminal(w io.Writer, findings []review.Finding) error {
 }
 
 func writeFinding(b *strings.Builder, f review.Finding) {
-	loc := escape(f.Path.Raw(), 0)
+	loc := Escape(f.Path.Raw(), 0)
 	if f.Line > 0 {
 		loc += fmt.Sprintf(":%d", f.Line)
 	}
 
-	fmt.Fprintf(b, "%-10s%s  %s\n", strings.ToUpper(f.Severity.String()), escape(f.RuleID, 0), loc)
-	b.WriteString(indent + escape(f.Message, 0) + "\n")
+	fmt.Fprintf(b, "%-10s%s  %s\n", strings.ToUpper(f.Severity.String()), Escape(f.RuleID, 0), loc)
+	b.WriteString(indent + Escape(f.Message, 0) + "\n")
 
 	if ev := evidence(f.Evidence); ev != "" {
 		b.WriteString(indent + "> " + ev + "\n")
@@ -60,7 +60,7 @@ func writeFinding(b *strings.Builder, f review.Finding) {
 	if len(f.Reviewers) > 0 {
 		owners := make([]string, 0, len(f.Reviewers))
 		for _, r := range f.Reviewers {
-			owners = append(owners, escape(r, 0))
+			owners = append(owners, Escape(r, 0))
 		}
 
 		b.WriteString(indent + "owners: " + strings.Join(owners, " ") + "\n")
@@ -78,7 +78,7 @@ func evidence(e review.Untrusted) string {
 	}
 
 	first, _, _ := strings.Cut(raw, "\n")
-	out := escape(first, maxEvidenceRunes)
+	out := Escape(first, maxEvidenceRunes)
 
 	if n := strings.Count(raw, "\n"); n == 1 {
 		out += " (+1 more line)"
@@ -124,11 +124,11 @@ func summary(findings []review.Finding) string {
 	return fmt.Sprintf("%d %s: %s", len(findings), noun, strings.Join(parts, ", "))
 }
 
-// escape returns s with every rune a terminal could act on or hide written
+// Escape returns s with every rune a terminal could act on or hide written
 // as \u{XXXX}, each invalid UTF-8 byte as \x{XX}, and "\" doubled so the input
 // cannot spell a fake escape. With limit > 0 the result is cut to that many
 // runes, between escapes rather than inside one, and "..." marks the cut.
-func escape(s string, limit int) string {
+func Escape(s string, limit int) string {
 	var b strings.Builder
 
 	n := 0
