@@ -59,8 +59,9 @@ linters:
         # Verify, never raw model output or a provider client (threat T3).
         # Strict allowlist, so any model SDK not named here is blocked too.
         # depguard sees direct imports only; a type alias re-exported through
-        # an allowed package is caught in review, and by the Untrusted
-        # analyzer in S8.
+        # an allowed package is caught in review. The forbidigo rule on
+        # Untrusted.Raw below keeps PR text out of report except through
+        # sanitize.go.
         report-never-sees-raw-llm:
           list-mode: strict
           files:
@@ -71,6 +72,9 @@ linters:
             - github.com/MarselOtska/cerberus/internal/review
             - github.com/MarselOtska/cerberus/internal/verify
             - github.com/MarselOtska/cerberus/internal/decide
+            # render holds the one escaper that the terminal and the posted
+            # comments share (threat T10); it imports only internal/review.
+            - github.com/MarselOtska/cerberus/internal/render
             - github.com/MarselOtska/cerberus/internal/forge
             - github.com/MarselOtska/cerberus/internal/platform
             - github.com/google/go-github
@@ -143,12 +147,32 @@ linters:
           msg: use log/slog; log.Fatal exits without cleanup and log.Panic panics
         - pattern: ^(os\.(Getenv|LookupEnv|Environ|ExpandEnv)|syscall\.Getenv)$
           msg: read the environment only in internal/config
+        - pattern: ^review\.Untrusted\.Raw$
+          pkg: ^github\.com/MarselOtska/cerberus/internal/review$
+          msg: PR text reaches its bytes only where it is scanned, hashed or escaped; see the Untrusted.Raw allowlist in .golangci.yml
     gocognit:
       min-complexity: 15
     nestif:
       min-complexity: 4
   exclusions:
     rules:
+      # The Untrusted.Raw allowlist (threat T3). PR text reaches its bytes only
+      # where it is scanned, hashed, compared or escaped for output. A package
+      # or file that is not listed here fails lint when it calls Raw, so a new
+      # path to a screen or a comment has to be added on purpose and reviewed.
+      # In internal/report only the sanitizer may call it.
+      - path: (^|/)internal/(review|rules|scanners)/
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
+      - path: (^|/)internal/(app/trace|classify/classify|gitrepo/tree|render/render|report/sanitize)\.go$
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
+      - path: _test\.go
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
       - path: internal/config/
         linters:
           - forbidigo
