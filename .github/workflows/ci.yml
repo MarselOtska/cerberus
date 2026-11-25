@@ -53,12 +53,15 @@ jobs:
       # go install checks each module against the Go checksum database. gitleaks
       # stamps its version only in release builds, and Cerberus refuses a
       # gitleaks that does not report 8.30.1, so the stamp is set here.
+      # osv-scanner 2.7.1 needs Go 1.27.3 or later while Cerberus builds with
+      # 1.26, so that one install fetches Go 1.27.4, which the checksum
+      # database also verifies.
       - name: Install scanners
         run: |
           go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
           pipx install zizmor==1.29.0
           go install -ldflags=-X=github.com/zricethezav/gitleaks/v8/version.Version=8.30.1 github.com/zricethezav/gitleaks/v8@v8.30.1
-          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+          GOTOOLCHAIN=go1.27.4 go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
 
       # Cerberus never downloads the OSV database; whoever runs it does. These
       # are the ecosystems osv-scanner reads from the lockfiles Cerberus checks.
