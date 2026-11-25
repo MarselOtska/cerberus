@@ -75,6 +75,9 @@ var (
 	// ErrMissingObject means an object the tree lists is not in the
 	// repository.
 	ErrMissingObject = errors.New("object missing from the repository")
+	// ErrNotRegular means a path names a symlink, a submodule or another
+	// entry that is not a regular file.
+	ErrNotRegular = errors.New("not a regular file")
 	// ErrClosed means a tree was read after Close.
 	ErrClosed = errors.New("tree is closed")
 	// ErrGit means git failed or could not be started.

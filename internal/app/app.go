@@ -4,7 +4,6 @@
 package app
 
 import (
-	"errors"
 	"fmt"
 	"io"
 	"runtime/debug"
@@ -18,9 +17,6 @@ import (
 	"github.com/MarselOtska/cerberus/internal/scanners"
 )
 
-// ErrFailOn means a --fail-on value is not one of high, medium, low or none.
-var ErrFailOn = errors.New("fail-on must be high, medium, low or none")
-
 // Version reads the module version stamped by the Go toolchain, so no linker
 // flag and no package-level variable is needed.
 func Version() string {
@@ -32,26 +28,7 @@ func Version() string {
 	return info.Main.Version
 }
 
-// ParseFailOn reads a --fail-on value. "none" is advise mode and returns zero,
-// which decide.Decide never fails on. Critical is not offered: a threshold
-// above high would let high findings, such as a new MCP server or hidden
-// Unicode, pass a gate that is meant to stop them.
-func ParseFailOn(s string) (review.Severity, error) {
-	switch s {
-	case "high":
-		return review.SeverityHigh, nil
-	case "medium":
-		return review.SeverityMedium, nil
-	case "low":
-		return review.SeverityLow, nil
-	case "none":
-		return 0, nil
-	default:
-		return 0, ErrFailOn
-	}
-}
-
-// failOnName is the inverse of ParseFailOn, for the trace.
+// failOnName is the inverse of config.ParseFailOn, for the trace.
 func failOnName(s review.Severity) string {
 	if s == 0 {
 		return "none"

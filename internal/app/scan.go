@@ -32,7 +32,12 @@ type ScanOptions struct {
 	// defaults to HEAD.
 	Base, Head string
 	// FailOn is the lowest severity that fails the scan; zero never fails.
+	// It applies only when FailOnSet is true.
 	FailOn review.Severity
+	// FailOnSet says FailOn was chosen explicitly, as --fail-on is. It then
+	// wins over fail_on in the base branch's .cerberus.yaml; without it the
+	// config decides, and high when the config does not say.
+	FailOnSet bool
 	// Trace, when set, is a directory to dump every stage into for replay.
 	Trace string
 	// Timeout bounds the whole scan; zero means no bound beyond ctx.
@@ -146,6 +151,16 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 	}
 	defer trees.close()
 
+	cfg, err := loadConfig(ctx, trees.base)
+	if err != nil {
+		return trace{}, err
+	}
+
+	failOn := cfg.FailOn
+	if opt.FailOnSet {
+		failOn = opt.FailOn
+	}
+
 	in := rules.Input{Diff: parsed, Text: texts, Base: trees.base, Head: trees.head, Fork: false}
 
 	var log *readLog
@@ -168,7 +183,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		return trace{}, err
 	}
 
-	findings, outcome := evaluate(in, scanned.Findings, opt.FailOn)
+	findings, outcome := evaluate(in, scanned.Findings, failOn)
 
 	// A rule can quote a line that holds a secret gitleaks found, so every
 	// finding is masked, not only the scanners'. A line from a file no secret
@@ -187,7 +202,8 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 	tr := trace{
 		meta: traceMeta{
 			Format: traceFormat, Cerberus: Version(), Base: baseOID, Head: headOID,
-			FailOn: failOnName(opt.FailOn), Fork: false,
+			// The threshold the scan used, flag or config, so replay needs neither.
+			FailOn: failOnName(failOn), Fork: false,
 		},
 		diff:     diff,
 		commits:  commits,
@@ -232,7 +248,8 @@ func readChange(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string
 // scanTrees are the three trees a scan reads.
 type scanTrees struct {
 	// base is the base tip. CODEOWNERS comes from it, as GitHub reads it from
-	// the base branch, so the change cannot pick its own reviewers.
+	// the base branch, so the change cannot pick its own reviewers, and so does
+	// .cerberus.yaml, so the change cannot loosen its own gate (ADR-0004, T5).
 	base *gitrepo.Tree
 	// head is the head of the change.
 	head *gitrepo.Tree

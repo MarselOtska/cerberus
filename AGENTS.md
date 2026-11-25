@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/app/`, `docs/adr/`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -43,7 +43,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/decide/` | Pass, advise or fail |
 | `internal/report/` | Render verified findings as a sticky PR comment, inline comments, a check run and SARIF, with every PR string sanitized in one file; will hold the write token, no model key (exists) |
 | `internal/forge/github/` | GitHub API client |
-| `internal/config/` | Config and environment; the only place `os.Getenv` is allowed |
+| `internal/config/` | `.cerberus.yaml` parsing, read from the base branch only (ADR 0004); will be the only place `os.Getenv` is allowed (exists) |
 | `internal/app/` | Wiring of the pipeline |
 | `internal/platform/` | Layer 0: logging, clock, errors |
 | `internal/mcp/` | MCP config parsing |
@@ -51,6 +51,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `site/` | Docs site (Next.js + Fumadocs) |
 | `testdata/` | Fixtures |
 | `docs/adr/` | Architecture decision records (exists) |
+| `docs/threat-model.md` | Threats T1 to T10, their mitigations and what holds today (exists) |
 
 ## Tiers
 
@@ -71,7 +72,7 @@ T3 paths:
 Rules for T3:
 
 1. Declare the tier before the first edit.
-2. Check the change against threats T1 to T10 and say which ones it touches. The threat model lands in `docs/threat-model.md` in S9; until then, name the threats you considered in the PR.
+2. Check the change against threats T1 to T10 and say which ones it touches. The threats are in `docs/threat-model.md`.
 3. A different model reviews the change than the one that wrote it. Opus builds; Fable 5.2 reviews.
 4. A change to a system prompt needs a new bench run and an updated `bench/RESULTS.md` (D11).
 

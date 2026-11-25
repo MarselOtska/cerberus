@@ -11,7 +11,7 @@ stderr '^usage:'
 
 exits 2 cerberus scan --fail-on critical
 ! stdout .
-stderr '^cerberus: fail-on must be high, medium, low or none$'
+stderr '^cerberus: --fail-on must be high, medium, low or none$'
 stderr '^usage:'
 
 exits 2 cerberus scan --nope

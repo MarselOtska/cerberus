@@ -1,0 +1,47 @@
+# A .cerberus.yaml on the base that does not parse fails the scan with exit 2
+# (D6): a broken config is not taken for no config. The error names the line,
+# never the file's text (T10).
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+
+exits 2 cerberus scan --no-scanners
+! stdout .
+cmp stderr $WORK/unknown.txt
+! stderr 'ghp_'
+
+cp $WORK/noversion.yaml .cerberus.yaml
+exec git commit -q -am 'drop version'
+exits 2 cerberus scan --no-scanners
+! stdout .
+cmp stderr $WORK/noversion.txt
+
+cp $WORK/alias.yaml .cerberus.yaml
+exec git commit -q -am 'use an alias'
+exits 2 cerberus scan --no-scanners
+cmp stderr $WORK/alias.txt
+
+# An explicit --fail-on does not excuse a broken config.
+exits 2 cerberus scan --no-scanners --fail-on none
+cmp stderr $WORK/alias.txt
+
+-- repo/.cerberus.yaml --
+version: 1
+ghp_CerberusPlantedSecret0123456789abcd: none
+-- repo/README.md --
+# Project
+-- noversion.yaml --
+fail_on: none
+-- alias.yaml --
+version: 1
+x: &level none
+fail_on: *level
+-- unknown.txt --
+cerberus: base .cerberus.yaml: line 2: unknown key
+-- noversion.txt --
+cerberus: base .cerberus.yaml: version is required
+-- alias.txt --
+cerberus: base .cerberus.yaml: line 2: anchors and aliases are not allowed

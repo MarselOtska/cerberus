@@ -1,0 +1,278 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+
+	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
+	"github.com/goccy/go-yaml/token"
+
+	"github.com/MarselOtska/cerberus/internal/review"
+)
+
+// MaxBytes caps the file before it is parsed. v1 needs a few dozen bytes; the
+// cap bounds the parser's work but does not make it trivial: 64 KiB of
+// unclosed "[" took 1.0 to 1.3 s to reject on a darwin/arm64 laptop
+// (go1.27.4, no -race), against 10 to 350 ms for other inputs at the cap.
+const MaxBytes = 64 << 10
+
+// The keys of schema v1.
+const (
+	keyVersion = "version"
+	keyFailOn  = "fail_on"
+)
+
+// The errors Parse wraps. None of their messages, nor the line and key Parse
+// adds, quote the file.
+var (
+	// ErrTooLarge means the file is over MaxBytes.
+	ErrTooLarge = errors.New("config is larger than 64 KiB")
+	// ErrSyntax means the file is not valid YAML.
+	ErrSyntax = errors.New("invalid YAML")
+	// ErrDocuments means the file holds more than one YAML document.
+	ErrDocuments = errors.New("config must be one YAML document")
+	// ErrAnchor means the file uses an anchor or an alias. They are refused
+	// so that no config can expand into a billion-laughs bomb (T8).
+	ErrAnchor = errors.New("anchors and aliases are not allowed")
+	// ErrTag means the file uses a YAML tag such as !!str.
+	ErrTag = errors.New("tags are not allowed")
+	// ErrNotMapping means the top level is not a mapping of keys to values.
+	ErrNotMapping = errors.New("config must be a mapping")
+	// ErrUnknownKey means a key is not in the schema. The key is not named:
+	// it is the file's text.
+	ErrUnknownKey = errors.New("unknown key")
+	// ErrDuplicateKey means a key appears twice.
+	ErrDuplicateKey = errors.New("duplicate key")
+	// ErrMissingVersion means the file has no version key, which includes an
+	// empty file and one that holds only comments.
+	ErrMissingVersion = errors.New("version is required")
+	// ErrVersion means version is not exactly 1.
+	ErrVersion = errors.New("must be 1")
+	// ErrFailOn means a fail_on or --fail-on value is not a known severity.
+	ErrFailOn = errors.New("must be high, medium, low or none")
+)
+
+// Config is the parsed .cerberus.yaml.
+type Config struct {
+	// FailOn is the lowest severity that fails the scan; zero never fails.
+	// It is SeverityHigh when the file does not set fail_on.
+	FailOn review.Severity
+}
+
+// Default is the config of a repository without .cerberus.yaml.
+func Default() Config {
+	return Config{FailOn: review.SeverityHigh}
+}
+
+// ParseFailOn reads a severity threshold, as fail_on and --fail-on give it.
+// "none" is advise mode and returns zero, which decide.Decide never fails on.
+// Critical is not offered: a threshold above high would let high findings,
+// such as a new MCP server or hidden Unicode, pass a gate that is meant to
+// stop them. Matching is exact, so "HIGH" is an error.
+func ParseFailOn(s string) (review.Severity, error) {
+	switch s {
+	case "high":
+		return review.SeverityHigh, nil
+	case "medium":
+		return review.SeverityMedium, nil
+	case "low":
+		return review.SeverityLow, nil
+	case "none":
+		return 0, nil
+	default:
+		return 0, ErrFailOn
+	}
+}
+
+// Parse reads a .cerberus.yaml. Keys absent from the file take their default.
+// An error comes with Default, not the zero Config, whose FailOn means advise
+// mode: a caller that drops the error then still fails on high.
+func Parse(src review.Untrusted) (Config, error) {
+	// The base branch's bytes go to the parser and nowhere else; no error
+	// below quotes them.
+	cfg, err := parse([]byte(src.Raw()))
+	if err != nil {
+		return Default(), err
+	}
+
+	return cfg, nil
+}
+
+func parse(data []byte) (Config, error) {
+	if len(data) > MaxBytes {
+		return Config{}, ErrTooLarge
+	}
+
+	// Duplicate keys are allowed through the parser so that Parse reports them
+	// itself, with a line and without the parser's quote of the source.
+	file, err := parser.ParseBytes(data, 0, parser.AllowDuplicateMapKey())
+	if err != nil {
+		return Config{}, syntaxError(err)
+	}
+
+	// Every document is walked, so a %YAML directive, which the parser puts
+	// in a document of its own, is reported as what it is.
+	var check refuser
+	for _, doc := range file.Docs {
+		ast.Walk(&check, doc)
+	}
+
+	if check.err != nil {
+		return Config{}, check.err
+	}
+
+	if len(file.Docs) > 1 {
+		return Config{}, fmt.Errorf("line %d: %w", docLine(file.Docs[1]), ErrDocuments)
+	}
+
+	if len(file.Docs) == 0 || file.Docs[0].Body == nil {
+		return Config{}, ErrMissingVersion
+	}
+
+	pairs, err := mapping(file.Docs[0].Body)
+	if err != nil {
+		return Config{}, err
+	}
+
+	return fields(pairs)
+}
+
+// fields reads the pairs of the top-level mapping into a Config.
+func fields(pairs []*ast.MappingValueNode) (Config, error) {
+	cfg := Default()
+	seen := map[string]bool{}
+
+	for _, pair := range pairs {
+		key, ok := pair.Key.(*ast.StringNode)
+		if !ok || (key.Value != keyVersion && key.Value != keyFailOn) {
+			return Config{}, fmt.Errorf("line %d: %w", line(pair.Key), ErrUnknownKey)
+		}
+
+		// key.Value is one of the two constants here, so naming it quotes
+		// nothing the file chose.
+		if seen[key.Value] {
+			return Config{}, fmt.Errorf("line %d: %s: %w", line(pair.Key), key.Value, ErrDuplicateKey)
+		}
+
+		seen[key.Value] = true
+
+		var err error
+
+		switch key.Value {
+		case keyVersion:
+			err = version(pair.Value)
+		case keyFailOn:
+			cfg.FailOn, err = failOn(pair.Value)
+		}
+
+		if err != nil {
+			return Config{}, fmt.Errorf("line %d: %s %w", line(pair.Value), key.Value, err)
+		}
+	}
+
+	if !seen[keyVersion] {
+		return Config{}, ErrMissingVersion
+	}
+
+	return cfg, nil
+}
+
+// version accepts the plain integer 1 and nothing else: not "1", 0x1 or 1.0.
+func version(n ast.Node) error {
+	v, ok := n.(*ast.IntegerNode)
+	if !ok || v.Token == nil || v.Token.Value != "1" {
+		return ErrVersion
+	}
+
+	return nil
+}
+
+// failOn reads fail_on, which must be a string.
+func failOn(n ast.Node) (review.Severity, error) {
+	s, ok := n.(*ast.StringNode)
+	if !ok {
+		return 0, ErrFailOn
+	}
+
+	return ParseFailOn(s.Value)
+}
+
+// mapping returns the pairs of the top-level mapping.
+func mapping(body ast.Node) ([]*ast.MappingValueNode, error) {
+	switch n := body.(type) {
+	case *ast.MappingNode:
+		return n.Values, nil
+	case *ast.MappingValueNode:
+		return []*ast.MappingValueNode{n}, nil
+	case *ast.CommentGroupNode, *ast.CommentNode:
+		return nil, ErrMissingVersion
+	default:
+		return nil, fmt.Errorf("line %d: %w", line(body), ErrNotMapping)
+	}
+}
+
+// refuser walks the document and stops at the first anchor, alias or tag.
+type refuser struct {
+	err error
+}
+
+// Visit implements ast.Visitor.
+func (r *refuser) Visit(n ast.Node) ast.Visitor {
+	if r.err != nil || n == nil {
+		return nil
+	}
+
+	switch n.(type) {
+	case *ast.AnchorNode, *ast.AliasNode:
+		r.err = fmt.Errorf("line %d: %w", line(n), ErrAnchor)
+	case *ast.TagNode, *ast.DirectiveNode:
+		r.err = fmt.Errorf("line %d: %w", line(n), ErrTag)
+	}
+
+	if r.err != nil {
+		return nil
+	}
+
+	return r
+}
+
+// line is the line a node starts on, or 0 when the parser gave it no token.
+func line(n ast.Node) int {
+	if n == nil {
+		return 0
+	}
+
+	return tokenLine(n.GetToken())
+}
+
+// docLine is the line a document starts on: its --- marker, else its body.
+// DocumentNode.GetToken cannot be used: it dereferences a missing marker.
+func docLine(d *ast.DocumentNode) int {
+	if d.Start != nil {
+		return tokenLine(d.Start)
+	}
+
+	return line(d.Body)
+}
+
+func tokenLine(t *token.Token) int {
+	if t == nil || t.Position == nil {
+		return 0
+	}
+
+	return t.Position.Line
+}
+
+// syntaxError keeps the line of a parser error and drops its message, which
+// can quote the source.
+func syntaxError(err error) error {
+	var tok interface{ GetToken() *token.Token }
+	if errors.As(err, &tok) {
+		if l := tokenLine(tok.GetToken()); l > 0 {
+			return fmt.Errorf("line %d: %w", l, ErrSyntax)
+		}
+	}
+
+	return ErrSyntax
+}

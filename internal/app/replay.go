@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/gitrepo"
 	"github.com/MarselOtska/cerberus/internal/review"
@@ -164,7 +165,7 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 		return replayInput{}, fmt.Errorf("%s: %w", fileMeta, ErrTraceFormat)
 	}
 
-	failOn, err := ParseFailOn(meta.FailOn)
+	failOn, err := config.ParseFailOn(meta.FailOn)
 	if err != nil || !gitrepo.ValidOID(meta.Base) || !gitrepo.ValidOID(meta.Head) {
 		return replayInput{}, fmt.Errorf("%s: %w", fileMeta, ErrTraceMalformed)
 	}
@@ -393,7 +394,7 @@ func findingKey(f traceFinding) string {
 
 // decodeScannerFinding accepts only a finding the adapters could have produced.
 func decodeScannerFinding(f traceFinding) (review.Finding, error) {
-	severity, err := ParseFailOn(f.Severity)
+	severity, err := config.ParseFailOn(f.Severity)
 	message := scanners.Message(f.RuleID)
 
 	if err != nil || message == "" || string(f.Message) != message || len(f.Reviewers) != 0 ||

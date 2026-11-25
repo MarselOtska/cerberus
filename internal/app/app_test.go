@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/gitrepo"
 	"github.com/MarselOtska/cerberus/internal/review"
@@ -115,35 +116,15 @@ func agentRepo(t *testing.T) string {
 	return dir
 }
 
-func TestParseFailOn(t *testing.T) {
+// TestFailOnName checks that the trace's name for a threshold parses back to
+// it; config.ParseFailOn's own table lives in internal/config.
+func TestFailOnName(t *testing.T) {
 	t.Parallel()
 
-	type result struct {
-		Sev review.Severity
-		Err error
-	}
-
-	tests := []struct {
-		in   string
-		want result
-	}{
-		{in: "high", want: result{Sev: review.SeverityHigh, Err: nil}},
-		{in: "medium", want: result{Sev: review.SeverityMedium, Err: nil}},
-		{in: "low", want: result{Sev: review.SeverityLow, Err: nil}},
-		{in: "none", want: result{Sev: 0, Err: nil}},
-		{in: "critical", want: result{Sev: 0, Err: ErrFailOn}},
-		{in: "HIGH", want: result{Sev: 0, Err: ErrFailOn}},
-		{in: "", want: result{Sev: 0, Err: ErrFailOn}},
-	}
-
-	for _, tc := range tests {
-		sev, err := ParseFailOn(tc.in)
-		if diff := cmp.Diff(tc.want, result{Sev: sev, Err: err}, cmpopts.EquateErrors()); diff != "" {
-			t.Errorf("ParseFailOn(%q) mismatch (-want +got):\n%s", tc.in, diff)
-		}
-
-		if err == nil && failOnName(sev) != tc.in {
-			t.Errorf("failOnName(ParseFailOn(%q)) = %q", tc.in, failOnName(sev))
+	for _, in := range []string{"high", "medium", "low", "none"} {
+		sev, err := config.ParseFailOn(in)
+		if err != nil || failOnName(sev) != in {
+			t.Errorf("failOnName(config.ParseFailOn(%q)) = %q, %v", in, failOnName(sev), err)
 		}
 	}
 }
@@ -160,7 +141,7 @@ func TestScanBlobOverCap(t *testing.T) {
 	var stdout bytes.Buffer
 
 	_, err := Scan(t.Context(), ScanOptions{
-		Dir: dir, Base: "main", Head: "change", FailOn: 0, Trace: "", Timeout: 0,
+		Dir: dir, Base: "main", Head: "change", FailOn: 0, FailOnSet: true, Trace: "", Timeout: 0,
 	}, &stdout)
 	if diff := cmp.Diff(gitrepo.ErrTooLarge, err, cmpopts.EquateErrors()); diff != "" {
 		t.Errorf("Scan() error mismatch (-want +got):\n%s", diff)
@@ -179,7 +160,7 @@ func TestScanTraceDirNotEmpty(t *testing.T) {
 	writeTestFile(t, traceDir, "keep", []byte("mine"))
 
 	_, err := Scan(t.Context(), ScanOptions{
-		Dir: dir, Base: "main", Head: "change", FailOn: review.SeverityHigh, Trace: traceDir, Timeout: 0,
+		Dir: dir, Base: "main", Head: "change", FailOn: review.SeverityHigh, FailOnSet: true, Trace: traceDir, Timeout: 0,
 	}, &bytes.Buffer{})
 	if diff := cmp.Diff(ErrTraceDir, err, cmpopts.EquateErrors()); diff != "" {
 		t.Errorf("Scan() error mismatch (-want +got):\n%s", diff)
@@ -213,7 +194,7 @@ func TestScanTraceDirCleanup(t *testing.T) {
 			}
 
 			_, err := Scan(t.Context(), ScanOptions{
-				Dir: dir, Base: "no-such-ref", Head: "change", FailOn: review.SeverityHigh, Trace: traceDir, Timeout: 0,
+				Dir: dir, Base: "no-such-ref", Head: "change", FailOn: review.SeverityHigh, FailOnSet: true, Trace: traceDir, Timeout: 0,
 			}, &bytes.Buffer{})
 			if !errors.Is(err, gitrepo.ErrUnknownRef) {
 				t.Fatalf("Scan() error = %v, want %v", err, gitrepo.ErrUnknownRef)
@@ -277,7 +258,7 @@ func scanAndReplay(t *testing.T, failOn review.Severity, traceDir string) (scann
 	var scanOut, replayOut bytes.Buffer
 
 	outcome, err := Scan(t.Context(), ScanOptions{
-		Dir: dir, Base: "main", Head: "change", FailOn: failOn, Trace: traceDir, Timeout: 0,
+		Dir: dir, Base: "main", Head: "change", FailOn: failOn, FailOnSet: true, Trace: traceDir, Timeout: 0,
 	}, &scanOut)
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
