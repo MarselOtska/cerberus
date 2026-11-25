@@ -455,22 +455,28 @@ func TestDecodeTrace(t *testing.T) {
 	}
 }
 
-// TestDecodeTraceTotalCap fills one side past MaxTreeBytes with blobs that
-// are each under the per-blob cap.
+// TestDecodeTraceTotalCap fills one side past the tree cap with blobs that
+// are each under the per-blob cap. It uses small caps: the real ones meant
+// 288 MiB of blobs, which under -race peaked at 6.7 GB and ran CI out of
+// memory (exit 143).
 func TestDecodeTraceTotalCap(t *testing.T) {
 	t.Parallel()
 
-	meta, diff, commits, _ := validTrace()
-	blob := []byte(strings.Repeat("x", gitrepo.MaxBlobBytes))
+	const maxBlob, maxTree = 1 << 10, 4 << 10
 
-	var reads []traceRead
-	for i := range gitrepo.MaxTreeBytes/gitrepo.MaxBlobBytes + 1 {
-		reads = append(reads, traceRead{Side: sideBase, Path: []byte(fmt.Sprint(i)), Found: true, Content: blob})
+	s := newReadSet(maxBlob, maxTree)
+	blob := []byte(strings.Repeat("x", maxBlob))
+
+	var err error
+	for i := range maxTree/maxBlob + 1 {
+		err = s.add(traceRead{Side: sideBase, Path: []byte(fmt.Sprint(i)), Found: true, Content: blob})
+		if i < maxTree/maxBlob && err != nil {
+			t.Fatalf("add(%d) under the cap: %v", i, err)
+		}
 	}
 
-	_, err := decodeTrace(meta, diff, commits, mustJSON(reads))
 	if diff := cmp.Diff(ErrTraceTooLarge, err, cmpopts.EquateErrors()); diff != "" {
-		t.Errorf("decodeTrace() error mismatch (-want +got):\n%s", diff)
+		t.Errorf("add() past the tree cap error mismatch (-want +got):\n%s", diff)
 	}
 }
 

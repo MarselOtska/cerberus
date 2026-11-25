@@ -451,11 +451,7 @@ func decodeReads(data []byte) (rules.MapTree, rules.MapTree, error) {
 		return nil, nil, err
 	}
 
-	s := readSet{
-		seen:   map[string]answer{},
-		trees:  map[string]rules.MapTree{sideBase: {}, sideHead: {}},
-		totals: map[string]int{},
-	}
+	s := newReadSet(gitrepo.MaxBlobBytes, gitrepo.MaxTreeBytes)
 
 	for _, r := range raw {
 		if err := s.add(r); err != nil {
@@ -474,9 +470,23 @@ type answer struct {
 
 // readSet holds the decoded reads under the caps a scan's trees enforce.
 type readSet struct {
-	seen   map[string]answer
-	trees  map[string]rules.MapTree
-	totals map[string]int
+	seen    map[string]answer
+	trees   map[string]rules.MapTree
+	totals  map[string]int
+	maxBlob int
+	maxTree int
+}
+
+// newReadSet takes the caps as arguments so a test can prove the tree total
+// with kilobytes: at the real 256 MiB the race detector ran CI out of memory.
+func newReadSet(maxBlob, maxTree int) readSet {
+	return readSet{
+		seen:    map[string]answer{},
+		trees:   map[string]rules.MapTree{sideBase: {}, sideHead: {}},
+		totals:  map[string]int{},
+		maxBlob: maxBlob,
+		maxTree: maxTree,
+	}
 }
 
 func (s *readSet) add(r traceRead) error {
@@ -485,7 +495,7 @@ func (s *readSet) add(r traceRead) error {
 		return ErrTraceMalformed
 	}
 
-	if len(r.Content) > gitrepo.MaxBlobBytes {
+	if len(r.Content) > s.maxBlob {
 		return ErrTraceTooLarge
 	}
 
@@ -505,7 +515,7 @@ func (s *readSet) add(r traceRead) error {
 	s.seen[key] = a
 
 	s.totals[r.Side] += len(r.Content)
-	if s.totals[r.Side] > gitrepo.MaxTreeBytes {
+	if s.totals[r.Side] > s.maxTree {
 		return ErrTraceTooLarge
 	}
 
