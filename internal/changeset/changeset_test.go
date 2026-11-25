@@ -400,6 +400,87 @@ func TestParseReadError(t *testing.T) {
 	}
 }
 
+// addedFile is a diff that adds a file of n empty lines. It has n+5 newlines.
+func addedFile(n int) string {
+	return fmt.Sprintf("diff --git a/f b/f\nnew file mode 100644\n--- /dev/null\n+++ b/f\n@@ -0,0 +1,%d @@\n", n) +
+		strings.Repeat("+\n", n)
+}
+
+// lineCap is the cap the line cap tests inject, so they stay small.
+const lineCap = 20
+
+func TestParseLineCapAllows(t *testing.T) {
+	t.Parallel()
+
+	for _, n := range []int{1, lineCap - 6, lineCap - 5} {
+		d, err := changeset.ParseMax(strings.NewReader(addedFile(n)), lineCap)
+		if err != nil {
+			t.Fatalf("%d newlines: %v", n+5, err)
+		}
+
+		if len(d.Files) != 1 {
+			t.Errorf("%d newlines: got %d files, want 1", n+5, len(d.Files))
+		}
+	}
+}
+
+func TestParseLineCapRejects(t *testing.T) {
+	t.Parallel()
+
+	for _, n := range []int{lineCap - 4, 10 * lineCap} {
+		// Over the cap the diff is not reviewed: an error, never a partial
+		// diff a caller could pass.
+		d, err := changeset.ParseMax(strings.NewReader(addedFile(n)), lineCap)
+		if !errors.Is(err, changeset.ErrTooManyLines) || errors.Is(err, changeset.ErrMalformed) {
+			t.Errorf("%d newlines: err = %v, want ErrTooManyLines and not ErrMalformed", n+5, err)
+		}
+
+		if len(d.Files) != 0 {
+			t.Errorf("%d newlines: got %d files with the error, want 0", n+5, len(d.Files))
+		}
+	}
+}
+
+// endlessReader serves a file header, then empty added lines forever. It counts
+// the bytes it served.
+type endlessReader struct {
+	header string
+	served int
+}
+
+func (r *endlessReader) Read(p []byte) (int, error) {
+	n := copy(p, r.header)
+	r.header = r.header[n:]
+
+	for ; n+1 < len(p); n += 2 {
+		p[n], p[n+1] = '+', '\n'
+	}
+
+	r.served += n
+
+	return n, nil
+}
+
+// TestParseLineCapStopsReading proves the cap holds while parsing: an input
+// that never ends fails at the cap, after reading about one buffer past it,
+// instead of being read, and kept, line by line until memory runs out.
+func TestParseLineCapStopsReading(t *testing.T) {
+	t.Parallel()
+
+	const maxLines = 100
+
+	r := &endlessReader{header: "diff --git a/f b/f\nnew file mode 100644\n--- /dev/null\n+++ b/f\n@@ -0,0 +1,1000000000 @@\n", served: 0}
+
+	_, err := changeset.ParseMax(r, maxLines)
+	if !errors.Is(err, changeset.ErrTooManyLines) {
+		t.Fatalf("err = %v, want ErrTooManyLines", err)
+	}
+
+	if r.served > 64<<10 {
+		t.Errorf("read %d bytes before failing, want at most 64 KiB", r.served)
+	}
+}
+
 func TestParseEmpty(t *testing.T) {
 	t.Parallel()
 
