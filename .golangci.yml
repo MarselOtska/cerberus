@@ -95,6 +95,18 @@ linters:
               desc: reason has no GitHub access
             - pkg: os/exec
               desc: reason runs no tools
+        # The GitHub client holds the write token. It links no third-party
+        # code (ADR 0008, threat T7) and nothing of this module but the domain
+        # types, so the code that can write to a pull request stays small
+        # enough to audit, and no model output or SDK can reach it (T3).
+        forge-is-stdlib-only:
+          list-mode: strict
+          files:
+            - "**/internal/forge/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/MarselOtska/cerberus/internal/review
         # Platform is layer 0: logging, clock, errors. It depends on nothing
         # else in this module, including packages added later.
         platform-is-layer-0:

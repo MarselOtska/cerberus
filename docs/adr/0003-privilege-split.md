@@ -47,8 +47,16 @@ The same split carries over to a later server mode as three worker roles: an ana
 ## As built in S9b
 
 - `.github/workflows/review.yml` is reusable through `workflow_call` and has two of the three jobs. Analyze (`contents: read`) checks out the pull request and the tool side by side, scans with `--require-sandbox` and uploads the trace as `cerberus-analyze`, kept for one day. Report (`contents: read`) checks out only the tool, downloads that artifact and runs `cerberus report`, which verifies the trace as `cerberus replay` does before it writes the SARIF log or the job summary.
-- Reason is not built. A comment at `review.yml:156` marks its place for S11, with `permissions: {}`, the model key as its only secret and harden-runner in block mode.
+- Reason is not built. A comment at `review.yml:180` marks its place for S11, with `permissions: {}`, the model key as its only secret and harden-runner in block mode.
 - Report has no write token until S10 posts comments and the check run. Its exit code is the gate for now.
 - The tool is built from the `cerberus-ref` input, which the dogfood caller `.github/workflows/cerberus.yml` sets to the pull request's base SHA. The workflow file itself still comes from the head (ADR 0004, D1).
 - `.github/workflows/post-fork.yml` is the fork poster's report job, reading another run's artifact with `actions: read`. Nothing calls it from `workflow_run` yet, and the check that the trace belongs to the pull request's head SHA comes with posting in S10.
 - harden-runner runs in audit mode in every job, so the block-mode allowlist in S11 is built from recorded egress.
+
+## As built in S10
+
+- Report holds the write token: `contents: read`, `pull-requests: write` and `checks: write` (`review.yml:196`). `security-events: write` is not granted, because the SARIF log stays an artifact. Only the "Report and post" step (`review.yml:250`) has `GITHUB_TOKEN` in its environment, and it runs only for a same-repository pull request that Dependabot did not open; the others get a read-only token and run `cerberus report` without posting, as in S9b.
+- `cerberus report --post` checks, before it writes a file or calls a write endpoint, that the trace's head is `--head-sha` and that the pull request, read from the API, is at that head, on this repository and from the expected head repository, and that the trace's fork flag matches the pull request (`internal/app/post.go:76`). It then posts only bodies built by `internal/report`. A fork's passing result is posted as `neutral`, because the fork could edit the workflow that made it.
+- All GitHub calls go through `internal/forge/github`, a client on `net/http` that the depguard rule `forge-is-stdlib-only` (`.golangci.yml:102`) limits to the standard library and `internal/review` (ADR 0008).
+- `.github/workflows/cerberus-fork.yml` is the `workflow_run` caller of `post-fork.yml`. It runs from the default branch and builds the tool from the default branch's tip, so a fork cannot change either. Analyze uploads the pull request number as `cerberus-pr` (`review.yml:164`), because `workflow_run` lists no pull request for a fork; the poster accepts only a plain decimal number and lets the API check decide.
+- Reason is still not built; `review.yml:180` marks its place for S11.

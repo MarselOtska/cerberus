@@ -49,6 +49,10 @@ type ScanOptions struct {
 	RequireSandbox bool
 	// Scanners says which scanner binaries to run.
 	Scanners scanners.Tools
+	// Fork says the change comes from a fork. The rules weigh agent
+	// instruction changes from a fork higher, and the trace records it so the
+	// poster can check it against the pull request (T4).
+	Fork bool
 }
 
 // Scan reviews the change between two refs of a local repository, writes
@@ -161,7 +165,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		failOn = opt.FailOn
 	}
 
-	in := rules.Input{Diff: parsed, Text: texts, Base: trees.base, Head: trees.head, Fork: false}
+	in := rules.Input{Diff: parsed, Text: texts, Base: trees.base, Head: trees.head, Fork: opt.Fork}
 
 	var log *readLog
 	if opt.Trace != "" {
@@ -203,7 +207,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		meta: traceMeta{
 			Format: traceFormat, Cerberus: Version(), Base: baseOID, Head: headOID,
 			// The threshold the scan used, flag or config, so replay needs neither.
-			FailOn: failOnName(failOn), Fork: false,
+			FailOn: failOnName(failOn), Fork: opt.Fork,
 		},
 		diff:     diff,
 		commits:  commits,

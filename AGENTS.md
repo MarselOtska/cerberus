@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/app/`, `docs/adr/`, `docs/threat-model.md`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -42,7 +42,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/verify/` | Cite-or-drop: drop any model finding whose quote is not in the diff |
 | `internal/decide/` | Pass, advise or fail |
 | `internal/report/` | Render verified findings as a sticky PR comment, inline comments, a check run and SARIF, with every PR string sanitized in one file; will hold the write token, no model key (exists) |
-| `internal/forge/github/` | GitHub API client |
+| `internal/forge/github/` | GitHub REST and GraphQL client on `net/http`; holds the write token, refuses redirects and other hosts, caps pages and bodies (exists, ADR 0008) |
 | `internal/config/` | `.cerberus.yaml` parsing, read from the base branch only (ADR 0004); will be the only place `os.Getenv` is allowed (exists) |
 | `internal/app/` | Wiring of the pipeline |
 | `internal/platform/` | Layer 0: logging, clock, errors |

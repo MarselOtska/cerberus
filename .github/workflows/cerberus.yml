@@ -16,8 +16,13 @@ concurrency:
 
 jobs:
   review:
+    # The reusable workflow's report job posts the review, and a called job
+    # gets at most what its caller grants. For a pull request from a fork,
+    # GitHub downgrades this to read-only and cerberus-fork.yml posts instead.
     permissions:
       contents: read
+      pull-requests: write # the sticky summary and the inline comments
+      checks: write # the check run
     uses: ./.github/workflows/review.yml
     with:
       cerberus-ref: ${{ github.event.pull_request.base.sha }}

@@ -636,3 +636,38 @@ func TestTags(t *testing.T) {
 		}
 	}
 }
+
+func TestForkCheckRun(t *testing.T) {
+	t.Parallel()
+
+	note := mdText(forkNote, 0)
+
+	tests := []struct {
+		outcome    decide.Outcome
+		conclusion string
+		title      string
+	}{
+		{decide.Pass, "neutral", "Cerberus: pass from a run whose workflow the fork could edit. No findings."},
+		{decide.Advise, "neutral", "Cerberus: advise. No findings."},
+		{decide.Fail, "failure", "Cerberus: fail. No findings."},
+	}
+	for _, tt := range tests {
+		got := ForkCheckRun(nil, tt.outcome)
+
+		if got.Conclusion != tt.conclusion || got.Title != tt.title {
+			t.Errorf("ForkCheckRun(%v) = %q, %q; want %q, %q", tt.outcome, got.Conclusion, got.Title, tt.conclusion, tt.title)
+		}
+
+		if !strings.Contains(got.Summary, note) {
+			t.Errorf("ForkCheckRun(%v) summary lacks the fork note:\n%s", tt.outcome, got.Summary)
+		}
+
+		if strings.Contains(NewCheckRun(nil, tt.outcome).Summary, note) {
+			t.Errorf("NewCheckRun(%v) summary holds the fork note", tt.outcome)
+		}
+	}
+
+	if got := ForkSummary(nil, decide.Pass, MaxCommentBytes); got != summaryMarker+"\n## Cerberus: pass\n\n"+note+"\n\n"+`No findings\.`+"\n" {
+		t.Errorf("ForkSummary(nil) = %q", got)
+	}
+}

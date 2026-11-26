@@ -21,6 +21,10 @@ test:
 vuln:
     go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
+# Capabilities of the packages that must stay pure computation (T7).
+caps:
+    sh scripts/capslock-check.sh
+
 # Lint the GitHub workflows.
 workflows:
     actionlint
@@ -32,4 +36,4 @@ secrets:
     gitleaks dir . --redact --no-banner
 
 # The same checks CI runs, in the same order.
-check: fmt-check lint test vuln workflows secrets
+check: fmt-check lint test vuln caps workflows secrets
