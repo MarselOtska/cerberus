@@ -25,6 +25,7 @@ vuln:
 workflows:
     actionlint
     zizmor --offline .github/workflows
+    go run github.com/suzuki-shunsuke/pinact/v3/cmd/pinact@v3.10.1 run --check
 
 # Secrets in the working tree.
 secrets:

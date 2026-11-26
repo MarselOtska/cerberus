@@ -43,3 +43,12 @@ The same split carries over to a later server mode as three worker roles: an ana
 - **One job with all three privileges.** The common shape of AI review actions, and the shape those attacks used. Rejected.
 - **Two jobs, Reason and Report merged.** Saves one artifact hop, but puts the model key and the write token in one process, so an injected answer could use the token directly. Rejected.
 - **Relying on the model to refuse injected instructions.** Not a control: how well a model resists injection varies by model and input and cannot be proven. Rejected as a mitigation; it is measured in the bench instead.
+
+## As built in S9b
+
+- `.github/workflows/review.yml` is reusable through `workflow_call` and has two of the three jobs. Analyze (`contents: read`) checks out the pull request and the tool side by side, scans with `--require-sandbox` and uploads the trace as `cerberus-analyze`, kept for one day. Report (`contents: read`) checks out only the tool, downloads that artifact and runs `cerberus report`, which verifies the trace as `cerberus replay` does before it writes the SARIF log or the job summary.
+- Reason is not built. A comment at `review.yml:156` marks its place for S11, with `permissions: {}`, the model key as its only secret and harden-runner in block mode.
+- Report has no write token until S10 posts comments and the check run. Its exit code is the gate for now.
+- The tool is built from the `cerberus-ref` input, which the dogfood caller `.github/workflows/cerberus.yml` sets to the pull request's base SHA. The workflow file itself still comes from the head (ADR 0004, D1).
+- `.github/workflows/post-fork.yml` is the fork poster's report job, reading another run's artifact with `actions: read`. Nothing calls it from `workflow_run` yet, and the check that the trace belongs to the pull request's head SHA comes with posting in S10.
+- harden-runner runs in audit mode in every job, so the block-mode allowlist in S11 is built from recorded egress.

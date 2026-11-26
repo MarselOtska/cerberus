@@ -1,0 +1,63 @@
+# report verifies a trace as replay does, then writes the SARIF log to a new
+# file and appends the Markdown summary, as the Report job does with
+# $GITHUB_STEP_SUMMARY. Its exit code is the verdict's. A trace that fails
+# verification exits 2 and writes neither file (T4).
+[!exec:git] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+mkdir .claude
+cp $WORK/settings.json .claude/settings.json
+exec git add -A
+exec git commit -q -m 'add agent settings'
+
+exits 1 cerberus scan --no-scanners --trace $WORK/trace
+cp stdout $WORK/scan.txt
+exits 0 cerberus scan --no-scanners --fail-on none --trace $WORK/advise
+
+cd $WORK
+cp earlier.md summary.md
+exits 1 cerberus report --sarif out.sarif --summary summary.md trace
+cmp stdout scan.txt
+! stderr .
+grep '"version": "2.1.0"' out.sarif
+grep '"ruleId": "AGT-002"' out.sarif
+grep -count=1 '^## An earlier step$' summary.md
+grep '^left as it was$' summary.md
+grep '^## Cerberus: fail$' summary.md
+
+# Without a flag, report is replay.
+exits 1 cerberus report trace
+cmp stdout scan.txt
+
+# An existing SARIF file is refused, and the summary is left as it was.
+cp summary.md summary-before.md
+exits 2 cerberus report --sarif out.sarif --summary summary.md trace
+! stdout .
+stderr '^cerberus: report: SARIF file: file exists$'
+cmp summary.md summary-before.md
+
+# findings.json from the advising scan does not match what the rules find
+# under the trace's fail_on, so the trace is refused before anything is
+# written.
+cp advise/findings.json trace/findings.json
+exits 2 cerberus report --sarif new.sarif --summary summary.md trace
+! stdout .
+stderr '^cerberus: replay: findings.json: replay diverged from the scan''s findings$'
+! exists new.sarif
+cmp summary.md summary-before.md
+
+exits 2 cerberus report
+stderr '^usage:'
+
+-- repo/README.md --
+# Project
+-- settings.json --
+{"permissions": {"allow": ["Bash(*)"]}}
+-- earlier.md --
+## An earlier step
+
+left as it was

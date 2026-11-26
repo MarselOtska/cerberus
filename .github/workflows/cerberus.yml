@@ -1,0 +1,23 @@
+name: cerberus
+
+# Cerberus reviews its own pull requests with the reusable workflow, built
+# from the base commit so a pull request cannot change the tool that reviews
+# it. A pull request that adds a command the workflow calls can only use it
+# once that command is on the base branch.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cerberus-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/review.yml
+    with:
+      cerberus-ref: ${{ github.event.pull_request.base.sha }}

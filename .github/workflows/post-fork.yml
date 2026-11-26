@@ -1,0 +1,97 @@
+name: cerberus post-fork
+
+# Report for a pull request from a fork. GitHub runs a fork's pull_request
+# workflow with a read-only token and no secrets, so the review there stops
+# after Analyze. A workflow_run workflow in the base repository calls this one
+# with that run's ID: it reads the run's artifact and nothing else, and never
+# checks out the fork's code (ADR 0003). The artifact was made by a workflow
+# the fork could edit, so it is checked as replay does before anything is
+# written (T4). No workflow_run caller exists in this repository yet.
+on:
+  workflow_call:
+    inputs:
+      run-id:
+        description: The ID of the pull_request run whose cerberus-analyze artifact to report.
+        type: string
+        required: true
+      cerberus-repository:
+        description: The repository Cerberus is built from.
+        type: string
+        default: MarselOtska/cerberus
+      cerberus-ref:
+        description: >-
+          The commit, tag or branch of cerberus-repository to build. Pass a
+          full commit SHA from the base repository, never a ref the fork names.
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  report:
+    name: report
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The write token for comments and the check run comes in S10.
+    permissions:
+      actions: read # download-artifact reads another run's artifacts
+      contents: read
+    steps:
+      # Audit until S11 adds block mode with a recorded allowlist.
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Check out Cerberus
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.cerberus-repository }}
+          ref: ${{ inputs.cerberus-ref }}
+          path: tool
+          fetch-depth: 1
+          persist-credentials: false
+
+      # No cache: a fork's run could have written the entry.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: tool/go.mod
+          cache: false
+
+      - name: Build Cerberus
+        working-directory: tool
+        run: go build -trimpath -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus
+
+      - name: Download the trace
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cerberus-analyze
+          path: ${{ runner.temp }}/trace
+          run-id: ${{ inputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Report
+        shell: bash
+        run: |
+          "$RUNNER_TEMP/cerberus" report --sarif "$RUNNER_TEMP/cerberus.sarif" \
+            --summary "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/trace"
+
+      # hashFiles reads only the workspace, and the log is in RUNNER_TEMP.
+      - name: Look for the SARIF log
+        id: sarif
+        if: always()
+        shell: bash
+        run: |
+          if [ -f "$RUNNER_TEMP/cerberus.sarif" ]; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload the SARIF log
+        if: always() && steps.sarif.outputs.exists == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cerberus-sarif
+          path: ${{ runner.temp }}/cerberus.sarif
+          retention-days: 7
+          if-no-files-found: error

@@ -32,6 +32,7 @@ const usageText = `usage:
                 [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners] [--require-sandbox]
                 [--osv-db DIR]
   cerberus replay DIR
+  cerberus report [--sarif FILE] [--summary FILE] DIR
   cerberus doctor [--dir .] [--osv-db DIR]
 
 exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
@@ -73,6 +74,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return scan(ctx, args[1:], stdout, stderr)
 	case "replay":
 		return replay(ctx, args[1:], stdout, stderr)
+	case "report":
+		return reportCmd(ctx, args[1:], stdout, stderr)
 	case "doctor":
 		return doctor(ctx, args[1:], stdout, stderr)
 	default:
@@ -133,6 +136,26 @@ func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 
 	outcome, err := app.Replay(ctx, fs.Arg(0), stdout)
+
+	return exit(outcome.Blocks(), err, stderr)
+}
+
+// reportCmd is replay for a trace from another job: it verifies the trace the
+// same way, then also writes the SARIF log and the job summary.
+func reportCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("report", stderr)
+	sarif := fs.String("sarif", "", "write the SARIF log to this new file")
+	summary := fs.String("summary", "", "append the Markdown summary to this file, such as $GITHUB_STEP_SUMMARY")
+
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+
+	if fs.NArg() != 1 {
+		return usage(stderr)
+	}
+
+	outcome, err := app.Report(ctx, app.ReportOptions{Trace: fs.Arg(0), SARIF: *sarif, Summary: *summary}, stdout)
 
 	return exit(outcome.Blocks(), err, stderr)
 }
