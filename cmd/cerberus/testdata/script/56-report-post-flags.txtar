@@ -1,0 +1,48 @@
+# report --post checks its flags and the environment before it reads the
+# trace, so a workflow that passes the wrong ones fails before anything is
+# written or posted. None of these needs a trace or the network.
+
+# --post needs the pull request and the head commit.
+exits 2 cerberus report --post trace
+! stdout .
+stderr '^cerberus: report: --post needs --pr N and --head-sha with 40 lowercase hex digits$'
+stderr '^usage:$'
+
+exits 2 cerberus report --post --head-sha 0123456789abcdef0123456789abcdef01234567 trace
+stderr '^cerberus: report: --post needs --pr N'
+
+# The head commit is a full lowercase SHA-1, never an abbreviation or a ref.
+exits 2 cerberus report --post --pr 7 --head-sha 0123456 trace
+stderr '^cerberus: report: --post needs --pr N'
+exits 2 cerberus report --post --pr 7 --head-sha 0123456789ABCDEF0123456789ABCDEF01234567 trace
+stderr '^cerberus: report: --post needs --pr N'
+exits 2 cerberus report --post --pr 7 --head-sha main trace
+stderr '^cerberus: report: --post needs --pr N'
+
+# A flag set to an empty value would post as nobody, under no name, or skip
+# the head repository check (a deleted fork's), so it is refused.
+exits 2 cerberus report --post --pr 7 --head-sha 0123456789abcdef0123456789abcdef01234567 --head-repo= trace
+! stdout .
+stderr '^cerberus: report: --head-repo must not be empty$'
+exits 2 cerberus report --post --pr 7 --head-sha 0123456789abcdef0123456789abcdef01234567 --bot '' trace
+stderr '^cerberus: report: --bot must not be empty$'
+exits 2 cerberus report --post --pr 7 --head-sha 0123456789abcdef0123456789abcdef01234567 --check-name= trace
+stderr '^cerberus: report: --check-name must not be empty$'
+
+# A posting flag without --post is a mistake, not a report.
+exits 2 cerberus report --pr 7 trace
+! stdout .
+stderr '^cerberus: report: posting flags need --post$'
+
+# Without GITHUB_TOKEN nothing is posted. The error names the variable only.
+env GITHUB_REPOSITORY=octo/cerberus
+exits 2 cerberus report --post --pr 7 --head-sha 0123456789abcdef0123456789abcdef01234567 trace
+! stdout .
+stderr '^cerberus: report: .*GITHUB_TOKEN'
+
+# A repository that is not owner/name is refused before any request.
+env GITHUB_TOKEN=planted-value-0123456789
+env GITHUB_REPOSITORY=octo/../cerberus
+exits 2 cerberus report --post --pr 7 --head-sha 0123456789abcdef0123456789abcdef01234567 trace
+! stdout .
+! stderr 'planted-value'

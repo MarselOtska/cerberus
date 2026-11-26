@@ -33,11 +33,18 @@ func readmeRepo(t *testing.T) string {
 func reportTrace(t *testing.T, repo string, failOn review.Severity) string {
 	t.Helper()
 
+	return scanTrace(t, repo, failOn, false)
+}
+
+// scanTrace is reportTrace for a change that comes from a fork or not.
+func scanTrace(t *testing.T, repo string, failOn review.Severity, fork bool) string {
+	t.Helper()
+
 	traceDir := filepath.Join(t.TempDir(), "trace")
 
 	_, err := Scan(t.Context(), ScanOptions{
 		Dir: repo, Base: "main", Head: "change", FailOn: failOn, FailOnSet: true, Trace: traceDir, Timeout: 0,
-		NoScanners: true,
+		NoScanners: true, Fork: fork,
 	}, &bytes.Buffer{})
 	if err != nil {
 		t.Fatalf("Scan: %v", err)
@@ -120,8 +127,10 @@ func runReportCase(t *testing.T, tc reportCase) {
 		t.Fatalf("Replay: %v", err)
 	}
 
-	findings, outcome, _, err := verifyTrace(t.Context(), traceDir)
+	v, err := verifyTrace(t.Context(), traceDir)
 	check(t, err)
+
+	findings, outcome := v.findings, v.outcome
 
 	var wantSARIF bytes.Buffer
 	check(t, prreport.WriteSARIF(&wantSARIF, findings, Version()))

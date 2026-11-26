@@ -29,16 +29,29 @@ type ReportOptions struct {
 	// Summary is a file the Markdown summary is appended to. It is opened in
 	// append mode because $GITHUB_STEP_SUMMARY is meant to be appended to.
 	Summary string
+	// Post, when set, also posts the result to a pull request.
+	Post *PostOptions
 }
 
 // Report verifies a trace exactly as Replay does and then writes the SARIF
 // log, the Markdown summary and the terminal report. The trace comes from
 // another job, so it is untrusted (T4): nothing is written until it has
-// passed every check, and a trace that fails writes nothing anywhere.
+// passed every check, and a trace that fails writes nothing anywhere. With
+// opt.Post it then posts to the pull request, after the trace and the pull
+// request are bound to the same head commit (see checkPull).
 func Report(ctx context.Context, opt ReportOptions, stdout io.Writer) (decide.Outcome, error) {
-	findings, outcome, scanned, err := verifyTrace(ctx, opt.Trace)
+	v, err := verifyTrace(ctx, opt.Trace)
 	if err != nil {
 		return 0, err
+	}
+
+	findings, outcome, scanned := v.findings, v.outcome, v.scanned
+
+	var pull pullState
+	if opt.Post != nil {
+		if pull, err = checkPull(ctx, opt.Post, v); err != nil {
+			return 0, err
+		}
 	}
 
 	// Both bodies are built in memory first, so a failure to build one leaves
@@ -51,12 +64,31 @@ func Report(ctx context.Context, opt ReportOptions, stdout io.Writer) (decide.Ou
 	}
 
 	summary := prreport.Summary(findings, outcome, summaryLimit)
+	if pull.fork {
+		summary = prreport.ForkSummary(findings, outcome, summaryLimit)
+	}
 
 	if err := writeOutputs(opt, sarif.Bytes(), []byte(summary)); err != nil {
 		return 0, err
 	}
 
 	if err := report(stdout, findings, outcome, scanned); err != nil {
+		return 0, err
+	}
+
+	if opt.Post == nil {
+		return outcome, nil
+	}
+
+	if !pull.open {
+		if _, err := fmt.Fprintf(stdout, "pull request %d is not open; nothing posted\n", opt.Post.PR); err != nil {
+			return 0, fmt.Errorf("report: %w", err)
+		}
+
+		return outcome, nil
+	}
+
+	if err := post(ctx, opt.Post, v, pull.fork, summary, stdout); err != nil {
 		return 0, err
 	}
 

@@ -1,0 +1,45 @@
+name: cerberus fork
+
+# Posts the review of a pull request from a fork. That pull request's own
+# cerberus run gets a read-only token and stops after reporting to its job
+# summary; this workflow runs in the base repository once that run completes,
+# and post-fork.yml reads its artifacts and posts (ADR 0003, D4).
+#
+# workflow_run runs this file from the default branch, so a fork cannot edit
+# it, and github.sha is the default branch's tip, so the tool that posts is
+# built from trusted code too. Nothing here checks out the fork's code.
+on:
+  # zizmor: ignore[dangerous-triggers] -- the fork's code is never checked out or run; its artifact is verified as replay does, the pull request number is validated, and report binds the trace and the pull request to the event's head SHA before it posts.
+  workflow_run:
+    workflows: [cerberus]
+    types: [completed]
+
+permissions: {}
+
+# One group per fork branch, so two pushes to it post in order and the
+# later run's comments and check run are the ones left. Keyed on the head
+# SHA, a new push started a new group and two posters could race on the same
+# sticky summary.
+concurrency:
+  group: cerberus-fork-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    # Only a fork's pull request: a same-repository one posted from its own
+    # run. A cancelled run left no trace to trust.
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    permissions:
+      actions: read # post-fork.yml downloads the pull request run's artifacts
+      contents: read
+      pull-requests: write # the sticky summary and the inline comments
+      checks: write # the check run
+    uses: ./.github/workflows/post-fork.yml
+    with:
+      run-id: ${{ github.event.workflow_run.id }}
+      head-sha: ${{ github.event.workflow_run.head_sha }}
+      head-repository: ${{ github.event.workflow_run.head_repository.full_name }}
+      cerberus-ref: ${{ github.sha }}

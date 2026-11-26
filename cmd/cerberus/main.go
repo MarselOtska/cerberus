@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/MarselOtska/cerberus/internal/app"
 	"github.com/MarselOtska/cerberus/internal/config"
+	"github.com/MarselOtska/cerberus/internal/forge/github"
 	"github.com/MarselOtska/cerberus/internal/scanners"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
@@ -30,9 +32,11 @@ const usageText = `usage:
   cerberus version
   cerberus scan [--base main] [--head HEAD] [--fail-on high|medium|low|none]
                 [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners] [--require-sandbox]
-                [--osv-db DIR]
+                [--osv-db DIR] [--fork]
   cerberus replay DIR
-  cerberus report [--sarif FILE] [--summary FILE] DIR
+  cerberus report [--sarif FILE] [--summary FILE]
+                  [--post --pr N --head-sha SHA [--head-repo OWNER/NAME]
+                   [--bot LOGIN] [--check-name NAME]] DIR
   cerberus doctor [--dir .] [--osv-db DIR]
 
 exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
@@ -93,6 +97,7 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	dir := fs.String("dir", ".", "a directory inside the repository")
 	noScanners := fs.Bool("no-scanners", false, "skip zizmor, actionlint, gitleaks and osv-scanner; the change gets the rules only")
 	requireSandbox := fs.Bool("require-sandbox", false, "exit 2 unless the scanner sandbox has full isolation here")
+	fork := fs.Bool("fork", false, "the change comes from a fork; the trace records it, and the poster checks it against the pull request")
 	osvDB := osvDBFlag(fs)
 
 	if code, ok := parse(fs, args); !ok {
@@ -118,7 +123,7 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 
 	outcome, err := app.Scan(ctx, app.ScanOptions{
 		Dir: *dir, Base: *base, Head: *head, FailOn: sev, FailOnSet: failOnSet, Trace: *trace, Timeout: *timeout,
-		NoScanners: *noScanners, RequireSandbox: *requireSandbox, Scanners: scanners.Tools{OSVDB: *osvDB},
+		NoScanners: *noScanners, RequireSandbox: *requireSandbox, Fork: *fork, Scanners: scanners.Tools{OSVDB: *osvDB},
 	}, stdout)
 
 	return exit(outcome.Blocks(), err, stderr)
@@ -141,11 +146,20 @@ func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 // reportCmd is replay for a trace from another job: it verifies the trace the
-// same way, then also writes the SARIF log and the job summary.
+// same way, then also writes the SARIF log and the job summary, and with
+// --post publishes the review to the pull request.
 func reportCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("report", stderr)
 	sarif := fs.String("sarif", "", "write the SARIF log to this new file")
 	summary := fs.String("summary", "", "append the Markdown summary to this file, such as $GITHUB_STEP_SUMMARY")
+	pf := postFlags{
+		post:      fs.Bool("post", false, "post the summary, inline comments and check run; reads GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL and GITHUB_GRAPHQL_URL"),
+		pr:        fs.Int("pr", 0, "the pull request to post to"),
+		headSHA:   fs.String("head-sha", "", "the head commit the run is for, 40 lowercase hex; the trace and the pull request must both name it"),
+		headRepo:  fs.String("head-repo", "", "the owner/name the pull request's head must come from"),
+		bot:       fs.String("bot", "github-actions[bot]", "the login the token posts as; only its comments are changed"),
+		checkName: fs.String("check-name", "cerberus", "the check run's name"),
+	}
 
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -155,9 +169,105 @@ func reportCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return usage(stderr)
 	}
 
-	outcome, err := app.Report(ctx, app.ReportOptions{Trace: fs.Arg(0), SARIF: *sarif, Summary: *summary}, stdout)
+	post, code, ok := pf.options(fs, stderr)
+	if !ok {
+		return code
+	}
+
+	outcome, err := app.Report(ctx, app.ReportOptions{Trace: fs.Arg(0), SARIF: *sarif, Summary: *summary, Post: post}, stdout)
 
 	return exit(outcome.Blocks(), err, stderr)
+}
+
+// postFlags are report's flags for posting to a pull request.
+type postFlags struct {
+	post                              *bool
+	pr                                *int
+	headSHA, headRepo, bot, checkName *string
+}
+
+// options checks the posting flags and builds the GitHub client. Without
+// --post it returns nil, and a posting flag given anyway is a usage error, so
+// a workflow that forgot --post is not silently read as one that posted.
+func (pf postFlags) options(fs *flag.FlagSet, stderr io.Writer) (*app.PostOptions, int, bool) {
+	if !*pf.post {
+		stray := false
+
+		fs.Visit(func(f *flag.Flag) {
+			switch f.Name {
+			case "pr", "head-sha", "head-repo", "bot", "check-name":
+				stray = true
+			}
+		})
+
+		if stray {
+			_, _ = fmt.Fprintln(stderr, "cerberus: report: posting flags need --post")
+
+			return nil, usage(stderr), false
+		}
+
+		return nil, exitOK, true
+	}
+
+	if *pf.pr <= 0 || !isCommitSHA(*pf.headSHA) {
+		_, _ = fmt.Fprintln(stderr, "cerberus: report: --post needs --pr N and --head-sha with 40 lowercase hex digits")
+
+		return nil, usage(stderr), false
+	}
+
+	// An empty --head-repo would turn the head repository check off, and an
+	// empty --bot or --check-name would match no comment or name no check, so
+	// a workflow that expanded an unset variable fails here instead.
+	empty := ""
+
+	fs.Visit(func(f *flag.Flag) {
+		if (f.Name == "head-repo" || f.Name == "bot" || f.Name == "check-name") && f.Value.String() == "" && empty == "" {
+			empty = f.Name
+		}
+	})
+
+	if empty != "" {
+		_, _ = fmt.Fprintf(stderr, "cerberus: report: --%s must not be empty\n", empty)
+
+		return nil, usage(stderr), false
+	}
+
+	env, err := config.GitHubEnv()
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus: report:", err)
+
+		return nil, exitError, false
+	}
+
+	client, err := github.New(github.Options{
+		APIURL: env.APIURL, GraphQLURL: env.GraphQLURL, Token: env.Token(), Repo: env.Repository, HTTPClient: nil,
+	})
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus: report:", err)
+
+		return nil, exitError, false
+	}
+
+	return &app.PostOptions{
+		Poster: client, PR: *pf.pr, HeadSHA: *pf.headSHA, HeadRepo: *pf.headRepo, Bot: *pf.bot,
+		CheckName: *pf.checkName, Log: slog.New(slog.NewTextHandler(stderr, nil)),
+	}, exitOK, true
+}
+
+// isCommitSHA is a full SHA-1 object ID as GitHub sends it: the check run and
+// the review comments are pinned to it, so an abbreviation is refused.
+func isCommitSHA(s string) bool {
+	if len(s) != 40 {
+		return false
+	}
+
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+
+	return true
 }
 
 func doctor(ctx context.Context, args []string, stdout, stderr io.Writer) int {

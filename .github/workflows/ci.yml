@@ -128,6 +128,12 @@ jobs:
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 
+      # The packages that read pull request bytes or decide what is posted
+      # must not reach the network, run programs, change the system, call C
+      # or use unsafe (T7). capslock 0.3.4 runs on the module's Go.
+      - name: Capability check
+        run: sh scripts/capslock-check.sh
+
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 

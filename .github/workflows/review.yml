@@ -127,16 +127,20 @@ jobs:
       # Exit 1 means findings blocked the change. That is the Report job's
       # verdict to give, from the trace, so Analyze passes it on; only an
       # error (2) stops here. The SHAs come in through the environment, never
-      # spliced into the script.
+      # spliced into the script. FORK is true for a fork's pull request,
+      # including one whose fork was deleted; the trace records it and the
+      # poster refuses a trace whose flag does not match the pull request.
       - name: Scan
         shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FORK: ${{ github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           set +e
           "$RUNNER_TEMP/cerberus" scan --dir pr --base "$BASE_SHA" --head "$HEAD_SHA" \
-            --trace "$RUNNER_TEMP/trace" --require-sandbox --osv-db "$RUNNER_TEMP/osv-db"
+            --trace "$RUNNER_TEMP/trace" --require-sandbox --osv-db "$RUNNER_TEMP/osv-db" \
+            --fork="$FORK"
           code=$?
           set -e
           if [ "$code" -gt 1 ]; then
@@ -153,6 +157,26 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      # The fork poster (cerberus-fork.yml) runs from workflow_run, whose
+      # pull_requests list is empty for a fork's pull request, so the number
+      # travels as an artifact. The poster checks it against the API before
+      # it writes anything (T4).
+      - name: Write the pull request number
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          mkdir "$RUNNER_TEMP/pr"
+          printf '%s\n' "$PR_NUMBER" > "$RUNNER_TEMP/pr/number"
+
+      - name: Upload the pull request number
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cerberus-pr
+          path: ${{ runner.temp }}/pr/number
+          retention-days: 1
+          if-no-files-found: error
+
   # Reason comes in S11: permissions {}, the model key as its only secret,
   # and harden-runner in block mode with the model host as the only egress.
   # It reads pack.json from Analyze's artifact and uploads the model's
@@ -163,10 +187,16 @@ jobs:
     needs: analyze
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # Read only for now. The write token for the sticky comment, the inline
-    # comments and the check run comes in S10.
+    # The write token for the sticky comment, the inline comments and the
+    # check run (T2). Only the posting step below has it in its environment;
+    # checkout, setup-go and download-artifact are also handed the job's
+    # token for their own reads, and none of them runs the pull request's
+    # code. For a fork's pull request GitHub hands this job a read-only token
+    # whatever is asked here, and cerberus-fork.yml posts.
     permissions:
       contents: read
+      pull-requests: write # the sticky summary and the inline comments
+      checks: write # the check run
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
@@ -201,12 +231,36 @@ jobs:
           path: ${{ runner.temp }}/trace
 
       # report checks the trace exactly as replay does before it writes
-      # anything (T4); its exit code is the gate.
+      # anything (T4); its exit code is the gate. A fork's pull request, and a
+      # Dependabot one, get a read-only token, so they report without posting
+      # here; the fork poster posts for a fork later. Dependabot is told by the
+      # pull request's author, not github.actor, which any re-run can change.
       - name: Report
+        if: >-
+          github.event.pull_request.head.repo.full_name != github.repository ||
+          github.event.pull_request.user.login == 'dependabot[bot]'
         shell: bash
         run: |
           "$RUNNER_TEMP/cerberus" report --sarif "$RUNNER_TEMP/cerberus.sarif" \
             --summary "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/trace"
+
+      # Before it posts, report binds the trace's head to HEAD_SHA and checks
+      # through the API that the pull request is open, on this repository and
+      # at that head (T4). The token is in this step's environment only.
+      - name: Report and post
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
+        shell: bash
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          "$RUNNER_TEMP/cerberus" report --sarif "$RUNNER_TEMP/cerberus.sarif" \
+            --summary "$GITHUB_STEP_SUMMARY" --post --pr "$PR_NUMBER" \
+            --head-sha "$HEAD_SHA" --head-repo "$HEAD_REPO" "$RUNNER_TEMP/trace"
 
       # hashFiles reads only the workspace, and the log is in RUNNER_TEMP.
       - name: Look for the SARIF log

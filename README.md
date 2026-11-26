@@ -16,6 +16,16 @@ Cerberus runs as three jobs, and each job holds only what it needs:
 
 Verification is cite-or-drop: every model finding must quote text that exists verbatim in the diff, or it is dropped before anything is posted. Pull requests from forks get no model step at all; they get the deterministic checks only.
 
+### Pull requests from forks
+
+A fork's pull request gets no model step: GitHub gives its run no secrets, so it is reviewed by the deterministic rules and the scanners only, and the report says so. Its run also gets a read-only token, so it cannot post. Its comments and its check run are posted afterwards by the base repository's own `workflow_run` poster, `.github/workflows/cerberus-fork.yml`. That workflow runs from the default branch, builds Cerberus from the default branch, never checks out the fork's code, and posts only a trace that was made for the pull request's current head commit. Because the fork could edit the workflow of its own run, a fork's passing result shows as a neutral check, not a green one; a failing result still fails. A required-workflow ruleset closes this; the install guide will document it (S18).
+
+On a private repository, a fork's pull request needs these settings under Settings, Actions, General, "Fork pull request workflows":
+
+- "Run workflows from fork pull requests": on.
+- "Send write tokens to workflows from fork pull requests": off.
+- "Send secrets and variables to workflows from fork pull requests": off.
+
 ## Security goal
 
 The pipeline that would enforce it does not exist yet, so this is a goal, not a tested property.
@@ -32,8 +42,11 @@ cerberus scan --base origin/main --fail-on medium
 cerberus scan --trace /tmp/cerberus-trace
 cerberus replay /tmp/cerberus-trace      # same findings, no repository needed
 cerberus report --sarif out.sarif --summary summary.md /tmp/cerberus-trace  # replay, plus SARIF and a Markdown summary
+cerberus report --post --pr 7 --head-sha "$SHA" /tmp/cerberus-trace  # also post the comments and check run
 cerberus doctor                          # git, the sandbox and the scanners
 ```
+
+`report --post` needs `GITHUB_TOKEN` and `GITHUB_REPOSITORY` in the environment, the pull request number (`--pr`) and the 40-digit head commit (`--head-sha`). Before it writes or posts anything it checks that the trace is for that commit and that the pull request, read from the API, is on this repository and at that commit, and a mismatch exits 2 with nothing posted; `--head-repo OWNER/NAME` also checks where the head branch lives. A pull request that is no longer open gets nothing posted. `--bot` (default `github-actions[bot]`) names the account whose earlier comments it updates, and `--check-name` (default `cerberus`) names the check run.
 
 `--fail-on` takes `high` (the default), `medium`, `low` or `none`. Findings below that severity are reported as advice and do not block. `--trace` writes what the scan read into a new or empty directory, so a run can be replayed from a bug report. The diff is stored as `diff.patch`; the JSON files hold commit messages, file contents and findings base64-encoded, so the JSON never carries raw pull request text.
 

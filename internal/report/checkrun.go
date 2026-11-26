@@ -45,10 +45,33 @@ type Annotation struct {
 // failure. Annotations cover the findings on a line of a file, highest
 // severity first, at most MaxAnnotations.
 func NewCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
+	return newCheckRun(findings, outcome, false)
+}
+
+// ForkCheckRun is NewCheckRun for a pull request from a fork. The fork could
+// edit the workflow that produced the trace, so a pass it reports is not
+// proof that the scan ran: success becomes neutral, and the title and
+// summary say why. Advise stays neutral and Fail stays failure; a forged
+// failure only blocks the fork's own pull request.
+func ForkCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
+	return newCheckRun(findings, outcome, true)
+}
+
+func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool) CheckRun {
+	note := ""
+	if fork {
+		note = forkNote
+	}
+
 	run := CheckRun{
 		Conclusion: conclusion(outcome),
 		Title:      "Cerberus: " + outcomeWord(outcome) + ". " + counts(findings),
-		Summary:    summary(findings, outcome, maxCheckSummaryBytes, ""),
+		Summary:    summary(findings, outcome, maxCheckSummaryBytes, "", note),
+	}
+
+	if fork && run.Conclusion == "success" {
+		run.Conclusion = "neutral"
+		run.Title = "Cerberus: " + outcomeWord(outcome) + " from a run whose workflow the fork could edit. " + counts(findings)
 	}
 
 	for _, f := range bySeverity(findings) {
