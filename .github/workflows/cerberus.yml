@@ -25,4 +25,4 @@ jobs:
       checks: write # the check run
     uses: ./.github/workflows/review.yml
     with:
-      cerberus-ref: ${{ github.event.pull_request.head.sha }}
+      cerberus-ref: ${{ github.event.pull_request.base.sha }}
