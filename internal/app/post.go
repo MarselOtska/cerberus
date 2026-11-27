@@ -231,9 +231,9 @@ func applySummary(ctx context.Context, opt *PostOptions, plan prreport.Plan, n *
 // pass downgraded to neutral. Both packages cap annotations at GitHub's 50; a
 // test holds them equal.
 func checkRun(opt *PostOptions, v verified, fork bool) forge.CheckRun {
-	run := prreport.NewCheckRun(v.findings, v.outcome)
+	run := prreport.NewCheckRun(v.findings, v.outcome, v.notes...)
 	if fork {
-		run = prreport.ForkCheckRun(v.findings, v.outcome)
+		run = prreport.ForkCheckRun(v.findings, v.outcome, v.notes...)
 	}
 
 	notes := make([]forge.Annotation, 0, len(run.Annotations))

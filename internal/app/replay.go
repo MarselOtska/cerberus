@@ -64,6 +64,11 @@ type verified struct {
 	// fork is what the scan recorded; the poster checks it against the
 	// pull request.
 	fork bool
+	// failOn is the threshold the scan decided with.
+	failOn review.Severity
+	// notes are Report's fixed sentences about the model review, for the
+	// summary and the check run; Replay leaves them empty.
+	notes []string
 }
 
 // Replay re-runs the rules over a trace directory written by Scan, without
@@ -124,7 +129,7 @@ func verifyTrace(ctx context.Context, dir string) (verified, error) {
 		return verified{}, fmt.Errorf("replay: %s: %w", fileFindings, err)
 	}
 
-	return verified{findings: findings, outcome: outcome, scanned: scanned, head: ri.head, fork: ri.in.Fork}, nil
+	return verified{findings: findings, outcome: outcome, scanned: scanned, head: ri.head, fork: ri.in.Fork, failOn: ri.failOn, notes: nil}, nil
 }
 
 // readTrace reads the six files Replay needs, within one budget. os.Root

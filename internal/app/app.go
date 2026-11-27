@@ -67,7 +67,7 @@ const noteSkipped = "note: scanners skipped (--no-scanners)"
 
 // report renders the findings and the verdict line in one write, so a failed
 // write leaves nothing half-printed.
-func report(w io.Writer, findings []review.Finding, outcome decide.Outcome, scanned scanners.Report) error {
+func report(w io.Writer, findings []review.Finding, outcome decide.Outcome, scanned scanners.Report, notes ...string) error {
 	var b strings.Builder
 
 	if scanned.Skipped {
@@ -81,6 +81,11 @@ func report(w io.Writer, findings []review.Finding, outcome decide.Outcome, scan
 	// A note is fixed text from the adapters, never PR text; replay checks
 	// each one against scanners.ValidNote.
 	for _, n := range scanned.Notes {
+		b.WriteString("note: " + n + "\n")
+	}
+
+	// Report's notes about the model review are fixed sentences and counts.
+	for _, n := range notes {
 		b.WriteString("note: " + n + "\n")
 	}
 

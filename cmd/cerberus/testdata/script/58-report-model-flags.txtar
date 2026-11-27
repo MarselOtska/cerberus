@@ -1,0 +1,19 @@
+# The model flags are checked before the trace is read: --pack and --model
+# come as a pair, and --model-skipped, one of a closed set, comes alone.
+
+exits 2 cerberus report --pack pack.json trace
+! stdout .
+stderr '^cerberus: report: --pack and --model go together'
+stderr '^usage:$'
+
+exits 2 cerberus report --model model.json trace
+! stdout .
+stderr '^cerberus: report: --pack and --model go together'
+
+exits 2 cerberus report --model-skipped later trace
+! stdout .
+stderr '^cerberus: report: --pack and --model go together'
+
+exits 2 cerberus report --model-skipped no-key --pack pack.json --model model.json trace
+! stdout .
+stderr '^cerberus: report: --pack and --model go together'

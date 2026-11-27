@@ -38,6 +38,7 @@ const usageText = `usage:
   cerberus reason --pack FILE --out FILE
   cerberus replay DIR
   cerberus report [--sarif FILE] [--summary FILE]
+                  [--pack FILE --model FILE | --model-skipped no-key|fork|not-run]
                   [--post --pr N --head-sha SHA [--head-repo OWNER/NAME]
                    [--bot LOGIN] [--check-name NAME]] DIR
   cerberus doctor [--dir .] [--osv-db DIR]
@@ -209,6 +210,9 @@ func reportCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	fs := newFlagSet("report", stderr)
 	sarif := fs.String("sarif", "", "write the SARIF log to this new file")
 	summary := fs.String("summary", "", "append the Markdown summary to this file, such as $GITHUB_STEP_SUMMARY")
+	packFile := fs.String("pack", "", "the pack.json the Analyze job wrote; needs --model")
+	modelFile := fs.String("model", "", "the model.json the Reason job wrote; needs --pack. Model findings Verify cannot prove are dropped")
+	modelSkipped := fs.String("model-skipped", "", "why there is no model.json: no-key, fork or not-run; the review is marked partial")
 	pf := postFlags{
 		post:      fs.Bool("post", false, "post the summary, inline comments and check run; reads GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL and GITHUB_GRAPHQL_URL"),
 		pr:        fs.Int("pr", 0, "the pull request to post to"),
@@ -226,12 +230,24 @@ func reportCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return usage(stderr)
 	}
 
+	// --pack and --model come as a pair; --model-skipped, from a closed set,
+	// comes without them.
+	if (*packFile == "") != (*modelFile == "") ||
+		(*modelSkipped != "" && (!app.ModelSkipValid(*modelSkipped) || *modelFile != "" || *packFile != "")) {
+		_, _ = fmt.Fprintln(stderr, "cerberus: report:", app.ErrModelFlags)
+
+		return usage(stderr)
+	}
+
 	post, code, ok := pf.options(fs, stderr)
 	if !ok {
 		return code
 	}
 
-	outcome, err := app.Report(ctx, app.ReportOptions{Trace: fs.Arg(0), SARIF: *sarif, Summary: *summary, Post: post}, stdout)
+	outcome, err := app.Report(ctx, app.ReportOptions{
+		Trace: fs.Arg(0), SARIF: *sarif, Summary: *summary,
+		Pack: *packFile, Model: *modelFile, ModelSkipped: *modelSkipped, Post: post,
+	}, stdout)
 
 	return exit(outcome.Blocks(), err, stderr)
 }
