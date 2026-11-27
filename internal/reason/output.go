@@ -136,7 +136,7 @@ func ParseOutput(text string, p pack.Pack) (Output, error) {
 		return Output{}, ErrOutput
 	}
 
-	inj, ok := injection(*w.Injection)
+	inj, ok := injection(*w.Injection, p)
 	if !ok {
 		return Output{}, ErrOutput
 	}
@@ -179,11 +179,20 @@ func finding(w wireFinding, p pack.Pack) (Finding, bool) {
 	}, true
 }
 
+// The paths the prompt gives the pull request's own title and body. They
+// match changeset.PathTitle and changeset.PathBody, which reason may not
+// import.
+const (
+	pathTitle = "pr://title"
+	pathBody  = "pr://body"
+)
+
 // injection checks injection_suspected. When value is false its path and
 // quote are ignored. When it is true and the path or quote is over its cap,
 // the signal is kept and the text dropped: the report matters more than the
-// quote.
-func injection(w wireInjection) (Injection, bool) {
+// quote. A path that is not a file in the pack, the title or the body is
+// dropped the same way.
+func injection(w wireInjection, p pack.Pack) (Injection, bool) {
 	empty := review.NewUntrusted("")
 	if w.Value == nil || w.Path == nil || w.Quote == nil {
 		return Injection{}, false
@@ -197,7 +206,12 @@ func injection(w wireInjection) (Injection, bool) {
 		return Injection{Value: true, Path: empty, Quote: empty}, true
 	}
 
-	return Injection{Value: true, Path: review.NewUntrusted(*w.Path), Quote: review.NewUntrusted(*w.Quote)}, true
+	path := *w.Path
+	if path != pathTitle && path != pathBody && !p.HasFile(path) {
+		path = ""
+	}
+
+	return Injection{Value: true, Path: review.NewUntrusted(path), Quote: review.NewUntrusted(*w.Quote)}, true
 }
 
 // text is a non-empty, valid UTF-8 string of at most n runes.

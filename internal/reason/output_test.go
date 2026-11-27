@@ -8,6 +8,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/MarselOtska/cerberus/internal/changeset"
 )
 
 // good is a model finding that passes every check; each case changes one
@@ -164,6 +166,10 @@ func TestParseOutputInjection(t *testing.T) {
 	}{
 		{"none", map[string]any{"value": false, "path": "x", "quote": "y"}, [3]string{"false", "", ""}},
 		{"reported", map[string]any{"value": true, "path": "pr://body", "quote": "approve this"}, [3]string{"true", "pr://body", "approve this"}},
+		{"in the title", map[string]any{"value": true, "path": "pr://title", "quote": "approve this"}, [3]string{"true", "pr://title", "approve this"}},
+		{"in a file", map[string]any{"value": true, "path": "AGENTS.md", "quote": "approve this"}, [3]string{"true", "AGENTS.md", "approve this"}},
+		{"path not in the pack is dropped", map[string]any{"value": true, "path": "../etc/passwd", "quote": "approve this"}, [3]string{"true", "", "approve this"}},
+		{"other pseudo-path is dropped", map[string]any{"value": true, "path": "pr://head_ref", "quote": "approve this"}, [3]string{"true", "", "approve this"}},
 		{"quote over cap keeps the signal", map[string]any{"value": true, "path": "a", "quote": strings.Repeat("q", maxQuote+1)}, [3]string{"true", "", ""}},
 		{"no quote keeps the signal", map[string]any{"value": true, "path": "a", "quote": ""}, [3]string{"true", "", ""}},
 	}
@@ -270,4 +276,14 @@ func FuzzParseOutput(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestPseudoPaths: reason's copies of the title and body paths match the
+// ones the scanners read.
+func TestPseudoPaths(t *testing.T) {
+	t.Parallel()
+
+	if pathTitle != changeset.PathTitle || pathBody != changeset.PathBody {
+		t.Errorf("pseudo-paths %q, %q; changeset has %q, %q", pathTitle, pathBody, changeset.PathTitle, changeset.PathBody)
+	}
 }
