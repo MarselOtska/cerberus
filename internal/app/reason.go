@@ -25,8 +25,8 @@ type ReasonOptions struct {
 // Reason reads the pack, asks the model and writes model.json. A model that
 // does not answer is not an error: model.json then says it was unavailable
 // and why, and the run goes on without it (D6). An error means nothing was
-// written: the pack was unreadable or malformed, Out could not be created, or
-// the message could not be built.
+// written: the pack was unreadable, malformed or larger than the token
+// budget, Out could not be created, or the message could not be built.
 func Reason(ctx context.Context, opt ReasonOptions, stdout io.Writer) error {
 	p, err := readPack(opt.Pack)
 	if err != nil {

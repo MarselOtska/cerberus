@@ -9,6 +9,8 @@ import (
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
+
+	"github.com/MarselOtska/cerberus/internal/pack"
 )
 
 type fakeProvider struct {
@@ -167,5 +169,91 @@ func TestReviewFailsWithoutNonce(t *testing.T) {
 
 	if prov.got.User != "" {
 		t.Error("the model was called without a fence")
+	}
+}
+
+// sizedPack is a pack whose one diff holds n bytes of added text.
+func sizedPack(t *testing.T, n int) pack.Pack {
+	t.Helper()
+
+	data := `{"format":1,"base_sha":"` + testBase + `","head_sha":"` + testHead + `","model":"claude-opus-5-5",` +
+		`"partial":false,"omitted_files":[],"pr":{"title":"t","body":"b"},` +
+		`"files":[{"path":"big.txt","category":"other","diff":"@@ -0,0 +1 @@\n+` + strings.Repeat("x", n) + `\n"}],"findings":[]}`
+
+	p, err := pack.Decode(strings.NewReader(data))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	return p
+}
+
+// TestReviewChecksBudget: a pack that fits the budget is sent; one that a
+// producer other than pack.Build made too large is refused unsent (T8).
+func TestReviewChecksBudget(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		n    int
+		want error
+	}{
+		{name: "near the budget", n: 3 * (pack.DefaultBudgetTokens - 2000), want: nil},
+		{name: "over the budget", n: 3 * (MaxInputTokens + 1000), want: ErrPackTooLarge},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			prov := &fakeProvider{resp: Response{Text: oneFinding, Model: "claude-opus-5-5", StopReason: "end_turn"}}
+
+			_, err := reviewWith(context.Background(), prov, sizedPack(t, tc.n), bytes.NewReader(make([]byte, nonceBytes)))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+
+			if sent := prov.got.User != ""; sent != (tc.want == nil) {
+				t.Errorf("request sent = %v, want %v", sent, tc.want == nil)
+			}
+		})
+	}
+}
+
+// TestReviewKeepsUsageOnFailure: a refused or cut answer is billed, so its
+// token counts reach model.json.
+func TestReviewKeepsUsageOnFailure(t *testing.T) {
+	t.Parallel()
+
+	usage := Usage{InputTokens: 70000, OutputTokens: 16000, CacheCreationTokens: 0, CacheReadTokens: 0}
+	prov := &fakeProvider{
+		resp: Response{Text: "", RequestID: "req_9", Model: "claude-opus-5-5", StopReason: "max_tokens", Usage: usage},
+		err:  &Error{Class: ClassTruncated, Status: 200, Type: "", RequestID: "req_9"},
+	}
+
+	res, err := reviewWith(context.Background(), prov, testPack(t), bytes.NewReader(make([]byte, nonceBytes)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data, err := res.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got struct {
+		Status string `json:"status"`
+		Usage  Usage  `json:"usage"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+
+	if got.Status != StatusUnavailable {
+		t.Errorf("status = %q, want %q", got.Status, StatusUnavailable)
+	}
+
+	if diff := cmp.Diff(usage, got.Usage); diff != "" {
+		t.Errorf("usage (-want +got):\n%s", diff)
 	}
 }

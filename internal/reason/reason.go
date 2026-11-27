@@ -18,6 +18,16 @@ import (
 // under it, and it bounds the cost of a run.
 const MaxTokens = 16000
 
+// MaxInputTokens bounds the estimate of what one request sends: the pack's
+// budget, plus a margin for the system prompt (about 2,000 tokens) and the
+// message's own framing.
+const MaxInputTokens = pack.DefaultBudgetTokens + 4096
+
+// ErrPackTooLarge means the message built from the pack is over
+// MaxInputTokens. pack.Build never makes such a pack, so this one came from
+// somewhere else; it is refused before a request is paid for (T4, T8).
+var ErrPackTooLarge = errors.New("reason: pack is larger than the token budget")
+
 // Provider sends one request to a model and returns its text.
 type Provider interface {
 	Review(ctx context.Context, req Request) (Response, error)
@@ -137,6 +147,13 @@ func reviewWith(ctx context.Context, prov Provider, p pack.Pack, rnd io.Reader) 
 		return Result{}, err
 	}
 
+	// Decode caps pack.json at 2 MiB, which is far more than the budget, so
+	// the budget is checked again here, where the pack crosses into a paid
+	// request.
+	if pack.EstimateTokens(SystemPrompt())+pack.EstimateTokens(user) > MaxInputTokens {
+		return Result{}, ErrPackTooLarge
+	}
+
 	resp, err := prov.Review(ctx, Request{System: SystemPrompt(), User: user, Schema: Schema(), MaxTokens: MaxTokens})
 	if err != nil {
 		var me *Error
@@ -144,7 +161,8 @@ func reviewWith(ctx context.Context, prov Provider, p pack.Pack, rnd io.Reader) 
 			me = &Error{Class: ClassNetwork, Status: 0, Type: "", RequestID: ""}
 		}
 
-		res.Class, res.RequestID = me.Class, me.RequestID
+		// A refused or cut answer is billed, so its usage is kept.
+		res.Class, res.RequestID, res.Usage = me.Class, me.RequestID, resp.Usage
 
 		return res, nil
 	}
