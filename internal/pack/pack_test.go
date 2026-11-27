@@ -251,18 +251,20 @@ func TestBuildCapsTextOnRuneBoundary(t *testing.T) {
 func TestBuildMasksEverySecret(t *testing.T) {
 	t.Parallel()
 
-	secrets := []string{"ghp_SECRETSECRETSECRET", "AKIAABCDEFGHIJKLMNOP"}
+	// Built at run time, so gitleaks finds no key in the source.
+	aws := "AKIA" + "ABCDEFGHIJKLMNOP"
+	secrets := []string{"ghp_SECRETSECRETSECRET", aws}
 
-	f := added("dir/ghp_SECRETSECRETSECRET/x.go", "token = ghp_SECRETSECRETSECRET", "key AKIAABCDEFGHIJKLMNOP end")
-	f.Hunks[0].Section = u("func AKIAABCDEFGHIJKLMNOP()")
+	f := added("dir/ghp_SECRETSECRETSECRET/x.go", "token = ghp_SECRETSECRETSECRET", "key "+aws+" end")
+	f.Hunks[0].Section = u("func " + aws + "()")
 	// A secret that ends where the title cap falls: masking before the cut
 	// leaves no prefix of it behind.
-	title := strings.Repeat("t", MaxTitle-5) + "AKIAABCDEFGHIJKLMNOP"
+	title := strings.Repeat("t", MaxTitle-5) + aws
 
-	in := input(f, added("withheld/AKIAABCDEFGHIJKLMNOP", "x"))
+	in := input(f, added("withheld/"+aws, "x"))
 	in.Title = u(title)
 	in.Body = u("see ghp_SECRETSECRETSECRET")
-	in.Withheld = []review.Untrusted{u("withheld/AKIAABCDEFGHIJKLMNOP")}
+	in.Withheld = []review.Untrusted{u("withheld/" + aws)}
 	in.Findings = []review.Finding{{
 		RuleID: "AGT-001", Severity: review.SeverityHigh, Path: u("ghp_SECRETSECRETSECRET.md"), Line: 1,
 		Message: "m", Evidence: u("ghp_SECRETSECRETSECRET"), Reviewers: nil,
