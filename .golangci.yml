@@ -95,9 +95,11 @@ linters:
               desc: reason has no GitHub access
             - pkg: os/exec
               desc: reason runs no tools
-        # And it links nothing of this module but the pack it reads and the
+        # And it imports nothing of this module but the pack it reads and the
         # domain types, and no third-party code: an SDK or a helper library
-        # would run with the model key in reach (ADR 0005, threat T7).
+        # would run with the model key in reach (ADR 0005, threat T7). This
+        # limits the package, not the process: cerberus, which holds the key,
+        # still links go-yaml, go-landlock and golang.org/x/sys.
         reason-imports-pack-and-review:
           list-mode: strict
           files:

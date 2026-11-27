@@ -11,7 +11,7 @@ Cerberus checks a pull request for poisoned agent instructions (`AGENTS.md`, `CL
 Cerberus runs as three jobs, and each job holds only what it needs:
 
 1. **Analyze** has no secrets. It runs deterministic rules and wraps zizmor, actionlint, gitleaks and osv-scanner.
-2. **Reason** has the model API key and no tools. Its GITHUB_TOKEN can only read contents, and only checkout is handed it, to fetch the tool's source. The model reads a packed context.
+2. **Reason** has the model API key and no tools. Its GITHUB_TOKEN can only read contents, and only checkout is handed it, to fetch the tool's source. That token reads the repository the workflow runs in, so Reason also gets read access to your own code, which it does not use. The model reads a packed context.
 3. **Report** has the GitHub write token and no model key. It posts only findings that passed verification.
 
 Verification is cite-or-drop: every model finding must quote text that exists verbatim in the diff, or it is dropped before anything is posted. Pull requests from forks get no model step at all; they get the deterministic checks only.
