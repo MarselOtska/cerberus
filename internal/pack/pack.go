@@ -111,10 +111,27 @@ type Finding struct {
 	Line     int
 }
 
-// EstimateTokens is the token estimate for n bytes: one token per three bytes,
-// rounded up. Code and JSON run near three bytes a token, so this errs high.
-func EstimateTokens(n int) int {
-	return (n + 2) / 3
+// EstimateTokens is the token estimate for s: one token per three ASCII
+// bytes, and one per byte from 0x80 up, rounded up. Code and JSON run near
+// three bytes a token, so ASCII errs high; CJK, emoji and other non-ASCII text
+// can run near a token per byte, so each such byte counts as one, and a pull
+// request in it cannot cost two or three times the budget.
+func EstimateTokens(s string) int {
+	return (units(s) + 2) / 3
+}
+
+// units is the cost of s in thirds of a token, the unit the builder spends:
+// one per ASCII byte, three per byte from 0x80 up.
+func units(s string) int {
+	n := len(s)
+
+	for i := range len(s) {
+		if s[i] >= utf8.RuneSelf {
+			n += 2
+		}
+	}
+
+	return n
 }
 
 // Build makes the pack. Every secret is masked before anything is cut, so a
@@ -148,13 +165,13 @@ func Build(in Input) Pack {
 	return p
 }
 
-// builder spends the byte budget.
+// builder spends the budget, in thirds of a token (units).
 type builder struct {
 	left    int
 	secrets []review.Untrusted
 }
 
-// take spends n bytes if they are left.
+// take spends n units if they are left.
 func (b *builder) take(n int) bool {
 	if n > b.left {
 		return false
@@ -179,7 +196,7 @@ func (b *builder) text(u review.Untrusted, limit int) (review.Untrusted, bool) {
 		s, cut = cutUTF8(s, limit), true
 	}
 
-	b.left -= encodedLen(s) + FenceOverhead
+	b.left -= encodedCost(s) + FenceOverhead
 
 	return review.NewUntrusted(s), cut
 }
@@ -210,7 +227,7 @@ func (b *builder) findings(in []review.Finding) ([]Finding, bool) {
 
 	for i, f := range sorted {
 		path := b.mask(f.Path)
-		if i == maxFindings || !b.take(len(f.RuleID)+encodedLen(path.Raw())+FenceOverhead+findingOverhead) {
+		if i == maxFindings || !b.take(len(f.RuleID)+encodedCost(path.Raw())+FenceOverhead+findingOverhead) {
 			return out, true
 		}
 
@@ -264,9 +281,9 @@ func (b *builder) files(diff changeset.Diff, withheld []review.Untrusted) ([]Fil
 	cut := false
 
 	for _, c := range cands {
-		pathCost := encodedLen(c.path.Raw()) + FenceOverhead
+		pathCost := encodedCost(c.path.Raw()) + FenceOverhead
 
-		if !c.withheld && b.take(pathCost+encodedLen(c.diff)+FenceOverhead+fileOverhead) {
+		if !c.withheld && b.take(pathCost+encodedCost(c.diff)+FenceOverhead+fileOverhead) {
 			files = append(files, File{Path: c.path, Category: string(c.kind), Diff: review.NewUntrusted(c.diff)})
 
 			continue
@@ -333,9 +350,10 @@ func render(f changeset.File) string {
 	return s.String()
 }
 
-// encodedLen is the length of s as a JSON string without its quotes, which is
-// what the model is sent: a control character costs six bytes, not one.
-func encodedLen(s string) int {
+// encodedCost is the cost in units of s as a JSON string without its quotes,
+// which is what the model is sent: a control character costs six bytes, not
+// one, and a byte from 0x80 up costs three units.
+func encodedCost(s string) int {
 	var buf bytes.Buffer
 
 	enc := json.NewEncoder(&buf)
@@ -346,7 +364,7 @@ func encodedLen(s string) int {
 	}
 
 	// The quotes and Encode's newline.
-	return buf.Len() - 3
+	return units(buf.String()) - 3
 }
 
 // The wire types of pack.json. The content travels as plain fields; Decode

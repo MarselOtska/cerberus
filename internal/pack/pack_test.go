@@ -191,23 +191,28 @@ func TestBuildBudget(t *testing.T) {
 func TestBuildFitsBudget(t *testing.T) {
 	t.Parallel()
 
-	var files []changeset.File
-	for i := range 50 {
-		files = append(files, added("f"+strings.Repeat("x", i)+".go", strings.Repeat("line\n", 200)))
-	}
+	// ASCII, and text where every byte is from 0x80 up and costs a token.
+	for _, line := range []string{"line\n", "\u4e2d\u6587\u884c\n"} {
+		var files []changeset.File
+		for i := range 50 {
+			files = append(files, added("f"+strings.Repeat("x", i)+".go", strings.Repeat(line, 200)))
+		}
 
-	in := input(files...)
-	in.BudgetTokens = 5000
+		in := input(files...)
+		in.BudgetTokens = 5000
 
-	data, err := Build(in).Encode()
-	if err != nil {
-		t.Fatal(err)
-	}
+		p := Build(in)
 
-	// Every string Reason fences costs FenceOverhead more; the envelope
-	// covers the rest of its message.
-	if got := EstimateTokens(len(data)); got > in.BudgetTokens {
-		t.Errorf("pack is %d tokens, budget %d", got, in.BudgetTokens)
+		data, err := p.Encode()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Every string Reason fences costs FenceOverhead more; the envelope
+		// covers the rest of its message.
+		if got := EstimateTokens(string(data)); got > in.BudgetTokens || len(p.Files) == 0 || !p.Partial {
+			t.Errorf("%q: pack is %d tokens for %d files, partial %v; budget %d", line, got, len(p.Files), p.Partial, in.BudgetTokens)
+		}
 	}
 }
 
@@ -442,9 +447,18 @@ func TestDecodeRejects(t *testing.T) {
 func TestEstimateTokens(t *testing.T) {
 	t.Parallel()
 
-	for n, want := range map[int]int{0: 0, 1: 1, 3: 1, 4: 2, 240000: 80000} {
-		if got := EstimateTokens(n); got != want {
-			t.Errorf("EstimateTokens(%d) = %d, want %d", n, got, want)
+	for s, want := range map[string]int{
+		"":                          0,
+		"a":                         1,
+		"abc":                       1,
+		"abcd":                      2,
+		strings.Repeat("x", 240000): 80000,
+		"\u00e9":                    2, // two bytes from 0x80 up: a token each
+		"\u4e2d\u6587":              6,
+		"ab\u00e9":                  3,
+	} {
+		if got := EstimateTokens(s); got != want {
+			t.Errorf("EstimateTokens(%q) = %d, want %d", s, got, want)
 		}
 	}
 }
