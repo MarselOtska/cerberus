@@ -35,6 +35,15 @@ This is Cerberus's first system prompt, `reason-v1`. `model.json` records its ve
 - The in-house client follows API changes by hand. A new required header or a changed error shape needs a code change, which an SDK would have absorbed.
 - Without the secret the Reason job is skipped and Cerberus is the deterministic gate alone, which is a complete review in its own right.
 
+## As built in S12
+
+- Report takes `--pack` and `--model`, the Reason job's input and output, as a pair. Both are read as hostile files: a regular file opened with `O_NOFOLLOW`, capped at 2 MiB and 1 MiB (`internal/app/model.go:206`). A model result, a pack and a trace that name different head commits stop Report before it writes anything (`internal/verify/verify.go:12`).
+- `internal/verify` decodes `model.json` strictly: closed objects, no duplicate or unknown keys, the closed sets of statuses, error classes, categories and severities (`internal/verify/decode.go:213`). A test in `internal/app/model_test.go` keeps those sets equal to what `internal/reason` writes, because verify may import nothing but the standard library, `internal/pack` and `internal/review` (`.golangci.yml:89`).
+- Cite-or-drop (`internal/verify/verify.go:99`): a model finding is kept only when its path is in the pack, its lines are on the head side of that file's diff, its quote is in those lines after whitespace is folded, it spans at most 200 lines, and it repeats neither a rule finding at the same place nor another model finding. Every drop has a reason, and the summary counts them.
+- A kept finding shows a fixed message for its category (`internal/verify/verify.go:179`) and its quote as escaped evidence, under the rule ID `model/<category>`. The model's title and rationale are checked against the schema and then discarded (D3).
+- The verdict: a model finding raises a pass to advise and never fails a change (`internal/decide/decide.go:80`). A risk score from 0 to 100, with agent-instruction and workflow files weighing double, is shown with every model review (`internal/decide/decide.go:99`).
+- A review without the model says so in fixed text: `--model-skipped` with `no-key`, `fork` or `not-run`, and an unavailable model names its error class. The Report job runs when Reason fails or is skipped (`.github/workflows/review.yml:380`), so a broken model review never stops the deterministic one (D6).
+
 ## Alternatives
 
 - **Let the model decide the verdict.** One injection would then clear a poisoned change. Rejected.
