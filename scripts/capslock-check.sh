@@ -15,7 +15,7 @@ capslock='github.com/google/capslock/cmd/capslock@v0.3.4'
 forbidden='NETWORK EXEC MODIFY_SYSTEM_STATE CGO UNSAFE_POINTER ARBITRARY_EXECUTION SYSTEM_CALLS'
 # internal/changeset parses the diff; capslock v0.3.4 shows only UNANALYZED
 # for it today, so it is held to the same list.
-pure='review rules decide report render classify imagetext changeset'
+pure='review rules decide report render classify imagetext changeset pack'
 
 out=$(mktemp)
 trap 'rm -f "$out"' EXIT

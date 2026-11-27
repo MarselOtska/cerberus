@@ -187,6 +187,12 @@ linters:
         linters:
           - forbidigo
         text: Untrusted\.Raw
+      # The pack writes PR text into pack.json, masked first, as JSON strings;
+      # Reason fences each one before the model reads it (threat T1).
+      - path: (^|/)internal/pack/pack\.go$
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
       - path: _test\.go
         linters:
           - forbidigo
