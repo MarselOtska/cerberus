@@ -13,6 +13,8 @@
 //
 //	version: 1     # required, exactly 1
 //	fail_on: high  # optional: high, medium, low or none; the default is high
+//	reason:        # optional
+//	  model: claude-opus-5-5  # the model Reason asks; this is the default
 //
 // This is also the only package that may read the environment.
 package config

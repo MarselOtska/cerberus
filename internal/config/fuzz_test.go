@@ -8,14 +8,15 @@ import (
 )
 
 // FuzzParse checks that no input panics, that every error is one of the
-// sentinels, and that what parses holds a valid threshold and survives a
-// round trip.
+// sentinels, and that what parses holds a valid threshold and model and
+// survives a round trip.
 func FuzzParse(f *testing.F) {
 	for _, seed := range []string{
 		"version: 1\n", "version: 1\nfail_on: none\n", "{version: 1, fail_on: low}", "",
 		"# c\n", "version: &a 1\nx: *a\n", "version: !!int 1\n", "a: 1\n---\nb: 2\n",
 		"version: 1\nversion: 1\n", "- 1\n", "version: [\n", "? version\n: 1\n",
 		"version: 1\n<<: {fail_on: none}\n", "%YAML 1.2\n---\nversion: 1\n",
+		"version: 1\nreason:\n  model: claude-a\n", "version: 1\nreason: {model: x}\n",
 	} {
 		f.Add([]byte(seed))
 	}
@@ -40,11 +41,11 @@ func FuzzParse(f *testing.F) {
 		}
 
 		name, ok := names[cfg.FailOn]
-		if !ok {
-			t.Fatalf("Parse() FailOn = %v, not a threshold fail_on can set", cfg.FailOn)
+		if !ok || !modelPattern.MatchString(cfg.Model) {
+			t.Fatalf("Parse() = %+v, not a threshold and a model the file can set", cfg)
 		}
 
-		again, err := Parse(review.NewUntrusted("version: 1\nfail_on: " + name + "\n"))
+		again, err := Parse(review.NewUntrusted("version: 1\nfail_on: " + name + "\nreason:\n  model: " + cfg.Model + "\n"))
 		if err != nil || again != cfg {
 			t.Fatalf("round trip: Parse(render of %+v) = %+v, %v", cfg, again, err)
 		}
@@ -55,7 +56,7 @@ func FuzzParse(f *testing.F) {
 func isSentinel(err error) bool {
 	for _, s := range []error{
 		ErrTooLarge, ErrSyntax, ErrDocuments, ErrAnchor, ErrTag, ErrNotMapping,
-		ErrUnknownKey, ErrDuplicateKey, ErrMissingVersion, ErrVersion, ErrFailOn,
+		ErrUnknownKey, ErrDuplicateKey, ErrMissingVersion, ErrVersion, ErrFailOn, ErrModel,
 	} {
 		if errors.Is(err, s) {
 			return true

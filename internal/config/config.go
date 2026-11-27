@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"regexp"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
@@ -21,7 +22,17 @@ const MaxBytes = 64 << 10
 const (
 	keyVersion = "version"
 	keyFailOn  = "fail_on"
+	keyReason  = "reason"
+	keyModel   = "model"
 )
+
+// DefaultModel is the model Reason asks when the file names none.
+const DefaultModel = "claude-opus-5-5"
+
+// modelPattern is pack.Decode's: a model name is sent to the API and written
+// to model.json, so it is held to a small alphabet. A test keeps the two
+// equal; config does not import pack, which would bring the diff parser in.
+var modelPattern = regexp.MustCompile(`^claude-[a-z0-9.-]{1,60}$`) //nolint:gochecknoglobals // compiled once, never written.
 
 // The errors Parse wraps. None of their messages, nor the line and key Parse
 // adds, quote the file.
@@ -51,6 +62,9 @@ var (
 	ErrVersion = errors.New("must be 1")
 	// ErrFailOn means a fail_on or --fail-on value is not a known severity.
 	ErrFailOn = errors.New("must be high, medium, low or none")
+	// ErrModel means reason.model is not a Claude model name: "claude-"
+	// then 1 to 60 of a-z, 0-9, "." and "-".
+	ErrModel = errors.New("must be a model name such as claude-opus-5-5")
 )
 
 // Config is the parsed .cerberus.yaml.
@@ -58,11 +72,14 @@ type Config struct {
 	// FailOn is the lowest severity that fails the scan; zero never fails.
 	// It is SeverityHigh when the file does not set fail_on.
 	FailOn review.Severity
+	// Model is the model Reason asks, from reason.model. It is DefaultModel
+	// when the file does not set it.
+	Model string
 }
 
 // Default is the config of a repository without .cerberus.yaml.
 func Default() Config {
-	return Config{FailOn: review.SeverityHigh}
+	return Config{FailOn: review.SeverityHigh, Model: DefaultModel}
 }
 
 // ParseFailOn reads a severity threshold, as fail_on and --fail-on give it.
@@ -145,11 +162,11 @@ func fields(pairs []*ast.MappingValueNode) (Config, error) {
 
 	for _, pair := range pairs {
 		key, ok := pair.Key.(*ast.StringNode)
-		if !ok || (key.Value != keyVersion && key.Value != keyFailOn) {
+		if !ok || (key.Value != keyVersion && key.Value != keyFailOn && key.Value != keyReason) {
 			return Config{}, fmt.Errorf("line %d: %w", line(pair.Key), ErrUnknownKey)
 		}
 
-		// key.Value is one of the two constants here, so naming it quotes
+		// key.Value is one of the constants here, so naming it quotes
 		// nothing the file chose.
 		if seen[key.Value] {
 			return Config{}, fmt.Errorf("line %d: %s: %w", line(pair.Key), key.Value, ErrDuplicateKey)
@@ -164,6 +181,11 @@ func fields(pairs []*ast.MappingValueNode) (Config, error) {
 			err = version(pair.Value)
 		case keyFailOn:
 			cfg.FailOn, err = failOn(pair.Value)
+		case keyReason:
+			// The section's errors carry their own line and key.
+			if cfg.Model, err = reasonSection(pair.Value); err != nil {
+				return Config{}, err
+			}
 		}
 
 		if err != nil {
@@ -196,6 +218,44 @@ func failOn(n ast.Node) (review.Severity, error) {
 	}
 
 	return ParseFailOn(s.Value)
+}
+
+// reasonSection reads the reason mapping, whose one key is model.
+func reasonSection(n ast.Node) (string, error) {
+	var pairs []*ast.MappingValueNode
+
+	switch m := n.(type) {
+	case *ast.MappingNode:
+		pairs = m.Values
+	case *ast.MappingValueNode:
+		pairs = []*ast.MappingValueNode{m}
+	default:
+		return "", fmt.Errorf("line %d: %s %w", line(n), keyReason, ErrNotMapping)
+	}
+
+	model, seen := DefaultModel, false
+
+	for _, pair := range pairs {
+		key, ok := pair.Key.(*ast.StringNode)
+		if !ok || key.Value != keyModel {
+			return "", fmt.Errorf("line %d: %s: %w", line(pair.Key), keyReason, ErrUnknownKey)
+		}
+
+		if seen {
+			return "", fmt.Errorf("line %d: %s.%s: %w", line(pair.Key), keyReason, keyModel, ErrDuplicateKey)
+		}
+
+		seen = true
+
+		v, ok := pair.Value.(*ast.StringNode)
+		if !ok || !modelPattern.MatchString(v.Value) {
+			return "", fmt.Errorf("line %d: %s.%s %w", line(pair.Value), keyReason, keyModel, ErrModel)
+		}
+
+		model = v.Value
+	}
+
+	return model, nil
 }
 
 // mapping returns the pairs of the top-level mapping.
