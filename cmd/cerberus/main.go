@@ -16,6 +16,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/app"
 	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/forge/github"
+	"github.com/MarselOtska/cerberus/internal/reason"
 	"github.com/MarselOtska/cerberus/internal/scanners"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
@@ -33,6 +34,8 @@ const usageText = `usage:
   cerberus scan [--base main] [--head HEAD] [--fail-on high|medium|low|none]
                 [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners] [--require-sandbox]
                 [--osv-db DIR] [--fork]
+                [--pack FILE [--pr-title-file FILE] [--pr-body-file FILE]]
+  cerberus reason --pack FILE --out FILE
   cerberus replay DIR
   cerberus report [--sarif FILE] [--summary FILE]
                   [--post --pr N --head-sha SHA [--head-repo OWNER/NAME]
@@ -76,6 +79,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitOK
 	case "scan":
 		return scan(ctx, args[1:], stdout, stderr)
+	case "reason":
+		return reasonCmd(ctx, args[1:], stdout, stderr)
 	case "replay":
 		return replay(ctx, args[1:], stdout, stderr)
 	case "report":
@@ -99,12 +104,23 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	requireSandbox := fs.Bool("require-sandbox", false, "exit 2 unless the scanner sandbox has full isolation here")
 	fork := fs.Bool("fork", false, "the change comes from a fork; the trace records it, and the poster checks it against the pull request")
 	osvDB := osvDBFlag(fs)
+	packFile := fs.String("pack", "", "write pack.json, the masked context the Reason job sends the model, to this new file")
+	titleFile := fs.String("pr-title-file", "", "the pull request's title, for the pack")
+	bodyFile := fs.String("pr-body-file", "", "the pull request's body, for the pack")
 
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
 
 	if fs.NArg() != 0 || *timeout <= 0 {
+		return usage(stderr)
+	}
+
+	// The title and body go only into the pack; without --pack they would be
+	// read for nothing, which is a workflow that forgot --pack.
+	if *packFile == "" && (*titleFile != "" || *bodyFile != "") {
+		_, _ = fmt.Fprintln(stderr, "cerberus: scan: --pr-title-file and --pr-body-file need --pack")
+
 		return usage(stderr)
 	}
 
@@ -124,9 +140,41 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	outcome, err := app.Scan(ctx, app.ScanOptions{
 		Dir: *dir, Base: *base, Head: *head, FailOn: sev, FailOnSet: failOnSet, Trace: *trace, Timeout: *timeout,
 		NoScanners: *noScanners, RequireSandbox: *requireSandbox, Fork: *fork, Scanners: scanners.Tools{OSVDB: *osvDB},
+		Pack: *packFile, PRTitleFile: *titleFile, PRBodyFile: *bodyFile,
 	}, stdout)
 
 	return exit(outcome.Blocks(), err, stderr)
+}
+
+// reasonCmd asks the model about a pack and writes model.json. A model that
+// does not answer still writes model.json, marked unavailable, and exits 0
+// (D6); a bad flag, a missing key or a bad pack exits 2 and writes nothing.
+func reasonCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("reason", stderr)
+	packFile := fs.String("pack", "", "the pack.json the scan wrote")
+	out := fs.String("out", "", "write model.json to this new file; reads ANTHROPIC_API_KEY")
+
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+
+	if fs.NArg() != 0 || *packFile == "" || *out == "" {
+		return usage(stderr)
+	}
+
+	env, err := config.AnthropicEnv()
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus: reason:", err)
+
+		return exitError
+	}
+
+	log := slog.New(slog.NewTextHandler(stderr, nil))
+	provider := func(model string) reason.Provider { return reason.NewAnthropic(env.Key(), model, log) }
+
+	err = app.Reason(ctx, app.ReasonOptions{Pack: *packFile, Out: *out, Provider: provider}, stdout)
+
+	return exit(false, err, stderr)
 }
 
 func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {

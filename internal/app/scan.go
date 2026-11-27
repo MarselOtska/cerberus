@@ -12,6 +12,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/changeset"
 	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/gitrepo"
+	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
@@ -53,6 +54,12 @@ type ScanOptions struct {
 	// instruction changes from a fork higher, and the trace records it so the
 	// poster can check it against the pull request (T4).
 	Fork bool
+	// Pack, when set, is a new file to write pack.json to: the context the
+	// Reason job sends the model, masked like the trace (ADR 0005).
+	Pack string
+	// PRTitleFile and PRBodyFile hold the pull request's title and body for
+	// the pack. Empty means none, as for a local scan.
+	PRTitleFile, PRBodyFile string
 }
 
 // Scan reviews the change between two refs of a local repository, writes
@@ -65,6 +72,21 @@ func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcom
 	if opt.RequireSandbox {
 		if err := scanners.RequireIsolation(); err != nil {
 			return 0, fmt.Errorf("scan: %w", err)
+		}
+	}
+
+	if opt.Pack != "" && opt.NoScanners {
+		return 0, fmt.Errorf("scan: %w", ErrPackNeedsScanners)
+	}
+
+	// Read before the scan, so a bad file fails fast, and only for a pack:
+	// the trace does not hold the pull request's text.
+	var pr prText
+
+	if opt.Pack != "" {
+		var err error
+		if pr, err = readPRText(opt.PRTitleFile, opt.PRBodyFile); err != nil {
+			return 0, err
 		}
 	}
 
@@ -84,7 +106,7 @@ func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcom
 		}
 	}
 
-	outcome, err := scanRefs(ctx, opt, stdout)
+	outcome, err := scanRefs(ctx, opt, pr, stdout)
 	if err != nil && made {
 		// A scan that fails before its trace is written leaves the directory
 		// it made empty, so it goes again. os.Remove refuses a directory that
@@ -96,7 +118,7 @@ func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcom
 }
 
 // scanRefs is Scan after the trace directory is ready.
-func scanRefs(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcome, error) {
+func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer) (decide.Outcome, error) {
 	head := opt.Head
 	if head == "" {
 		head = "HEAD"
@@ -129,6 +151,15 @@ func scanRefs(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Ou
 
 	if opt.Trace != "" {
 		if err := tr.write(opt.Trace); err != nil {
+			return 0, err
+		}
+	}
+
+	if opt.Pack != "" {
+		in := tr.pack
+		in.Title, in.Body = pr.title, pr.body
+
+		if err := writePack(opt.Pack, pack.Build(in)); err != nil {
 			return 0, err
 		}
 	}
@@ -216,6 +247,13 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		scanned:  scanned,
 		findings: findings,
 		outcome:  outcome,
+		// The findings are masked and withheld already; Build masks the
+		// hunks, the paths and the pull request's text with the same secrets.
+		pack: pack.Input{
+			Diff: parsed, Title: review.NewUntrusted(""), Body: review.NewUntrusted(""), Findings: findings,
+			Secrets: scanned.Secrets, Withheld: scanned.Withheld, BaseSHA: baseOID, HeadSHA: headOID,
+			Model: cfg.Model, BudgetTokens: 0,
+		},
 	}
 	if log != nil {
 		tr.reads = log.reads
