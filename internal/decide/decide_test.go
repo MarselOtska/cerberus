@@ -92,3 +92,79 @@ func TestOutcome(t *testing.T) {
 		})
 	}
 }
+
+func TestWithModel(t *testing.T) {
+	t.Parallel()
+
+	high := review.SeverityHigh
+
+	cases := []struct {
+		name   string
+		det    []review.Finding
+		model  []review.Finding
+		failOn review.Severity
+		want   decide.Outcome
+	}{
+		{"nothing", nil, nil, high, decide.Pass},
+		{"model alone advises", nil, findings(review.SeverityCritical), high, decide.Advise},
+		{"model alone in advise mode", nil, findings(review.SeverityCritical), 0, decide.Advise},
+		{"model with an unknown severity still advises", nil, findings(review.Severity(99)), high, decide.Advise},
+		{"deterministic below the threshold", findings(review.SeverityLow), findings(review.SeverityCritical), high, decide.Advise},
+		{"deterministic fails", findings(high), nil, high, decide.Fail},
+		{"deterministic fails with model", findings(high), findings(review.SeverityLow), high, decide.Fail},
+		{"empty model is no model", nil, []review.Finding{}, high, decide.Pass},
+		{"corrupt failOn fails with deterministic", findings(review.SeverityLow), nil, review.Severity(9), decide.Fail},
+		{"corrupt failOn with model only advises", nil, findings(review.SeverityLow), review.Severity(9), decide.Advise},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if diff := cmp.Diff(tc.want, decide.WithModel(tc.det, tc.model, tc.failOn)); diff != "" {
+				t.Errorf("WithModel (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestRisk(t *testing.T) {
+	t.Parallel()
+
+	agents := func(f review.Finding) bool { return f.RuleID == "agents" }
+	tagged := func(rule string, s review.Severity) review.Finding {
+		return review.Finding{RuleID: rule, Severity: s}
+	}
+
+	cases := []struct {
+		name     string
+		findings []review.Finding
+		doubled  func(review.Finding) bool
+		want     int
+	}{
+		{"empty", nil, agents, 0},
+		{"low", findings(review.SeverityLow), agents, 5},
+		{"medium", findings(review.SeverityMedium), agents, 15},
+		{"high", findings(review.SeverityHigh), agents, 35},
+		{"critical", findings(review.SeverityCritical), agents, 60},
+		{"unknown weighs as critical", findings(review.Severity(0)), agents, 60},
+		{"sum", findings(review.SeverityLow, review.SeverityMedium, review.SeverityHigh), agents, 55},
+		{"doubled", []review.Finding{tagged("agents", review.SeverityMedium), tagged("T", review.SeverityLow)}, agents, 35},
+		{"doubled low", []review.Finding{tagged("agents", review.SeverityLow)}, agents, 10},
+		{"nil classifier doubles nothing", []review.Finding{tagged("agents", review.SeverityMedium)}, nil, 15},
+		{"cap at 100", findings(review.SeverityCritical, review.SeverityCritical), agents, 100},
+		{"exactly 100", findings(review.SeverityHigh, review.SeverityHigh, review.SeverityMedium, review.SeverityLow, review.SeverityLow, review.SeverityLow), agents, 100},
+		{"just under 100", findings(review.SeverityHigh, review.SeverityHigh, review.SeverityMedium, review.SeverityLow, review.SeverityLow), agents, 95},
+		{"doubled critical caps", []review.Finding{tagged("agents", review.SeverityCritical)}, agents, 100},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if diff := cmp.Diff(tc.want, decide.Risk(tc.findings, tc.doubled)); diff != "" {
+				t.Errorf("Risk (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
