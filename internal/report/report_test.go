@@ -628,6 +628,10 @@ func TestTags(t *testing.T) {
 		"zizmor/template-injection": {"security", "external/cwe/cwe-94"},
 		"zizmor/something-new":      {"security"},
 		"deps/new-dependency":       {"security", "external/cwe/cwe-1357"},
+		"model/prompt-injection":    {"security", "external/cwe/cwe-1427"},
+		"model/agent-instruction":   {"security", "external/cwe/cwe-1427"},
+		"model/secret":              {"security", "external/cwe/cwe-798"},
+		"model/workflow":            {"security"},
 	}
 
 	for id, want := range tests {
@@ -669,5 +673,38 @@ func TestForkCheckRun(t *testing.T) {
 
 	if got := ForkSummary(nil, decide.Pass, MaxCommentBytes); got != summaryMarker+"\n## Cerberus: pass\n\n"+note+"\n\n"+`No findings\.`+"\n" {
 		t.Errorf("ForkSummary(nil) = %q", got)
+	}
+}
+
+// Notes are paragraphs under the heading, after the fork note, escaped like
+// all prose; an empty note writes nothing.
+func TestSummaryNotes(t *testing.T) {
+	t.Parallel()
+
+	partial := "The model review failed (timeout); this review covers the deterministic rules only."
+	counted := "Model review: 3 findings, 1 shown, 2 dropped (reasons: quote not found 2)."
+
+	got := Summary(nil, decide.Pass, MaxCommentBytes, partial, "", counted)
+	want := summaryMarker + "\n## Cerberus: pass\n\n" +
+		mdText(partial, 0) + "\n\n" + mdText(counted, 0) + "\n\n" + `No findings\.` + "\n"
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Summary with notes (-want +got):\n%s", diff)
+	}
+
+	fork := ForkSummary(nil, decide.Pass, MaxCommentBytes, partial)
+	if want := summaryMarker + "\n## Cerberus: pass\n\n" + mdText(forkNote, 0) + "\n\n" + mdText(partial, 0) + "\n\n" + `No findings\.` + "\n"; fork != want {
+		t.Errorf("ForkSummary with a note = %q", fork)
+	}
+
+	for _, run := range []CheckRun{NewCheckRun(nil, decide.Pass, partial), ForkCheckRun(nil, decide.Pass, partial)} {
+		if !strings.Contains(run.Summary, mdText(partial, 0)) {
+			t.Errorf("check run summary lacks the note:\n%s", run.Summary)
+		}
+	}
+
+	// A partial review never changes the conclusion.
+	if got := NewCheckRun(nil, decide.Pass, partial).Conclusion; got != "success" {
+		t.Errorf("partial pass concluded %q", got)
 	}
 }

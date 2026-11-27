@@ -111,9 +111,11 @@ func rank(s review.Severity) int {
 // Summary is the body of the sticky summary comment: the outcome, a count by
 // severity and one section per finding, highest severity first. It stays
 // within limit bytes (MaxCommentBytes for a comment), leaving out the
-// findings that do not fit and saying how many.
-func Summary(findings []review.Finding, outcome decide.Outcome, limit int) string {
-	return summary(findings, outcome, limit, summaryMarker+"\n", "")
+// findings that do not fit and saying how many. Each note is a paragraph
+// under the heading: Cerberus's own text, such as whether the model review
+// ran and how many of its findings were dropped, never PR or model text.
+func Summary(findings []review.Finding, outcome decide.Outcome, limit int, notes ...string) string {
+	return summary(findings, outcome, limit, summaryMarker+"\n", notes)
 }
 
 // forkNote is the sentence a fork's summary and check run carry. A fork
@@ -123,21 +125,23 @@ func Summary(findings []review.Finding, outcome decide.Outcome, limit int) strin
 const forkNote = "This pull request comes from a fork, and its result comes from a run whose workflow the fork could edit, so a pass is shown as neutral."
 
 // ForkSummary is Summary for a pull request from a fork: the same body with
-// forkNote under the heading.
-func ForkSummary(findings []review.Finding, outcome decide.Outcome, limit int) string {
-	return summary(findings, outcome, limit, summaryMarker+"\n", forkNote)
+// forkNote under the heading, before any other notes.
+func ForkSummary(findings []review.Finding, outcome decide.Outcome, limit int, notes ...string) string {
+	return summary(findings, outcome, limit, summaryMarker+"\n", slices.Concat([]string{forkNote}, notes))
 }
 
-func summary(findings []review.Finding, outcome decide.Outcome, limit int, head, note string) string {
+func summary(findings []review.Finding, outcome decide.Outcome, limit int, head string, notes []string) string {
 	var b strings.Builder
 
 	b.WriteString(head)
 	b.WriteString("## Cerberus: " + outcomeWord(outcome) + "\n\n")
 
-	// The note is Cerberus's own text, escaped anyway like every line of
+	// The notes are Cerberus's own text, escaped anyway like every line of
 	// prose in the body.
-	if note != "" {
-		b.WriteString(mdText(note, 0) + "\n\n")
+	for _, note := range notes {
+		if note != "" {
+			b.WriteString(mdText(note, 0) + "\n\n")
+		}
 	}
 
 	b.WriteString(mdText(counts(findings), 0) + "\n")

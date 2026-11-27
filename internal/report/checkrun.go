@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/MarselOtska/cerberus/internal/decide"
@@ -44,8 +45,8 @@ type Annotation struct {
 // Pass is success, Advise is neutral and Fail, or any other value, is
 // failure. Annotations cover the findings on a line of a file, highest
 // severity first, at most MaxAnnotations.
-func NewCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
-	return newCheckRun(findings, outcome, false)
+func NewCheckRun(findings []review.Finding, outcome decide.Outcome, notes ...string) CheckRun {
+	return newCheckRun(findings, outcome, false, notes)
 }
 
 // ForkCheckRun is NewCheckRun for a pull request from a fork. The fork could
@@ -53,20 +54,19 @@ func NewCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
 // proof that the scan ran: success becomes neutral, and the title and
 // summary say why. Advise stays neutral and Fail stays failure; a forged
 // failure only blocks the fork's own pull request.
-func ForkCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
-	return newCheckRun(findings, outcome, true)
+func ForkCheckRun(findings []review.Finding, outcome decide.Outcome, notes ...string) CheckRun {
+	return newCheckRun(findings, outcome, true, notes)
 }
 
-func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool) CheckRun {
-	note := ""
+func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool, notes []string) CheckRun {
 	if fork {
-		note = forkNote
+		notes = slices.Concat([]string{forkNote}, notes)
 	}
 
 	run := CheckRun{
 		Conclusion: conclusion(outcome),
 		Title:      "Cerberus: " + outcomeWord(outcome) + ". " + counts(findings),
-		Summary:    summary(findings, outcome, maxCheckSummaryBytes, "", note),
+		Summary:    summary(findings, outcome, maxCheckSummaryBytes, "", notes),
 	}
 
 	if fork && run.Conclusion == "success" {
