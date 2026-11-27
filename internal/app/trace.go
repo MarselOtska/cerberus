@@ -12,6 +12,7 @@ import (
 
 	"github.com/MarselOtska/cerberus/internal/changeset"
 	"github.com/MarselOtska/cerberus/internal/decide"
+	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
@@ -166,6 +167,9 @@ type trace struct {
 	scanned  scanners.Report
 	findings []review.Finding
 	outcome  decide.Outcome
+	// pack is what the pack is built from, less the pull request's text. It
+	// is not part of the trace.
+	pack pack.Input
 }
 
 // prepareTraceDir creates dir, or accepts it when it exists and is empty. It

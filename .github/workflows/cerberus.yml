@@ -26,3 +26,7 @@ jobs:
     uses: ./.github/workflows/review.yml
     with:
       cerberus-ref: ${{ github.event.pull_request.base.sha }}
+    # Only the reason job reads it. GitHub hands no secret to a pull request
+    # from a fork, and reason does not run for one.
+    secrets:
+      anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

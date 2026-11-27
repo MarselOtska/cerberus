@@ -95,6 +95,20 @@ linters:
               desc: reason has no GitHub access
             - pkg: os/exec
               desc: reason runs no tools
+        # And it imports nothing of this module but the pack it reads and the
+        # domain types, and no third-party code: an SDK or a helper library
+        # would run with the model key in reach (ADR 0005, threat T7). This
+        # limits the package, not the process: cerberus, which holds the key,
+        # still links go-yaml, go-landlock and golang.org/x/sys.
+        reason-imports-pack-and-review:
+          list-mode: strict
+          files:
+            - "**/internal/reason/**"
+            - "!$test"
+          allow:
+            - $gostd
+            - github.com/MarselOtska/cerberus/internal/pack
+            - github.com/MarselOtska/cerberus/internal/review
         # The GitHub client holds the write token. It links no third-party
         # code (ADR 0008, threat T7) and nothing of this module but the domain
         # types, so the code that can write to a pull request stays small
@@ -184,6 +198,18 @@ linters:
       # The base branch's .cerberus.yaml bytes go only to the YAML parser;
       # Parse's errors name a line and a sentinel, never the file's text.
       - path: (^|/)internal/config/config\.go$
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
+      # The pack writes PR text into pack.json, masked first, as JSON strings;
+      # Reason fences each one before the model reads it (threat T1).
+      - path: (^|/)internal/pack/pack\.go$
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
+      # Reason fences PR text in the user message, and writes the model's
+      # strings, which are about PR text, into model.json for Verify.
+      - path: (^|/)internal/reason/(message|result)\.go$
         linters:
           - forbidigo
         text: Untrusted\.Raw

@@ -7,6 +7,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/review"
 )
 
@@ -23,16 +24,16 @@ func TestParse(t *testing.T) {
 		want    Config
 		wantErr error
 	}{
-		{name: "version only", in: "version: 1\n", want: Config{FailOn: review.SeverityHigh}, wantErr: nil},
-		{name: "fail_on high", in: "version: 1\nfail_on: high\n", want: Config{FailOn: review.SeverityHigh}, wantErr: nil},
-		{name: "fail_on medium", in: "version: 1\nfail_on: medium\n", want: Config{FailOn: review.SeverityMedium}, wantErr: nil},
-		{name: "fail_on low", in: "version: 1\nfail_on: low\n", want: Config{FailOn: review.SeverityLow}, wantErr: nil},
-		{name: "fail_on none", in: "fail_on: none\nversion: 1\n", want: Config{FailOn: 0}, wantErr: nil},
-		{name: "quoted fail_on", in: "version: 1\nfail_on: \"low\"\n", want: Config{FailOn: review.SeverityLow}, wantErr: nil},
-		{name: "comments", in: "# settings\nversion: 1 # v1\n# end\n", want: Config{FailOn: review.SeverityHigh}, wantErr: nil},
-		{name: "flow mapping", in: "{version: 1, fail_on: none}\n", want: Config{FailOn: 0}, wantErr: nil},
-		{name: "document marker", in: "---\nversion: 1\n", want: Config{FailOn: review.SeverityHigh}, wantErr: nil},
-		{name: "no trailing newline", in: "version: 1", want: Config{FailOn: review.SeverityHigh}, wantErr: nil},
+		{name: "version only", in: "version: 1\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+		{name: "fail_on high", in: "version: 1\nfail_on: high\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+		{name: "fail_on medium", in: "version: 1\nfail_on: medium\n", want: Config{FailOn: review.SeverityMedium, Model: DefaultModel}, wantErr: nil},
+		{name: "fail_on low", in: "version: 1\nfail_on: low\n", want: Config{FailOn: review.SeverityLow, Model: DefaultModel}, wantErr: nil},
+		{name: "fail_on none", in: "fail_on: none\nversion: 1\n", want: Config{FailOn: 0, Model: DefaultModel}, wantErr: nil},
+		{name: "quoted fail_on", in: "version: 1\nfail_on: \"low\"\n", want: Config{FailOn: review.SeverityLow, Model: DefaultModel}, wantErr: nil},
+		{name: "comments", in: "# settings\nversion: 1 # v1\n# end\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+		{name: "flow mapping", in: "{version: 1, fail_on: none}\n", want: Config{FailOn: 0, Model: DefaultModel}, wantErr: nil},
+		{name: "document marker", in: "---\nversion: 1\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+		{name: "no trailing newline", in: "version: 1", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
 
 		{name: "empty", in: "", want: Default(), wantErr: ErrMissingVersion},
 		{name: "only comments", in: "# nothing\n# here\n", want: Default(), wantErr: ErrMissingVersion},
@@ -79,6 +80,19 @@ func TestParse(t *testing.T) {
 		{name: "number", in: "1\n", want: Default(), wantErr: ErrNotMapping},
 		{name: "syntax", in: "version: 1\nfail_on: [high\n", want: Default(), wantErr: ErrSyntax},
 		{name: "tab indent", in: "version: 1\n\tfail_on: high\n", want: Default(), wantErr: ErrSyntax},
+		{name: "reason model", in: "version: 1\nreason:\n  model: claude-sonnet-5-5\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-sonnet-5-5"}, wantErr: nil},
+		{name: "reason flow", in: "version: 1\nreason: {model: claude-opus-5-5-20261101}\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-opus-5-5-20261101"}, wantErr: nil},
+		{name: "reason empty mapping", in: "version: 1\nreason: {}\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+		{name: "reason null", in: "version: 1\nreason:\n", want: Default(), wantErr: ErrNotMapping},
+		{name: "reason scalar", in: "version: 1\nreason: claude-opus-5-5\n", want: Default(), wantErr: ErrNotMapping},
+		{name: "reason unknown key", in: "version: 1\nreason:\n  temperature: 0\n", want: Default(), wantErr: ErrUnknownKey},
+		{name: "reason duplicate model", in: "version: 1\nreason:\n  model: claude-a\n  model: claude-b\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "duplicate reason", in: "version: 1\nreason: {model: claude-a}\nreason: {model: claude-b}\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "model not claude", in: "version: 1\nreason:\n  model: gpt-5\n", want: Default(), wantErr: ErrModel},
+		{name: "model upper case", in: "version: 1\nreason:\n  model: claude-Opus\n", want: Default(), wantErr: ErrModel},
+		{name: "model with space", in: "version: 1\nreason:\n  model: \"claude-opus 5\"\n", want: Default(), wantErr: ErrModel},
+		{name: "model number", in: "version: 1\nreason:\n  model: 5\n", want: Default(), wantErr: ErrModel},
+		{name: "model too long", in: "version: 1\nreason:\n  model: claude-" + strings.Repeat("a", 61) + "\n", want: Default(), wantErr: ErrModel},
 		{name: "oversize", in: "version: 1\n" + strings.Repeat("#", MaxBytes), want: Default(), wantErr: ErrTooLarge},
 	}
 
@@ -129,6 +143,9 @@ func TestParseErrorsDoNotQuote(t *testing.T) {
 		"list":          "- " + planted + "\n",
 		"bad indent":    "version: 1\n  " + planted + ": x\n",
 		"oversize":      "version: 1\n# " + strings.Repeat(planted, MaxBytes/len(planted)+1) + "\n",
+		"reason key":    "version: 1\nreason:\n  " + planted + ": x\n",
+		"reason model":  "version: 1\nreason:\n  model: " + planted + "\n",
+		"reason scalar": "version: 1\nreason: " + planted + "\n",
 	}
 
 	for name, in := range inputs {
@@ -184,5 +201,24 @@ func TestParseFailOn(t *testing.T) {
 		if diff := cmp.Diff(tc.want, result{Sev: sev, Err: err}, cmpopts.EquateErrors()); diff != "" {
 			t.Errorf("ParseFailOn(%q) mismatch (-want +got):\n%s", tc.in, diff)
 		}
+	}
+}
+
+// reason.model is held to the pattern pack.Decode checks, or a config could
+// name a model that every pack then fails on.
+func TestModelPatternIsPacks(t *testing.T) {
+	t.Parallel()
+
+	for _, m := range []string{
+		"claude-opus-5-5", "claude-a", "claude-opus-5-5-20261101", "claude-3.5", "claude-", "claude-A",
+		"claude-opus 5", "gpt-5", "xclaude-a", "claude-a\n", "claude-" + strings.Repeat("a", 60), "claude-" + strings.Repeat("a", 61),
+	} {
+		if got, want := modelPattern.MatchString(m), pack.ValidModel(m); got != want {
+			t.Errorf("%q: config accepts %v, pack accepts %v", m, got, want)
+		}
+	}
+
+	if !pack.ValidModel(DefaultModel) {
+		t.Errorf("DefaultModel %q fails pack.ValidModel", DefaultModel)
 	}
 }
