@@ -146,6 +146,9 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	return exit(outcome.Blocks(), err, stderr)
 }
 
+// reasonTimeout bounds one reason run, retries included.
+const reasonTimeout = 11 * time.Minute
+
 // reasonCmd asks the model about a pack and writes model.json. A model that
 // does not answer still writes model.json, marked unavailable, and exits 0
 // (D6); a bad flag, a missing key or a bad pack exits 2 and writes nothing.
@@ -171,6 +174,12 @@ func reasonCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 
 	log := slog.New(slog.NewTextHandler(stderr, nil))
 	provider := func(model string) reason.Provider { return reason.NewAnthropic(env.Key(), model, log) }
+
+	// The job's timeout is 15 minutes, and three 5-minute attempts with their
+	// waits can pass it. Stopping at 11 leaves time to write model.json, marked
+	// unavailable with the class timeout, and to upload it.
+	ctx, cancel := context.WithTimeout(ctx, reasonTimeout)
+	defer cancel()
 
 	err = app.Reason(ctx, app.ReasonOptions{Pack: *packFile, Out: *out, Provider: provider}, stdout)
 
