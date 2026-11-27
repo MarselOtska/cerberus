@@ -417,3 +417,15 @@ func (p Pack) Encode() ([]byte, error) {
 
 	return buf.Bytes(), nil
 }
+
+// HasFile reports whether the pack holds the content of the file at path.
+// A model finding must name one of these.
+func (p Pack) HasFile(path string) bool {
+	for _, f := range p.Files {
+		if f.Path.Raw() == path {
+			return true
+		}
+	}
+
+	return false
+}
