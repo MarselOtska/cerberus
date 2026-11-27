@@ -1,8 +1,9 @@
 name: cerberus review
 
 # The reusable review, split by privilege as ADR 0003 lays out. Analyze reads
-# the pull request and holds no secret; Report reads only Analyze's artifact
-# and runs no pull request code. The tool is built from cerberus-ref, never
+# the pull request and holds no secret; Reason holds only the model key and
+# reads only Analyze's pack; Report reads only Analyze's artifact and runs no
+# pull request code. The tool is built from cerberus-ref, never
 # from the pull request, so a change cannot rewrite the scanner that reviews
 # it. The workflow file itself still comes from the caller's ref, which is the
 # limit ADR 0004 records (D1).
@@ -20,6 +21,12 @@ on:
           cannot choose the tool that reviews it.
         type: string
         required: true
+    secrets:
+      anthropic-api-key:
+        description: >-
+          The Anthropic API key for the Reason job. Without it Reason is
+          skipped and the review is the deterministic rules alone.
+        required: false
 
 permissions: {}
 
@@ -31,9 +38,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      # Audit first records the real egress (github.com, the Go proxy and
-      # checksum database, PyPI for zizmor, the OSV bucket) so the allowlist
-      # for block mode, which comes in S11, is built from what ran.
+      # Audit records the real egress (github.com, the Go proxy and checksum
+      # database, PyPI for zizmor, the OSV bucket). Analyze stays in audit:
+      # pipx and go install reach hosts that change with each release, and it
+      # holds no secret to send anywhere. It moves to block mode once its
+      # allowlist is taken from audit runs, not from guesses. Reason, which
+      # holds the model key, runs in block mode now.
       - name: Harden runner
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
@@ -124,12 +134,27 @@ jobs:
         working-directory: tool
         run: go build -trimpath -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus
 
+      # The title and body are the pull request author's words, so they reach
+      # the tool as files written from the environment, never spliced into
+      # the script.
+      - name: Write the pull request text
+        shell: bash
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          mkdir "$RUNNER_TEMP/pr-text" "$RUNNER_TEMP/pack"
+          printf '%s' "$PR_TITLE" > "$RUNNER_TEMP/pr-text/title"
+          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-text/body"
+
       # Exit 1 means findings blocked the change. That is the Report job's
       # verdict to give, from the trace, so Analyze passes it on; only an
       # error (2) stops here. The SHAs come in through the environment, never
       # spliced into the script. FORK is true for a fork's pull request,
       # including one whose fork was deleted; the trace records it and the
       # poster refuses a trace whose flag does not match the pull request.
+      # --pack writes the context Reason reads, every secret gitleaks found
+      # masked before it leaves this job (T8).
       - name: Scan
         shell: bash
         env:
@@ -140,7 +165,8 @@ jobs:
           set +e
           "$RUNNER_TEMP/cerberus" scan --dir pr --base "$BASE_SHA" --head "$HEAD_SHA" \
             --trace "$RUNNER_TEMP/trace" --require-sandbox --osv-db "$RUNNER_TEMP/osv-db" \
-            --fork="$FORK"
+            --fork="$FORK" --pack "$RUNNER_TEMP/pack/pack.json" \
+            --pr-title-file "$RUNNER_TEMP/pr-text/title" --pr-body-file "$RUNNER_TEMP/pr-text/body"
           code=$?
           set -e
           if [ "$code" -gt 1 ]; then
@@ -154,6 +180,15 @@ jobs:
         with:
           name: cerberus-analyze
           path: ${{ runner.temp }}/trace
+          retention-days: 1
+          if-no-files-found: error
+
+      # Its own artifact, so Reason downloads the pack and nothing else.
+      - name: Upload the pack
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cerberus-pack
+          path: ${{ runner.temp }}/pack/pack.json
           retention-days: 1
           if-no-files-found: error
 
@@ -177,10 +212,120 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # Reason comes in S11: permissions {}, the model key as its only secret,
-  # and harden-runner in block mode with the model host as the only egress.
-  # It reads pack.json from Analyze's artifact and uploads the model's
-  # findings for Report to verify.
+  # Reason asks the model for findings the rules may have missed (ADR 0005).
+  # It holds the model key and no other secret, reads only the pack, and
+  # never checks out the pull request. Its output is an artifact that Report
+  # does not read yet; S12 verifies it against the diff before any of it is
+  # shown. A fork's pull request and a Dependabot one never get the key, so
+  # the job does not run for them.
+  reason:
+    name: reason
+    needs: analyze
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # contents: read is for checking out the tool, which lives in a private
+    # repository. The token is handed to checkout only; the step that holds
+    # the model key has no token in its environment.
+    permissions:
+      contents: read
+    steps:
+      # Block mode: every host below is one a step of this job needs, and the
+      # model host is the only one outside GitHub and Go.
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: block
+          allowed-endpoints: >
+            github.com:443
+            api.github.com:443
+            raw.githubusercontent.com:443
+            release-assets.githubusercontent.com:443
+            objects.githubusercontent.com:443
+            go.dev:443
+            dl.google.com:443
+            proxy.golang.org:443
+            sum.golang.org:443
+            storage.googleapis.com:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+            api.anthropic.com:443
+          # github.com, api.github.com: checkout of the tool.
+          # raw.githubusercontent.com, release-assets and objects: setup-go's
+          #   version manifest and Go downloads from actions/go-versions.
+          # go.dev, dl.google.com: setup-go's fallback download of Go.
+          # proxy.golang.org, sum.golang.org, storage.googleapis.com: the
+          #   module proxy, the checksum database and the proxy's zip storage.
+          # results-receiver, *.blob.core.windows.net: download-artifact and
+          #   upload-artifact.
+          # api.anthropic.com: the model.
+
+      # The secret is read through the environment and only its presence is
+      # passed on. Without it every later step is skipped and the job passes.
+      - name: Look for the model key
+        id: key
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.anthropic-api-key }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::No anthropic-api-key secret, so Reason is skipped."
+          fi
+
+      - name: Check out Cerberus
+        if: steps.key.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ inputs.cerberus-repository }}
+          ref: ${{ inputs.cerberus-ref }}
+          path: tool
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up Go
+        if: steps.key.outputs.present == 'true'
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: tool/go.mod
+          cache: false
+
+      - name: Build Cerberus
+        if: steps.key.outputs.present == 'true'
+        working-directory: tool
+        run: go build -trimpath -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus
+
+      - name: Download the pack
+        if: steps.key.outputs.present == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cerberus-pack
+          path: ${{ runner.temp }}/pack
+
+      # A model that does not answer is not a failure: model.json says it was
+      # unavailable and why, and the review goes on without it (D6). Only a
+      # pack that does not decode, or a broken run, exits non-zero.
+      - name: Reason
+        if: steps.key.outputs.present == 'true'
+        shell: bash
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.anthropic-api-key }}
+        run: |
+          mkdir "$RUNNER_TEMP/reason"
+          "$RUNNER_TEMP/cerberus" reason --pack "$RUNNER_TEMP/pack/pack.json" \
+            --out "$RUNNER_TEMP/reason/model.json"
+
+      - name: Upload the model's findings
+        if: steps.key.outputs.present == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cerberus-reason
+          path: ${{ runner.temp }}/reason/model.json
+          retention-days: 1
+          if-no-files-found: error
 
   report:
     name: report
