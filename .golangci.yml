@@ -70,7 +70,6 @@ linters:
           allow:
             - $gostd
             - github.com/MarselOtska/cerberus/internal/review
-            - github.com/MarselOtska/cerberus/internal/verify
             - github.com/MarselOtska/cerberus/internal/decide
             # render holds the one escaper that the terminal and the posted
             # comments share (threat T10); it imports only internal/review.
@@ -81,6 +80,28 @@ linters:
           deny:
             - pkg: github.com/MarselOtska/cerberus/internal/reason
               desc: report consumes verified findings only; raw model output stops at verify
+            - pkg: github.com/MarselOtska/cerberus/internal/verify
+              desc: app runs Verify and hands report plain review.Finding values
+        # Verify decides which model findings a reader sees (threat T3). It
+        # reads model.json and the pack and returns findings: no I/O, no
+        # network, no third-party code. An explicit allowlist, like
+        # domain-is-pure, because $gostd lets os, net and syscall through.
+        verify-is-pure:
+          list-mode: strict
+          files:
+            - "**/internal/verify/**"
+            - "!$test"
+          allow:
+            - bytes
+            - encoding/json
+            - errors
+            - io
+            - regexp
+            - strconv
+            - strings
+            - unicode/utf8
+            - github.com/MarselOtska/cerberus/internal/pack
+            - github.com/MarselOtska/cerberus/internal/review
         # Reason holds the model key and nothing else: no forge client, no
         # GitHub API, no path to the publishing code (threat T3).
         reason-cannot-write:
@@ -210,6 +231,12 @@ linters:
       # Reason fences PR text in the user message, and writes the model's
       # strings, which are about PR text, into model.json for Verify.
       - path: (^|/)internal/reason/(message|result)\.go$
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
+      # Verify compares the model's paths and quotes with the pack's text and
+      # returns line numbers and drop reasons; no text leaves match.go.
+      - path: (^|/)internal/verify/match\.go$
         linters:
           - forbidigo
         text: Untrusted\.Raw
