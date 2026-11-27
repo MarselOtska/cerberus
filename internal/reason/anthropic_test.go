@@ -323,14 +323,29 @@ func TestCancelledWaitStops(t *testing.T) {
 func TestRetryAfter(t *testing.T) {
 	t.Parallel()
 
+	now := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
+	date := func(d time.Duration) string { return now.Add(d).Format(http.TimeFormat) }
+
 	tests := map[string]time.Duration{
 		"": defaultRetryAfter, "x": defaultRetryAfter, "-1": defaultRetryAfter,
 		"0": time.Millisecond, "4": 4 * time.Second, "61": maxRetryAfter,
+		date(7 * time.Second): 7 * time.Second, date(-time.Hour): time.Millisecond,
+		date(time.Hour): maxRetryAfter, "Fri, 27 Nov 2026 09:00:07": defaultRetryAfter,
 	}
 
 	for in, want := range tests {
-		if got := retryAfter(in); got != want {
+		if got := retryAfter(in, now); got != want {
 			t.Errorf("retryAfter(%q) = %v, want %v", in, got, want)
 		}
+	}
+}
+
+// TestNoProxy: the key is not routed through a proxy set in the environment.
+func TestNoProxy(t *testing.T) {
+	t.Parallel()
+
+	tr, ok := NewAnthropic("k", "m", nil).http.Transport.(*http.Transport)
+	if !ok || tr.Proxy != nil {
+		t.Errorf("transport %T has a proxy function", NewAnthropic("k", "m", nil).http.Transport)
 	}
 }

@@ -69,7 +69,7 @@ func newAnthropic(key, model string, log *slog.Logger, opts ...option) *Anthropi
 	a := &Anthropic{
 		key: key, model: model, url: messagesURL, log: log,
 		http: &http.Client{
-			Transport:     nil,
+			Transport:     directTransport(),
 			CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect },
 			Jar:           nil,
 			Timeout:       attemptTimeout,
@@ -83,6 +83,20 @@ func newAnthropic(key, model string, log *slog.Logger, opts ...option) *Anthropi
 	}
 
 	return a
+}
+
+// directTransport is the default transport without a proxy: HTTPS_PROXY on a
+// runner would otherwise route the key through that proxy.
+func directTransport() *http.Transport {
+	t, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return &http.Transport{Proxy: nil, ForceAttemptHTTP2: true}
+	}
+
+	c := t.Clone()
+	c.Proxy = nil
+
+	return c
 }
 
 type (
@@ -199,7 +213,7 @@ func (a *Anthropic) attempt(ctx context.Context, body []byte) (Response, time.Du
 	case len(data) > maxResponse:
 		return Response{}, -1, &Error{Class: ClassInvalidOutput, Status: resp.StatusCode, Type: "", RequestID: id}
 	case resp.StatusCode != http.StatusOK:
-		return statusError(resp, data, id)
+		return statusError(resp, data, id, a.now())
 	}
 
 	return success(data, id)
@@ -247,7 +261,7 @@ func success(data []byte, id string) (Response, time.Duration, error) {
 
 // statusError reads an error response. Only error.type, the spend-limit code
 // and the request ID are kept; the message is dropped unread.
-func statusError(resp *http.Response, data []byte, id string) (Response, time.Duration, error) {
+func statusError(resp *http.Response, data []byte, id string, now time.Time) (Response, time.Duration, error) {
 	var e apiError
 	_ = json.Unmarshal(data, &e)
 
@@ -264,7 +278,7 @@ func statusError(resp *http.Response, data []byte, id string) (Response, time.Du
 		if e.Error.Details.ErrorCode == "enforced_spend_limit_reached" {
 			err.Class = ClassSpendLimit
 		} else {
-			wait = retryAfter(resp.Header.Get("retry-after"))
+			wait = retryAfter(resp.Header.Get("retry-after"), now)
 		}
 	case http.StatusInternalServerError, 529:
 		err.Class, wait = ClassOverloaded, 0
@@ -281,20 +295,26 @@ func statusError(resp *http.Response, data []byte, id string) (Response, time.Du
 	return Response{}, wait, err
 }
 
-// retryAfter reads retry-after in seconds, capped at a minute; a missing or
-// unreadable value waits five seconds.
-func retryAfter(v string) time.Duration {
-	n, err := strconv.Atoi(strings.TrimSpace(v))
-	if err != nil || n < 0 {
+// retryAfter reads retry-after as seconds or as an HTTP date, capped at a
+// minute; a missing or unreadable value waits five seconds.
+func retryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+
+	var d time.Duration
+
+	if n, err := strconv.Atoi(v); err == nil && n >= 0 {
+		d = time.Duration(n) * time.Second
+	} else if t, err := http.ParseTime(v); err == nil {
+		d = max(t.Sub(now), 0)
+	} else {
 		return defaultRetryAfter
 	}
 
-	d := time.Duration(n) * time.Second
 	if d > maxRetryAfter {
 		return maxRetryAfter
 	}
 
-	if d == 0 {
+	if d < time.Millisecond {
 		return time.Millisecond
 	}
 
