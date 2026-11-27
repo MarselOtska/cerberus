@@ -2,7 +2,7 @@
 
 A security gate for pull requests in repositories that coding agents work on.
 
-**Status:** pre-alpha. The CLI runs the deterministic agent-file rules and the workflow scanners on a local repository. The GitHub Action and the model step do not exist yet.
+**Status:** pre-alpha. The CLI runs the deterministic agent-file rules and the workflow scanners on a local repository, and the reusable workflow reviews pull requests. The model step asks for findings but nothing shows them yet; that comes with verification (S12).
 
 Cerberus checks a pull request for poisoned agent instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor` rules, skills, MCP configs), hidden Unicode, unsafe GitHub workflows, secrets, and risky dependency or MCP additions. It runs as a GitHub Action or a CLI.
 
@@ -11,7 +11,7 @@ Cerberus checks a pull request for poisoned agent instructions (`AGENTS.md`, `CL
 Cerberus runs as three jobs, and each job holds only what it needs:
 
 1. **Analyze** has no secrets. It runs deterministic rules and wraps zizmor, actionlint, gitleaks and osv-scanner.
-2. **Reason** has the model API key, no tools, and a GITHUB_TOKEN with no permissions (`permissions: {}`), never passed to a step. The model reads a packed context.
+2. **Reason** has the model API key and no tools. Its GITHUB_TOKEN can only read contents, and only checkout is handed it, to fetch the tool's source. The model reads a packed context.
 3. **Report** has the GitHub write token and no model key. It posts only findings that passed verification.
 
 Verification is cite-or-drop: every model finding must quote text that exists verbatim in the diff, or it is dropped before anything is posted. Pull requests from forks get no model step at all; they get the deterministic checks only.
@@ -25,6 +25,30 @@ On a private repository, a fork's pull request needs these settings under Settin
 - "Run workflows from fork pull requests": on.
 - "Send write tokens to workflows from fork pull requests": off.
 - "Send secrets and variables to workflows from fork pull requests": off.
+
+## Enabling the model step
+
+The Reason job runs only when the repository has an `ANTHROPIC_API_KEY` secret (Settings, Secrets and variables, Actions) and the caller passes it on, as `.github/workflows/cerberus.yml` does:
+
+```yaml
+    uses: ./.github/workflows/review.yml
+    secrets:
+      anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+Without the secret the job passes with a notice and the review is the deterministic rules alone. It never runs for a pull request from a fork or one opened by Dependabot.
+
+The model is `claude-opus-5-5` unless `.cerberus.yaml` on the base branch names another:
+
+```yaml
+version: 1
+reason:
+  model: claude-opus-5-5
+```
+
+What is sent: the pull request's title and body, the diff of each changed file, and the deterministic findings' rule IDs, severities, paths and lines, cut to 80,000 tokens, with every secret gitleaks found in the change masked first. A secret that appears only in the title or body is not masked. Nothing else from the repository is sent, and no tool is offered to the model.
+
+Cost: with Claude Opus 5.5 a typical pull request costs about $0.14, and a full context with a full answer about $0.66 per attempt. There is no daily cap yet. The model's answer is uploaded as the `cerberus-reason` artifact and is not shown on the pull request until verification exists (ADR 0005).
 
 ## Security goal
 

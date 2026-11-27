@@ -4,7 +4,7 @@ Cerberus reads text an attacker wrote and decides whether a pull request is safe
 
 ## What Cerberus promises
 
-Injection in a pull request cannot suppress a deterministic finding, cannot read a secret, and cannot make Cerberus write anything that was not checked against the real diff. Cerberus does not promise that the model cannot be fooled: the model can only add findings, never remove them (ADR 0005, planned for S11).
+Injection in a pull request cannot suppress a deterministic finding, cannot read a secret, and cannot make Cerberus write anything that was not checked against the real diff. Cerberus does not promise that the model cannot be fooled: the model can only add findings, never remove them (ADR 0005).
 
 ## Assets
 
@@ -21,8 +21,8 @@ Cerberus runs as three jobs with split privileges (ADR 0003):
 | Job | Holds | Reads | Never |
 |---|---|---|---|
 | Analyze | `contents: read` | the base and head trees, the diff | holds a secret, runs PR code or scripts |
-| Reason | the model key | `pack.json` from Analyze | holds a `GITHUB_TOKEN`, checks out code, gets a tool |
-| Report | the write token | `pack.json`, `llm.json` | holds the model key, checks out PR code |
+| Reason | the model key; a `GITHUB_TOKEN` with `contents: read`, handed to checkout only | `pack.json` from Analyze | hands its token to the model step, checks out PR code, gets a tool |
+| Report | the write token | the trace; `model.json` from S12 | holds the model key, checks out PR code |
 
 Everything that crosses a boundary is untrusted: the pull request (title, body, files, commit messages, images), the artifacts between jobs, scanner output, and a trace file given to `cerberus replay`. In Go, text from a pull request is `review.Untrusted`; only the sanitizer path calls `Raw()`, and a lint rule enforces it (`.golangci.yml`, forbidigo).
 
@@ -34,23 +34,28 @@ Status says what holds in the code on the date of this document. "Planned" names
 
 - **Vector:** text in the PR title, body, comments, code comments or images that tells the model the change is safe.
 - **Mitigation:** deterministic rules never depend on the model. The model's output can only add findings; it is checked against the diff (cite-or-drop) and cannot lower a verdict. Any failed read fails the scan instead of being read as "no findings".
-- **Status today:** rules and scanners only, no model call yet.
+- **Status today:** the model is asked, and nothing reads its answer yet.
   - `internal/decide/decide.go:49` decides from findings and the threshold alone.
+  - `internal/reason/reason.go:119` `Review` returns candidate findings in `model.json`; Report does not read that artifact, so no model output can reach the verdict or a comment until Verify exists (ADR 0005).
+  - `internal/reason/message.go:50` fences every pull request string with a 128-bit nonce, drawn again if the pack holds it; the system prompt says fenced text is data.
+  - `internal/reason/output.go` `ParseOutput` decodes the answer strictly: closed objects, known categories and severities, paths in the pack, capped fields, at most 50 findings (`output.go:17`).
   - `internal/app/scan.go` `scanTrees.err` fails the scan when any tree read failed, because a failed tree answers "not found" (T1).
   - `internal/imagetext/` reads text hidden in image metadata so rules can see it.
-- **Planned:** ADR 0005 and the model call in S11; `internal/verify` cite-or-drop in S12.
+- **Planned:** `internal/verify` cite-or-drop and the model's findings in Report (S12).
 
 ### T2: injection exfiltrates secrets
 
 - **Vector:** a "comment and control" prompt that asks the model or a tool to print or send a token.
 - **Mitigation:** the Reason job has `permissions: {}` and no `GITHUB_TOKEN`, no checkout and no tools. The model key is never in the model's context. Egress from Reason is limited to the model host with harden-runner. The Analyze job, which runs the scanners, holds no secret at all.
-- **Status today:** no job holds a secret beyond its job token. Analyze's token is read-only, and Analyze hands it to one `git fetch` of the base commit, through the environment, before any process derived from the pull request runs (`review.yml:68`).
-  - `.github/workflows/review.yml:24` sets `permissions: {}`; Analyze (`:31`) gets `contents: read` only, and every checkout sets `persist-credentials: false`.
-  - Report now holds the write token: `contents: read`, `pull-requests: write` and `checks: write` (`review.yml:196`). Only the "Report and post" step (`:250`) has `GITHUB_TOKEN` in its environment, and it runs only for a same-repository pull request not opened by Dependabot. checkout, setup-go and download-artifact are also handed the job's token for their own reads; none of them runs pull request code. For a fork's pull request GitHub hands the job a read-only token whatever it asks for; the fork poster (`post-fork.yml:50`, called by `cerberus-fork.yml:40`) holds the same three permissions plus `actions: read`, and never runs the fork's code.
+- **Status today:** no job holds a secret beyond its job token. Analyze's token is read-only, and Analyze hands it to one `git fetch` of the base commit, through the environment, before any process derived from the pull request runs (`review.yml:78`).
+  - `.github/workflows/review.yml:31` sets `permissions: {}`; Analyze (`:38`) gets `contents: read` only, and every checkout sets `persist-credentials: false`.
+  - Report now holds the write token: `contents: read`, `pull-requests: write` and `checks: write` (`review.yml:341`). Only the "Report and post" step (`:395`) has `GITHUB_TOKEN` in its environment, and it runs only for a same-repository pull request not opened by Dependabot. checkout, setup-go and download-artifact are also handed the job's token for their own reads; none of them runs pull request code. For a fork's pull request GitHub hands the job a read-only token whatever it asks for; the fork poster (`post-fork.yml:50`, called by `cerberus-fork.yml:40`) holds the same three permissions plus `actions: read`, and never runs the fork's code.
   - `internal/config/github.go:38` redacts the token in every string, Go-syntax and slog form of the config, and the client's errors name a method, a path template and a status, never a URL GitHub sent back (`internal/forge/github/client.go:91`).
-  - harden-runner runs in audit mode in both jobs (`review.yml:40`, `:204`) to record the real egress first.
-  - Reason is not built; `review.yml:180` marks where it goes. `.golangci.yml:86` already denies it `internal/forge`, `internal/report` and go-github.
-- **Planned:** Reason with the model key and harden-runner in block mode (S11); `internal/reason` (S11).
+  - Reason (`review.yml:221`) runs only for a same-repository pull request not opened by Dependabot. The model key is in the environment of two steps: one that checks it is set and passes on only that (`:267`), and `cerberus reason` (`:311`). The job's token has `contents: read` (`:232`), because the tool's repository is private; only checkout is handed it, and the reason step has no token in its environment. Reason never checks out the pull request and runs no tool.
+  - Reason runs harden-runner in block mode (`review.yml:240`); outside GitHub, the Go toolchain and the artifact store, its only allowed host is `api.anthropic.com`. Analyze and Report stay in audit mode (`:50`, `:349`) until their allowlists are taken from audit runs.
+  - `internal/config/anthropic.go:42` is the only reader of `ANTHROPIC_API_KEY`, and redacts it in every printed form; the client sends it only to `https://api.anthropic.com/v1/messages` and refuses redirects (`internal/reason/anthropic.go:22`, `:73`).
+  - `.golangci.yml:86` denies `internal/reason` `internal/forge`, `internal/report`, go-github and `os/exec`, and a second rule lets it link only the standard library, `internal/pack` and `internal/review`.
+- **Limit:** the token Reason's checkout uses could read this repository's contents if a step leaked it. It cannot write. A public tool repository would let Reason drop to `permissions: {}`.
 
 ### T3: Cerberus's comment becomes an attack
 
@@ -61,23 +66,25 @@ Status says what holds in the code on the date of this document. "Planned" names
   - `internal/report/attack_test.go` renders a hostile corpus through every output and parses it with goldmark.
   - Posting goes through `internal/forge/github`, which the depguard rule `forge-is-stdlib-only` (`.golangci.yml:102`) limits to the standard library and `internal/review`. The only bodies sent are the ones `internal/report` built: `internal/app/post.go:180` plans with `report.PlanComments` and `report.InlineComments`, and `:233` builds the check run from `report.NewCheckRun`, or `report.ForkCheckRun` for a fork's pull request.
   - Only the bot's own comments are updated, deleted or resolved; a summary marker in a stranger's comment is ignored (`internal/report/lifecycle.go`, tested in `internal/app/post_test.go`).
-- **Planned:** model text always in a code span (S12, D3).
+- **Planned:** model text always in a code span (S12, D3). Report does not read `model.json` yet, so no model text reaches a comment.
 
 ### T4: poisoned artifacts in the workflow_run poster
 
 - **Vector:** a fork PR uploads crafted `pack.json` or `llm.json` for the poster that runs with a write token in the base repository.
 - **Mitigation:** fixed artifact names, a strict schema, size caps, nothing executed, and PR code never checked out in the poster.
-- **Status today:** the one artifact Cerberus passes between jobs is the trace, and Report reads it only through the replay checks.
+- **Status today:** Report reads one artifact, the trace, and only through the replay checks. Analyze also uploads `cerberus-pack`, which only Reason reads, and Reason uploads `cerberus-reason`, which nothing reads yet.
+  - `internal/pack/decode.go:40` decodes `pack.json` strictly: at most 2 MiB (`:16`), format 1, full-length SHAs, a model name that matches the config's pattern, no unknown fields, no trailing data. `FuzzDecode` exercises it. A pack that fails writes no `model.json` and exits 2.
+  - The poster never reads `cerberus-pack` or `cerberus-reason`; it downloads `cerberus-analyze` only.
   - `internal/app/replay.go:30` caps a trace at 300 MiB and fails closed above it.
   - `internal/app/replay.go:225` treats a missing or null key as a forgery, not as "the scanners found nothing".
   - `internal/app/report.go:43` runs `verifyTrace` (`replay.go:93`), the same checks as `cerberus replay`, before it writes the SARIF log or the summary; a trace that fails writes nothing (testscript `55`).
-  - With `--post`, `internal/app/post.go:76` binds the run before anything is written: the trace's head must equal `--head-sha`, and the pull request, read from the API, must be at that head, on this repository and, with `--head-repo`, from that head repository, which must still exist (`:95`). The trace's fork flag, which Analyze sets with `scan --fork` (`review.yml:138`), must match whether the pull request's head repository is another than its base (`post.go:100`). A mismatch exits 2 with no file written and nothing posted; a pull request that is no longer open gets nothing posted (`internal/app/post_test.go`).
+  - With `--post`, `internal/app/post.go:76` binds the run before anything is written: the trace's head must equal `--head-sha`, and the pull request, read from the API, must be at that head, on this repository and, with `--head-repo`, from that head repository, which must still exist (`:95`). The trace's fork flag, which Analyze sets with `scan --fork` (`review.yml:163`), must match whether the pull request's head repository is another than its base (`post.go:100`). A mismatch exits 2 with no file written and nothing posted; a pull request that is no longer open gets nothing posted (`internal/app/post_test.go`).
   - A fork's passing result is posted as a `neutral` check run, titled as coming from a run whose workflow the fork could edit, and its summary comment says so in one sentence (`internal/report/checkrun.go:72`, `comment.go:123`). A failing result stays `failure`. Only a same-repository pull request, whose workflow is the base branch's, can show `success`.
   - `.github/workflows/cerberus-fork.yml:13` is the `workflow_run` caller. It runs from the default branch and builds the tool from `github.sha`, the default branch's tip (`:41`), and passes the event's head SHA and head repository to `post-fork.yml`, which never checks out the fork.
-  - The pull request number reaches the poster as the `cerberus-pr` artifact (`review.yml:164`), because `workflow_run` lists no pull request for a fork. `post-fork.yml:103` requires a regular file of at most 16 bytes holding one decimal number, and a head repository that is not empty; the number only picks which pull request to look up, and the API check above decides whether to post.
-  - `.github/workflows/review.yml:227` and `.github/workflows/post-fork.yml:83` download the fixed artifact name `cerberus-analyze`; neither job checks out the pull request, and the tool is built from `cerberus-ref`.
+  - The pull request number reaches the poster as the `cerberus-pr` artifact (`review.yml:199`), because `workflow_run` lists no pull request for a fork. `post-fork.yml:103` requires a regular file of at most 16 bytes holding one decimal number, and a head repository that is not empty; the number only picks which pull request to look up, and the API check above decides whether to post.
+  - `.github/workflows/review.yml:372` and `.github/workflows/post-fork.yml:83` download the fixed artifact name `cerberus-analyze`; neither job checks out the pull request, and the tool is built from `cerberus-ref`.
 - **Limit:** the checks prove the findings match what the trace says the change was, and that the trace is for the pull request's head commit, not that the trace is that commit's real content. A fork controls the workflow file of its own run, so it can upload a forged but self-consistent trace for its own head and suppress findings on its own pull request; it cannot post to another pull request or on another commit. The poster does not bind the trace's base commit to the pull request's: a base branch moves, so a correct trace would be refused after every merge to it, and a fork that forges the findings can forge a matching base too. The real fix is a required-workflow ruleset (S18), under which GitHub runs the Cerberus workflow from the base repository and ignores the fork's copy, so the trace comes from a run the fork cannot edit. Until then, the `neutral` conclusion keeps a forged pass from showing as `success`, and a reviewer has to read a fork's findings with that in mind. download-artifact also unpacks the whole archive before the 300 MiB cap applies, so a crafted archive can fill the runner's disk; that ends only the one job, which has a timeout, but the poster now holds a write token for that job's duration.
-- **Planned:** `pack.json` and `llm.json` (S11).
+- **Planned:** Report reads `model.json` through the same strict decoding and Verify (S12).
 
 ### T5: the pull request disables Cerberus
 
@@ -87,7 +94,7 @@ Status says what holds in the code on the date of this document. "Planned" names
   - `internal/rules/run.go:18` takes CODEOWNERS from the base tree only.
   - `internal/app/config.go:22` reads `.cerberus.yaml` from the base tip only; a change to it in the head has no effect on the verdict (testscript `52`). A config that does not parse, or a symlink or submodule in its place, fails the scan.
   - `internal/gitrepo/tree.go:186` `RegularFile` never follows a symlink and reports a failed read as an error, not as a missing file.
-  - `.github/workflows/cerberus.yml:23` builds the tool from the base SHA, so a pull request cannot change the scanner or the rules that review it (`review.yml:89`, `:212`).
+  - `.github/workflows/cerberus.yml:23` builds the tool from the base SHA, so a pull request cannot change the scanner or the rules that review it (`review.yml:99`, `:357`; Reason builds it the same way, `:284`).
 - **Planned:** AGT-008 flags PR edits to `.cerberus.yaml` and the workflow (S15).
 - **Limit (D1):** on `pull_request`, GitHub runs the workflow file from the PR head. A pull request from a branch of the same repository can edit or delete the Cerberus workflow, and that run then does whatever the edited file says. Reading config from the base branch does not stop this. The supported fix is a repository or organization ruleset that makes the Cerberus workflow a required workflow: GitHub then runs the version from the ruleset's source, and the edited file in the PR is not used. A repository without that ruleset relies on code review of workflow changes. Fork PRs cannot use secrets on `pull_request`, but they can still edit the workflow file in the same way, so the ruleset matters for them too.
 
@@ -108,7 +115,7 @@ Status says what holds in the code on the date of this document. "Planned" names
 - **Status today:**
   - `.github/workflows/ci.yml` pins every action by SHA and runs govulncheck.
   - `.github/workflows/ci.yml:147` runs `pinact run --check`, which fails on any action or remote reusable workflow not pinned to a full commit SHA; `just workflows` runs it too.
-  - `review.yml:100`, `:221` and `post-fork.yml:76` turn the setup-go cache off, so no run restores a cache entry another pull request wrote.
+  - `review.yml:110`, `:294`, `:366` and `post-fork.yml:76` turn the setup-go cache off, so no run restores a cache entry another pull request wrote.
   - `internal/report/sarif.go` writes SARIF in-house instead of adding go-sarif and its dependencies to the job that holds the write token (ADR 0007).
   - The config parser adds one YAML library with no dependencies of its own (ADR 0004).
   - `internal/forge/github` is written on `net/http` instead of go-github, so the job that holds the write token links no third-party code for it (ADR 0008); S10 added no module dependency.
@@ -126,7 +133,10 @@ Status says what holds in the code on the date of this document. "Planned" names
   - Scanners have a timeout and an output cap (`internal/scanners/sandbox/sandbox.go:43-47`).
   - The GitHub client reads at most 40 pages of 25 for any list, 1000 items, and fails the run above that, instead of planning against a partial list (`internal/forge/github/client.go:56`, `:61`). It caps a response body at 8 MiB (`:52`, `:372`) and a request at 30 s (`:44`). The page size is 25 so a page fits the cap: a comment is at most 65536 characters of at most 4 bytes each, so 25 of them are at most 6.25 MiB of text, where a page of 100 could reach 25 MiB.
   - A rate-limited response (403 or 429 with `Retry-After`, or 403 with `x-ratelimit-remaining: 0`) is retried once, after at most 60 s (`client.go:270`, `:301`); nothing else is retried, so a run cannot loop on GitHub.
-- **Planned:** token budget and the cost cap (S11); partial review verdict (S12, D6).
+  - `internal/pack/pack.go:33` cuts the model's context to 80,000 tokens, whole files first, and lists what it left out. `internal/reason/reason.go:19` asks for at most 16,000 output tokens, and the client reads at most 4 MiB of answer (`anthropic.go:30`).
+  - The model client tries at most three times (`anthropic.go:31`): after a 429 with `retry-after`, capped at 60 s, or a 500 or 529 after 2 s and 8 s. A spend-limit 429, an auth error and a timeout are not retried. Each attempt has a 5-minute timeout, and the job has 15 minutes.
+  - A run costs about $0.66 at most per attempt with Claude Opus 5.5 ($4 and $20 per million input and output tokens, a full pack and a full answer), and about $0.14 for a typical pull request with 20,000 tokens in and 3,000 out (ADR 0005).
+- **Planned:** a daily cost cap; partial review verdict (S12, D6).
 
 ### T9: code leaves the network
 
@@ -134,8 +144,10 @@ Status says what holds in the code on the date of this document. "Planned" names
 - **Mitigation:** a zero-egress mode with a local model, and secret masking before every send and every output.
 - **Status today:**
   - `internal/scanners/secrets.go:942` `MaskLines` and `:955` `MaskFindings` replace every secret gitleaks finds, in findings and in traces.
-  - No code is sent anywhere yet.
-- **Planned:** masking in the context pack (S11); zero-egress docs (S13).
+  - `internal/pack/pack.go:169` masks every secret gitleaks found in each diff, the title and the body before the pack is cut to its budget, so a cut cannot leave half a secret unmasked. `internal/app/scan.go` refuses `--pack` with `--no-scanners`, since nothing would be masked (`internal/app/pack.go:19`).
+  - The diff leaves the network only to Anthropic, only from Reason, and only when the repository has set the `anthropic-api-key` secret; without it Reason skips every step after the check. A fork's pull request is never sent.
+  - The pull request's title and body are masked with the secrets gitleaks found in the change; gitleaks does not scan the title and body themselves, so a secret that appears only there is sent as written.
+- **Planned:** zero-egress docs (S13).
 
 ### T10: deceptive Unicode in Cerberus's own report
 
