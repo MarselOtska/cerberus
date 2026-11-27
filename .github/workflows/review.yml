@@ -183,8 +183,14 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-      # Its own artifact, so Reason downloads the pack and nothing else.
+      # Its own artifact, so Reason downloads the pack and nothing else. It
+      # is uploaded only when Reason runs, on the same condition, so a fork's
+      # or Dependabot's pull request text is not kept for a job that never
+      # reads it.
       - name: Upload the pack
+        if: >-
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          github.event.pull_request.user.login != 'dependabot[bot]'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cerberus-pack
@@ -226,14 +232,18 @@ jobs:
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
-    # contents: read is for checking out the tool, which lives in a private
-    # repository. The token is handed to checkout only; the step that holds
-    # the model key has no token in its environment.
+    # contents: read is for checking out the tool. GITHUB_TOKEN reads only
+    # the repository that runs the workflow, so this works where the tool's
+    # repository runs its own review; a consumer's run pays for it with read
+    # access to the consumer's own code, which Reason does not need. The
+    # token is handed to checkout only; the step that holds the model key has
+    # no token in its environment.
     permissions:
       contents: read
     steps:
-      # Block mode: every host below is one a step of this job needs, and the
-      # model host is the only one outside GitHub and Go.
+      # Block mode: every host below is one a step of this job needs. Outside
+      # GitHub, the Go toolchain and the artifact store, the model host is the
+      # only one; the GitHub and artifact hosts can still be written to.
       - name: Harden runner
         uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
         with:
@@ -248,19 +258,41 @@ jobs:
             dl.google.com:443
             proxy.golang.org:443
             sum.golang.org:443
-            storage.googleapis.com:443
             results-receiver.actions.githubusercontent.com:443
-            *.blob.core.windows.net:443
+            productionresultssa0.blob.core.windows.net:443
+            productionresultssa1.blob.core.windows.net:443
+            productionresultssa2.blob.core.windows.net:443
+            productionresultssa3.blob.core.windows.net:443
+            productionresultssa4.blob.core.windows.net:443
+            productionresultssa5.blob.core.windows.net:443
+            productionresultssa6.blob.core.windows.net:443
+            productionresultssa7.blob.core.windows.net:443
+            productionresultssa8.blob.core.windows.net:443
+            productionresultssa9.blob.core.windows.net:443
+            productionresultssa10.blob.core.windows.net:443
+            productionresultssa11.blob.core.windows.net:443
+            productionresultssa12.blob.core.windows.net:443
+            productionresultssa13.blob.core.windows.net:443
+            productionresultssa14.blob.core.windows.net:443
+            productionresultssa15.blob.core.windows.net:443
+            productionresultssa16.blob.core.windows.net:443
+            productionresultssa17.blob.core.windows.net:443
+            productionresultssa18.blob.core.windows.net:443
+            productionresultssa19.blob.core.windows.net:443
             api.anthropic.com:443
           # github.com, api.github.com: checkout of the tool.
           # raw.githubusercontent.com, release-assets and objects: setup-go's
           #   version manifest and Go downloads from actions/go-versions.
           # go.dev, dl.google.com: setup-go's fallback download of Go.
-          # proxy.golang.org, sum.golang.org, storage.googleapis.com: the
-          #   module proxy, the checksum database and the proxy's zip storage.
-          # results-receiver, *.blob.core.windows.net: download-artifact and
-          #   upload-artifact.
+          # proxy.golang.org, sum.golang.org: the module proxy, which serves
+          #   zips itself, and the checksum database.
+          # results-receiver, productionresultssa0-19: download-artifact and
+          #   upload-artifact, and the artifact store's own accounts only, not
+          #   every Azure storage account.
           # api.anthropic.com: the model.
+          # github.com, api.github.com and the artifact accounts can be
+          # written to with a token, so they are sinks too; the key is read
+          # only by the binary built from the base branch.
 
       # The secret is read through the environment and only its presence is
       # passed on. Without it every later step is skipped and the job passes.
