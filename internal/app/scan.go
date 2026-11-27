@@ -144,7 +144,7 @@ func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer)
 		return 0, fmt.Errorf("head: %w", err)
 	}
 
-	tr, err := collect(ctx, repo, baseOID, headOID, opt)
+	tr, err := collect(ctx, repo, baseOID, headOID, opt, pr)
 	if err != nil {
 		return 0, err
 	}
@@ -156,10 +156,7 @@ func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer)
 	}
 
 	if opt.Pack != "" {
-		in := tr.pack
-		in.Title, in.Body = pr.title, pr.body
-
-		if err := writePack(opt.Pack, pack.Build(in)); err != nil {
+		if err := writePack(opt.Pack, pack.Build(tr.pack)); err != nil {
 			return 0, err
 		}
 	}
@@ -173,8 +170,8 @@ func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer)
 
 // collect reads the change, runs the scanners and the rules over it and
 // decides. The trees are closed when it returns, after their errors have been
-// checked.
-func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, opt ScanOptions) (trace, error) {
+// checked. pr is the pull request's text, empty without --pack.
+func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, opt ScanOptions, pr prText) (trace, error) {
 	diff, parsed, commits, texts, err := readChange(ctx, repo, baseOID, headOID)
 	if err != nil {
 		return trace{}, err
@@ -207,7 +204,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 
 	// The scanners read the trees themselves: reads.json records what the rules
 	// asked, and replay gets the scanners' results from their own trace file.
-	scanned, err := runScanners(ctx, opt, parsed, texts, trees.start, trees.head)
+	scanned, err := runScanners(ctx, opt, parsed, withPRText(texts, pr), trees.start, trees.head)
 	if err != nil {
 		// A failed tree read makes a scanner see a file as missing; the tree's
 		// own error says why, such as a blob over the cap.
@@ -250,7 +247,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		// The findings are masked and withheld already; Build masks the
 		// hunks, the paths and the pull request's text with the same secrets.
 		pack: pack.Input{
-			Diff: parsed, Title: review.NewUntrusted(""), Body: review.NewUntrusted(""), Findings: findings,
+			Diff: parsed, Title: pr.title, Body: pr.body, Findings: findings,
 			Secrets: scanned.Secrets, Withheld: scanned.Withheld, BaseSHA: baseOID, HeadSHA: headOID,
 			Model: cfg.Model, BudgetTokens: 0,
 		},

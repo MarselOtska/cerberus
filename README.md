@@ -46,7 +46,7 @@ reason:
   model: claude-opus-5-5
 ```
 
-What is sent: the pull request's title and body, the diff of each changed file, and the deterministic findings' rule IDs, severities, paths and lines, cut to 80,000 tokens, with every secret gitleaks found in the change masked first. A secret that appears only in the title or body is not masked. Nothing else from the repository is sent, and no tool is offered to the model.
+What is sent: the pull request's title and body, the diff of each changed file, and the deterministic findings' rule IDs, severities, paths and lines, cut to 80,000 tokens, with every secret gitleaks found in the change, the title or the body masked first. Nothing else from the repository is sent, and no tool is offered to the model.
 
 Cost: with Claude Opus 5.5 a typical pull request costs about $0.14, and a full context with a full answer about $0.66 per attempt. There is no daily cap yet. The model's answer is uploaded as the `cerberus-reason` artifact and is not shown on the pull request until verification exists (ADR 0005).
 

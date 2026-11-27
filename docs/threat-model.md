@@ -146,7 +146,7 @@ Status says what holds in the code on the date of this document. "Planned" names
   - `internal/scanners/secrets.go:942` `MaskLines` and `:955` `MaskFindings` replace every secret gitleaks finds, in findings and in traces.
   - `internal/pack/pack.go:169` masks every secret gitleaks found in each diff, the title and the body before the pack is cut to its budget, so a cut cannot leave half a secret unmasked. `internal/app/scan.go` refuses `--pack` with `--no-scanners`, since nothing would be masked (`internal/app/pack.go:19`).
   - The diff leaves the network only to Anthropic, only from Reason, and only when the repository has set the `anthropic-api-key` secret; without it Reason skips every step after the check. A fork's pull request is never sent.
-  - The pull request's title and body are masked with the secrets gitleaks found in the change; gitleaks does not scan the title and body themselves, so a secret that appears only there is sent as written.
+  - gitleaks scans the pull request's title and body with the change, so a secret that appears only there is masked in the pack like one in the diff. A leak found there is a finding and fails the gate.
 - **Planned:** zero-egress docs (S13).
 
 ### T10: deceptive Unicode in Cerberus's own report

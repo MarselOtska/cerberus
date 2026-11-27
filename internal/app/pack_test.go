@@ -12,6 +12,7 @@ import (
 
 	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/pack"
+	"github.com/MarselOtska/cerberus/internal/review"
 )
 
 // TestScanWritesPack: the pack holds the change, the pull request's text and
@@ -53,6 +54,45 @@ func TestScanWritesPack(t *testing.T) {
 
 	if info, err := os.Stat(opt.Pack); err != nil || info.Mode().Perm() != 0o600 {
 		t.Errorf("pack.json mode = %v, %v; want 0600", info.Mode().Perm(), err)
+	}
+}
+
+// TestScanMasksPRText: a secret that is only in the title or the body, not in
+// the change, is found by gitleaks and masked in the pack (T9).
+func TestScanMasksPRText(t *testing.T) {
+	t.Parallel()
+
+	inTitle, inBody := fakeSecret(t), fakeSecret(t)
+	dir := t.TempDir()
+	opt := scanOptions(agentRepo(t), fakeTools(t, "zizmor", "actionlint"))
+	opt.Pack = filepath.Join(dir, "pack.json")
+	opt.PRTitleFile, opt.PRBodyFile = filepath.Join(dir, "title"), filepath.Join(dir, "body")
+	writeTestFile(t, dir, "title", []byte("Use "+inTitle))
+	writeTestFile(t, dir, "body", []byte("The key is "+inBody+" for now."))
+
+	var out bytes.Buffer
+	if _, err := Scan(t.Context(), opt, &out); err != nil {
+		t.Fatalf("Scan: %v", err)
+	}
+
+	data, err := os.ReadFile(opt.Pack)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, s := range []string{inTitle, inBody} {
+		if bytes.Contains(data, []byte(s)) || strings.Contains(out.String(), s) {
+			t.Errorf("a secret from the pull request's text was not masked:\n%s\n%s", data, out.String())
+		}
+	}
+
+	p, err := pack.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("Decode: %v", err)
+	}
+
+	if p.Title.Raw() != "Use "+review.Redacted || p.Body.Raw() != "The key is "+review.Redacted+" for now." {
+		t.Errorf("title %q, body %q; want both masked", p.Title.Raw(), p.Body.Raw())
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 	"os"
 	"syscall"
 
+	"github.com/MarselOtska/cerberus/internal/changeset"
 	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/review"
 )
@@ -87,6 +88,26 @@ func readPRFile(path string, limit int64) (review.Untrusted, error) {
 	}
 
 	return review.NewUntrusted(string(data)), nil
+}
+
+// withPRText adds the pull request's title and body to the texts the scanners
+// read, so gitleaks finds a secret there and the pack masks it before it
+// leaves Analyze (T9). The rules do not read them: the trace does not hold the
+// pull request's text, so replay would not take the path the scan took. A
+// leak gitleaks finds there is in the scanners' trace like any other.
+func withPRText(texts []changeset.Text, pr prText) []changeset.Text {
+	out := make([]changeset.Text, 0, 2+len(texts))
+
+	for _, t := range []changeset.Text{
+		{Path: changeset.PathTitle, Content: pr.title},
+		{Path: changeset.PathBody, Content: pr.body},
+	} {
+		if t.Content.Len() > 0 {
+			out = append(out, t)
+		}
+	}
+
+	return append(out, texts...)
 }
 
 // writePack writes the pack to path, a new file.
