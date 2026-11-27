@@ -1,6 +1,7 @@
 package verify_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -293,5 +294,64 @@ func checkCaps(t *testing.T, r verify.Result) {
 		if f.StartLine < 1 || f.EndLine < f.StartLine || f.Quote.Len() == 0 || f.Path.Len() == 0 {
 			t.Fatalf("accepted a finding outside the caps: lines %d-%d", f.StartLine, f.EndLine)
 		}
+	}
+}
+
+// TestDecodeResultAtTheCap: a result of exactly MaxResult bytes is read; one
+// byte more is not (the rejects table covers that side).
+func TestDecodeResultAtTheCap(t *testing.T) {
+	t.Parallel()
+
+	valid := encode(t, wireResult())
+	padded := bytes.Join([][]byte{valid, bytes.Repeat([]byte(" "), verify.MaxResult-len(valid))}, nil)
+
+	if _, err := verify.DecodeResult(padded); err != nil {
+		t.Errorf("DecodeResult of %d bytes: %v", len(padded), err)
+	}
+
+	if _, err := verify.DecodeResult(append(padded, ' ')); !errors.Is(err, verify.ErrMalformed) {
+		t.Errorf("DecodeResult of %d bytes = %v, want ErrMalformed", len(padded)+1, err)
+	}
+}
+
+// TestDecodeResultAtTheFieldCaps: each value sits exactly on a cap Reason
+// applies and is read; the rejects table has the values one past.
+func TestDecodeResultAtTheFieldCaps(t *testing.T) {
+	t.Parallel()
+
+	const maxLine = 1 << 30
+
+	path := strings.Repeat("a", 512)
+	fifty := make([]any, 50)
+
+	for i := range fifty {
+		fifty[i] = wireFinding()
+	}
+
+	tests := []struct {
+		name string
+		in   map[string]any
+	}{
+		{"dropped at the line cap", with(func(m map[string]any) { m["dropped_invalid"] = maxLine })},
+		{"50 findings", with(func(m map[string]any) { m["findings"] = fifty })},
+		{"usage at the line cap", with(func(m map[string]any) {
+			m["usage"] = map[string]any{"input_tokens": maxLine, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}
+		})},
+		{"path of 512 bytes", withFinding(func(f map[string]any) { f["path"] = path })},
+		{"lines at the cap", withFinding(func(f map[string]any) { f["start_line"], f["end_line"] = maxLine, maxLine })},
+		{"title of 80 runes", withFinding(func(f map[string]any) { f["title"] = strings.Repeat("é", 80) })},
+		{"injection path of 512 bytes", with(func(m map[string]any) {
+			m["injection_suspected"] = map[string]any{"value": true, "path": path, "quote": ""}
+		})},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := verify.DecodeResult(encode(t, tc.in)); err != nil {
+				t.Errorf("DecodeResult: %v", err)
+			}
+		})
 	}
 }

@@ -35,5 +35,14 @@ workflows:
 secrets:
     gitleaks dir . --redact --no-banner
 
+# Mutation testing of the cite-or-drop and verdict code (gremlins, Apache-2.0).
+# Each threshold sits just under the efficacy measured in S12: verify 91.6%,
+# decide 87.5% (its two live mutants are equivalent). One worker, because
+# parallel workers time out on a busy machine and those mutants count for
+# nothing. About 95 seconds, so not part of check; mutation.yml runs it nightly.
+mutate:
+    go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 90 ./internal/verify
+    go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 85 ./internal/decide
+
 # The same checks CI runs, in the same order.
 check: fmt-check lint test vuln caps workflows secrets
