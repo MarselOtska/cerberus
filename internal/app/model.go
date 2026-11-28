@@ -38,6 +38,9 @@ const (
 	noteNoKey  = "The model review did not run: no API key is set."
 	noteFork   = "The model review did not run: fork pull requests get no model review."
 	noteNotRun = "The model review did not run; this review covers the deterministic rules only."
+	// noteRejected: pack.json or model.json was missing, could not be read,
+	// failed its strict decode, or names another commit than the trace.
+	noteRejected = "The model output was rejected and not used; this review covers the deterministic rules only."
 )
 
 // modelReview is what the model review adds to a report: the findings that
@@ -57,7 +60,10 @@ func ModelSkipValid(s string) bool {
 
 // reviewModel reads pack.json and model.json, which come from other jobs and
 // so are untrusted (T4), and keeps the model findings Verify can prove for
-// the trace's head commit. Any error stops Report before it writes anything.
+// the trace's commits. Model flags that do not fit together are an error. A
+// model input that cannot be read, fails its decode or names other commits
+// is rejected whole: the review is partial and covers the rules only, as a
+// broken model review must never cost the deterministic one (D6).
 func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 	switch {
 	case opt.ModelSkipped != "":
@@ -72,31 +78,12 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 		return modelReview{}, fmt.Errorf("report: %w", ErrModelFlags)
 	}
 
-	packData, err := readHostile(opt.Pack, pack.MaxInput)
+	out, invalid, err := readModel(opt, v)
 	if err != nil {
-		return modelReview{}, fmt.Errorf("report: pack: %w", err)
-	}
-
-	p, err := pack.Decode(bytes.NewReader(packData))
-	if err != nil {
-		return modelReview{}, fmt.Errorf("report: %w", err)
-	}
-
-	modelData, err := readHostile(opt.Model, verify.MaxResult)
-	if err != nil {
-		return modelReview{}, fmt.Errorf("report: model result: %w", err)
-	}
-
-	res, err := verify.DecodeResult(modelData)
-	if err != nil {
-		return modelReview{}, fmt.Errorf("report: %w", err)
-	}
-
-	out, err := verify.Verify(verify.Input{
-		Result: res, Pack: p, Head: v.head, Base: v.base, Changed: v.changed, Deterministic: v.findings,
-	})
-	if err != nil {
-		return modelReview{}, fmt.Errorf("report: %w", err)
+		// The error names only Cerberus's own checks, but which one failed
+		// changes nothing the reader can act on, so the note is fixed.
+		//nolint:nilerr // a rejected model input is a partial review, not an error (D6).
+		return modelReview{findings: nil, notes: []string{noteRejected}, asked: true}, nil
 	}
 
 	if out.Status != verify.StatusOK {
@@ -104,11 +91,45 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 		return modelReview{findings: nil, notes: []string{"The model review failed (" + out.ErrorClass + "); this review covers the deterministic rules only."}, asked: true}, nil
 	}
 
-	return modelReview{findings: out.Findings, notes: []string{modelCounts(out, res.DroppedInvalid)}, asked: true}, nil
+	return modelReview{findings: out.Findings, notes: []string{modelCounts(out, invalid)}, asked: true}, nil
 }
 
-// verifyWithModel verifies the trace and then adds the model review, so
-// neither a bad trace nor a bad model input writes anything.
+// readModel reads, decodes and verifies pack.json and model.json, and
+// returns what Verify kept and how many findings Reason dropped as invalid.
+func readModel(opt ReportOptions, v verified) (verify.Outcome, int, error) {
+	packData, err := readHostile(opt.Pack, pack.MaxInput)
+	if err != nil {
+		return verify.Outcome{}, 0, fmt.Errorf("pack: %w", err)
+	}
+
+	p, err := pack.Decode(bytes.NewReader(packData))
+	if err != nil {
+		return verify.Outcome{}, 0, fmt.Errorf("pack: %w", err)
+	}
+
+	modelData, err := readHostile(opt.Model, verify.MaxResult)
+	if err != nil {
+		return verify.Outcome{}, 0, fmt.Errorf("model result: %w", err)
+	}
+
+	res, err := verify.DecodeResult(modelData)
+	if err != nil {
+		return verify.Outcome{}, 0, fmt.Errorf("model result: %w", err)
+	}
+
+	out, err := verify.Verify(verify.Input{
+		Result: res, Pack: p, Head: v.head, Base: v.base, Changed: v.changed, Deterministic: v.findings,
+	})
+	if err != nil {
+		return verify.Outcome{}, 0, fmt.Errorf("verify: %w", err)
+	}
+
+	return out, res.DroppedInvalid, nil
+}
+
+// verifyWithModel verifies the trace and then adds the model review. A bad
+// trace or model flags that do not fit write nothing; a bad model input
+// leaves a partial review of the rules.
 func verifyWithModel(ctx context.Context, opt ReportOptions) (verified, error) {
 	v, err := verifyTrace(ctx, opt.Trace)
 	if err != nil {

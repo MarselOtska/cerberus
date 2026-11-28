@@ -9,8 +9,10 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +21,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/MarselOtska/cerberus/internal/decide"
+	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/reason"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/verify"
@@ -172,10 +175,59 @@ func TestReportModelPartial(t *testing.T) {
 	}
 }
 
-// TestReportModelRefused: a model input that does not fit, or does not
-// belong to this trace, stops Report before it writes anything.
-func TestReportModelRefused(t *testing.T) {
+// TestReportModelFlags: model flags that do not fit together stop Report
+// before it writes anything.
+func TestReportModelFlags(t *testing.T) {
 	t.Parallel()
+
+	run := newModelRun(t, readmeAnswer, "")
+
+	tests := []struct {
+		name string
+		opt  ReportOptions
+	}{
+		{"pack alone", ReportOptions{Pack: run.pack}},
+		{"model alone", ReportOptions{Model: run.model}},
+		{"skipped with model", ReportOptions{Pack: run.pack, Model: run.model, ModelSkipped: SkipNoKey}},
+		{"unknown skip", ReportOptions{ModelSkipped: "later"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			out := t.TempDir()
+			tc.opt.Trace, tc.opt.Summary, tc.opt.SARIF = run.trace, filepath.Join(out, "summary.md"), filepath.Join(out, "cerberus.sarif")
+
+			var stdout bytes.Buffer
+
+			if _, err := Report(t.Context(), tc.opt, &stdout); !errors.Is(err, ErrModelFlags) {
+				t.Fatalf("Report = %v, want ErrModelFlags", err)
+			}
+
+			entries, rerr := os.ReadDir(out)
+			check(t, rerr)
+
+			if stdout.Len() != 0 || len(entries) != 0 {
+				t.Errorf("wrote %d files and %d bytes of stdout", len(entries), stdout.Len())
+			}
+		})
+	}
+}
+
+// rejectedCase is a pack.json and model.json pair that readModel rejects.
+type rejectedCase struct {
+	name string
+	opt  ReportOptions
+	// why is the error readModel rejects the input with; nil for any.
+	why error
+}
+
+// rejectedInputs builds, next to a passing run, every way a model input is
+// rejected: missing, unreadable, too large, failing its decode, or naming
+// other commits than the trace.
+func rejectedInputs(t *testing.T) (modelRun, []rejectedCase) {
+	t.Helper()
 
 	run := newModelRun(t, readmeAnswer, "")
 
@@ -194,42 +246,91 @@ func TestReportModelRefused(t *testing.T) {
 	garbage := filepath.Join(dir, "garbage.json")
 	check(t, os.WriteFile(garbage, []byte(`{"format":1,"format":1}`), 0o600))
 
-	tests := []struct {
-		name    string
-		opt     ReportOptions
-		wantErr error
-	}{
-		{"pack alone", ReportOptions{Pack: run.pack}, ErrModelFlags},
-		{"model alone", ReportOptions{Model: run.model}, ErrModelFlags},
-		{"skipped with model", ReportOptions{Pack: run.pack, Model: run.model, ModelSkipped: SkipNoKey}, ErrModelFlags},
-		{"unknown skip", ReportOptions{ModelSkipped: "later"}, ErrModelFlags},
-		{"other head", ReportOptions{Pack: run.pack, Model: other}, verify.ErrHeadMismatch},
-		{"other pack", ReportOptions{Pack: otherPack, Model: other}, verify.ErrHeadMismatch},
-		{"symlink", ReportOptions{Pack: run.pack, Model: link}, nil},
-		{"too large", ReportOptions{Pack: run.pack, Model: big}, errTooLarge},
-		{"duplicate key", ReportOptions{Pack: run.pack, Model: garbage}, verify.ErrMalformed},
-		{"directory", ReportOptions{Pack: run.pack, Model: dir}, errNotRegular},
+	// The same pack and model, the pack naming another base commit.
+	packData, err := os.ReadFile(run.pack)
+	check(t, err)
+
+	baseKey := regexp.MustCompile(`"base_sha":"[0-9a-f]{40}"`)
+	if !baseKey.Match(packData) {
+		t.Fatal("pack.json has no base_sha")
 	}
+
+	otherBase := filepath.Join(dir, "other-base.json")
+	forged := baseKey.ReplaceAll(packData, []byte(`"base_sha":"`+strings.Repeat("e", 40)+`"`))
+	//nolint:gosec // G703: the path is a test's own temporary directory.
+	check(t, os.WriteFile(otherBase, forged, 0o600))
+
+	missing := filepath.Join(dir, "missing.json")
+
+	return run, []rejectedCase{
+		{"model for another head", ReportOptions{Pack: run.pack, Model: other}, verify.ErrHeadMismatch},
+		{"pack and model for another head", ReportOptions{Pack: otherPack, Model: other}, verify.ErrHeadMismatch},
+		{"pack for another base", ReportOptions{Pack: otherBase, Model: run.model}, verify.ErrBaseMismatch},
+		{"model missing", ReportOptions{Pack: run.pack, Model: missing}, fs.ErrNotExist},
+		{"pack missing", ReportOptions{Pack: missing, Model: run.model}, fs.ErrNotExist},
+		{"model a symlink", ReportOptions{Pack: run.pack, Model: link}, nil},
+		{"model too large", ReportOptions{Pack: run.pack, Model: big}, errTooLarge},
+		{"model fails decode", ReportOptions{Pack: run.pack, Model: garbage}, verify.ErrMalformed},
+		{"pack fails decode", ReportOptions{Pack: garbage, Model: run.model}, pack.ErrMalformed},
+		{"model a directory", ReportOptions{Pack: run.pack, Model: dir}, errNotRegular},
+	}
+}
+
+// TestReadModelRejects: each rejected input fails for its own reason, so the
+// report test below covers every route, not one route ten times.
+func TestReadModelRejects(t *testing.T) {
+	t.Parallel()
+
+	run, tests := rejectedInputs(t)
+
+	v, err := verifyTrace(t.Context(), run.trace)
+	check(t, err)
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, _, err := readModel(tc.opt, v); err == nil || (tc.why != nil && !errors.Is(err, tc.why)) {
+				t.Errorf("readModel = %v, want %v", err, tc.why)
+			}
+		})
+	}
+}
+
+// TestReportModelRejected: a pack.json or model.json that is missing, cannot
+// be read, fails its decode or names other commits is not used, and the
+// rules' review is still written, marked partial (S12 review M1, D6).
+func TestReportModelRejected(t *testing.T) {
+	t.Parallel()
+
+	run, tests := rejectedInputs(t)
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			out := t.TempDir()
-			tc.opt.Trace, tc.opt.Summary, tc.opt.SARIF = run.trace, filepath.Join(out, "summary.md"), filepath.Join(out, "cerberus.sarif")
+			sumPath := filepath.Join(out, "summary.md")
+			tc.opt.Trace, tc.opt.Summary, tc.opt.SARIF = run.trace, sumPath, filepath.Join(out, "cerberus.sarif")
 
 			var stdout bytes.Buffer
 
-			_, err := Report(t.Context(), tc.opt, &stdout)
-			if err == nil || (tc.wantErr != nil && !errors.Is(err, tc.wantErr)) {
-				t.Fatalf("Report = %v, want %v", err, tc.wantErr)
+			got, err := Report(t.Context(), tc.opt, &stdout)
+			check(t, err)
+
+			// readmeRepo's rules pass; the model's critical finding, which
+			// would advise, is not used.
+			if got != decide.Pass {
+				t.Errorf("outcome = %v, want pass", got)
 			}
 
-			entries, rerr := os.ReadDir(out)
-			check(t, rerr)
+			if s := stdout.String(); !strings.Contains(s, "note: "+noteRejected+"\n") || strings.Contains(s, "model/") {
+				t.Errorf("stdout:\n%s", s)
+			}
 
-			if stdout.Len() != 0 || len(entries) != 0 {
-				t.Errorf("wrote %d files and %d bytes of stdout", len(entries), stdout.Len())
+			sum, ok := readOptional(t, sumPath)
+			if !ok || strings.Contains(sum, "model/") {
+				t.Errorf("summary written %v:\n%s", ok, sum)
 			}
 		})
 	}
