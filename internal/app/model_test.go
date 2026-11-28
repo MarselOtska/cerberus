@@ -148,6 +148,11 @@ func TestReportModelPartial(t *testing.T) {
 			decide.Advise, noteFork,
 		},
 		{
+			"dependabot",
+			ReportOptions{Trace: traceDir, ModelSkipped: SkipDependabot},
+			decide.Advise, noteDependabot,
+		},
+		{
 			"not run",
 			ReportOptions{Trace: traceDir, ModelSkipped: SkipNotRun},
 			decide.Advise, noteNotRun,

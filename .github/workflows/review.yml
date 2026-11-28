@@ -459,6 +459,7 @@ jobs:
           REASON_SKIP: ${{ needs.reason.outputs.skip }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           if [ "$REASON_RAN" = true ] && [ -f "$RUNNER_TEMP/model-pack/pack.json" ] &&
             [ -f "$RUNNER_TEMP/model/model.json" ]; then
@@ -468,6 +469,8 @@ jobs:
             echo "skipped=not-run" >> "$GITHUB_OUTPUT"
           elif [ "$REASON_RESULT" = skipped ] && [ "$HEAD_REPO" != "$REPOSITORY" ]; then
             echo "skipped=fork" >> "$GITHUB_OUTPUT"
+          elif [ "$REASON_RESULT" = skipped ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then
+            echo "skipped=dependabot" >> "$GITHUB_OUTPUT"
           elif [ "$REASON_RESULT" = skipped ] || [ "$REASON_SKIP" = no-key ]; then
             echo "skipped=no-key" >> "$GITHUB_OUTPUT"
           else

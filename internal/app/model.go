@@ -22,22 +22,24 @@ import (
 // Why the model review did not run, as --model-skipped names it. The set is
 // closed: each has its own fixed sentence in the summary (D6).
 const (
-	SkipNoKey  = "no-key"
-	SkipFork   = "fork"
-	SkipNotRun = "not-run"
+	SkipNoKey      = "no-key"
+	SkipFork       = "fork"
+	SkipDependabot = "dependabot"
+	SkipNotRun     = "not-run"
 )
 
 // ErrModelFlags means the model flags do not fit together: --pack and
 // --model come as a pair, and --model-skipped, one of the closed set, comes
 // without them.
-var ErrModelFlags = errors.New("--pack and --model go together, and --model-skipped (no-key, fork or not-run) goes without them")
+var ErrModelFlags = errors.New("--pack and --model go together, and --model-skipped (no-key, fork, dependabot or not-run) goes without them")
 
 // The fixed sentences a partial review carries. They never name a model, a
 // path or anything the pull request wrote.
 const (
-	noteNoKey  = "The model review did not run: no API key is set."
-	noteFork   = "The model review did not run: fork pull requests get no model review."
-	noteNotRun = "The model review did not run; this review covers the deterministic rules only."
+	noteNoKey      = "The model review did not run: no API key is set."
+	noteFork       = "The model review did not run: fork pull requests get no model review."
+	noteDependabot = "The model review did not run: Dependabot pull requests get no API key."
+	noteNotRun     = "The model review did not run; this review covers the deterministic rules only."
 	// noteRejected: pack.json or model.json was missing, could not be read,
 	// failed its strict decode, or names another commit than the trace.
 	noteRejected = "The model output was rejected and not used; this review covers the deterministic rules only."
@@ -55,7 +57,7 @@ type modelReview struct {
 
 // ModelSkipValid reports whether s is one of the --model-skipped reasons.
 func ModelSkipValid(s string) bool {
-	return s == SkipNoKey || s == SkipFork || s == SkipNotRun
+	return s == SkipNoKey || s == SkipFork || s == SkipDependabot || s == SkipNotRun
 }
 
 // reviewModel reads pack.json and model.json, which come from other jobs and
@@ -165,6 +167,8 @@ func skipNote(reason string) string {
 		return noteNoKey
 	case SkipFork:
 		return noteFork
+	case SkipDependabot:
+		return noteDependabot
 	default:
 		return noteNotRun
 	}
