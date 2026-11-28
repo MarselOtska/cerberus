@@ -92,7 +92,9 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 		return modelReview{}, fmt.Errorf("report: %w", err)
 	}
 
-	out, err := verify.Verify(verify.Input{Result: res, Pack: p, Head: v.head, Deterministic: v.findings})
+	out, err := verify.Verify(verify.Input{
+		Result: res, Pack: p, Head: v.head, Base: v.base, Changed: v.changed, Deterministic: v.findings,
+	})
 	if err != nil {
 		return modelReview{}, fmt.Errorf("report: %w", err)
 	}

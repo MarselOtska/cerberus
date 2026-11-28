@@ -53,6 +53,8 @@ type replayInput struct {
 	// head is the commit the scan reviewed, which the poster binds to the
 	// pull request's head before it writes (T4).
 	head string
+	// base is the commit the scan diffed against.
+	base string
 }
 
 // verified is a trace that passed every check of verifyTrace.
@@ -61,6 +63,10 @@ type verified struct {
 	outcome  decide.Outcome
 	scanned  scanners.Report
 	head     string
+	// base and changed bind the model's pack to this trace: its base commit
+	// and the paths its diff changes.
+	base    string
+	changed []review.Untrusted
 	// fork is what the scan recorded; the poster checks it against the
 	// pull request.
 	fork bool
@@ -129,7 +135,15 @@ func verifyTrace(ctx context.Context, dir string) (verified, error) {
 		return verified{}, fmt.Errorf("replay: %s: %w", fileFindings, err)
 	}
 
-	return verified{findings: findings, outcome: outcome, scanned: scanned, head: ri.head, fork: ri.in.Fork, failOn: ri.failOn, notes: nil}, nil
+	changed := make([]review.Untrusted, 0, len(ri.in.Diff.Files))
+	for _, f := range ri.in.Diff.Files {
+		changed = append(changed, f.Path())
+	}
+
+	return verified{
+		findings: findings, outcome: outcome, scanned: scanned, head: ri.head, base: ri.base, changed: changed,
+		fork: ri.in.Fork, failOn: ri.failOn, notes: nil,
+	}, nil
 }
 
 // readTrace reads the six files Replay needs, within one budget. os.Root
@@ -224,7 +238,7 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 
 	in := rules.Input{Diff: parsed, Text: texts, Base: base, Head: head, Fork: meta.Fork}
 
-	return replayInput{in: in, failOn: failOn, head: meta.Head}, nil
+	return replayInput{in: in, failOn: failOn, head: meta.Head, base: meta.Base}, nil
 }
 
 // decodeScanners rebuilds the scanners' results from a trace, which is

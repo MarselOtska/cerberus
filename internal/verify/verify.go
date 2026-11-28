@@ -11,6 +11,10 @@ import (
 // commits. Nothing from the model is shown for a commit it did not read.
 var ErrHeadMismatch = errors.New("verify: the model result, the pack and the trace name different head commits")
 
+// ErrBaseMismatch means the pack and the trace name different base commits:
+// the pack's diffs are not the trace's diff.
+var ErrBaseMismatch = errors.New("verify: the pack and the trace name different base commits")
+
 // DropReason is why Verify dropped a model finding. The set is closed.
 type DropReason int
 
@@ -76,6 +80,15 @@ type Input struct {
 	Pack   pack.Pack
 	// Head is the head commit of the verified trace.
 	Head string
+	// Base is the base commit of the verified trace. When it and the pack's
+	// are both set they must be the same.
+	Base string
+	// Changed are the paths the trace's diff changes. A pack file that is
+	// not one of them is not read, so a model finding on it drops as
+	// ReasonPath: the pack cannot add text the trace's diff does not have.
+	// A pack path with a masked secret in it is not a changed path either,
+	// so findings on it drop too.
+	Changed []review.Untrusted
 	// Deterministic are the rule and scanner findings for the same commit.
 	Deterministic []review.Finding
 }
@@ -107,6 +120,10 @@ func Verify(in Input) (Outcome, error) {
 		return Outcome{}, ErrHeadMismatch
 	}
 
+	if in.Base != "" && in.Pack.BaseSHA != "" && in.Pack.BaseSHA != in.Base {
+		return Outcome{}, ErrBaseMismatch
+	}
+
 	out := Outcome{
 		Status:     in.Result.Status,
 		ErrorClass: in.Result.ErrorClass,
@@ -119,7 +136,7 @@ func Verify(in Input) (Outcome, error) {
 		return out, nil
 	}
 
-	src := newSource(in.Pack)
+	src := newSource(in.Pack, in.Changed)
 	det := newPlaces(in.Deterministic)
 	seen := newSeen()
 

@@ -23,19 +23,26 @@ type headLine struct {
 	text string
 }
 
-// source is the pack as Verify reads it: each file's head-side lines, in
-// order, and the title and body.
+// source is the pack as Verify reads it: each changed file's head-side
+// lines, in order, and the title and body.
 type source struct {
 	files map[string][]headLine
 	title string
 	body  string
 }
 
-func newSource(p pack.Pack) source {
+func newSource(p pack.Pack, changed []review.Untrusted) source {
 	s := source{files: make(map[string][]headLine, len(p.Files)), title: p.Title.Raw(), body: p.Body.Raw()}
 
+	inTrace := make(map[string]bool, len(changed))
+	for _, c := range changed {
+		inTrace[c.Raw()] = true
+	}
+
 	for _, f := range p.Files {
-		s.files[f.Path.Raw()] = headLines(f.Diff.Raw())
+		if path := f.Path.Raw(); inTrace[path] {
+			s.files[path] = headLines(f.Diff.Raw())
+		}
 	}
 
 	return s
