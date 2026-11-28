@@ -211,6 +211,10 @@ func (s source) check(f Finding) (int, DropReason) {
 func (s source) injection(inj Injection) (int, DropReason) {
 	path, quote := inj.Path.Raw(), normalize(inj.Quote.Raw())
 
+	if path == "" && quote == "" {
+		return 0, ReasonNoText
+	}
+
 	if path == pathTitle || path == pathBody {
 		return 0, s.inText(path, quote)
 	}
@@ -347,16 +351,16 @@ func (p places) covers(path review.Untrusted, start, end int) bool {
 	return false
 }
 
-// seen holds the model findings kept so far, to drop exact repeats.
+// seen holds the model findings kept so far, to drop repeats.
 type seen map[string]bool
 
 func newSeen() seen { return seen{} }
 
 // add records f and reports whether it is new: no earlier kept finding has
-// the same path, lines and quote.
+// the same path and quote. The range is left out: the same quote under
+// fifty ranges is one finding, not fifty that crowd out the rest.
 func (s seen) add(f Finding) bool {
-	key := strconv.Quote(f.Path.Raw()) + " " + strconv.Itoa(f.StartLine) + " " +
-		strconv.Itoa(f.EndLine) + " " + strconv.Quote(f.Quote.Raw())
+	key := strconv.Quote(f.Path.Raw()) + " " + strconv.Quote(normalize(f.Quote.Raw()))
 	if s[key] {
 		return false
 	}

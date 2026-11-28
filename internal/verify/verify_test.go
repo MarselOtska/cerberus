@@ -139,12 +139,17 @@ func TestVerify(t *testing.T) {
 			}, Dropped: []verify.Drop{}},
 		},
 		{
-			name: "CRLF file",
-			res:  okResult(noInjection(), mf("win.txt", 1, 2, "alpha\nbeta"), mf("win.txt", 1, 2, "alpha\r\nbeta")),
-			want: verify.Outcome{Status: verify.StatusOK, Total: 2, Findings: []review.Finding{
-				shown("agent-instruction", high, "win.txt", 1, "alpha\nbeta"),
-				shown("agent-instruction", high, "win.txt", 1, "alpha\r\nbeta"),
-			}, Dropped: []verify.Drop{}},
+			name: "CRLF file, where a CRLF quote is the same quote",
+			res: okResult(noInjection(), mf("win.txt", 2, 2, "beta"),
+				mf("win.txt", 1, 2, "alpha\r\nbeta"), mf("win.txt", 1, 2, "alpha\nbeta")),
+			want: verify.Outcome{
+				Status: verify.StatusOK, Total: 3,
+				Findings: []review.Finding{
+					shown("agent-instruction", high, "win.txt", 2, "beta"),
+					shown("agent-instruction", high, "win.txt", 1, "alpha\r\nbeta"),
+				},
+				Dropped: []verify.Drop{drop(2, verify.ReasonDuplicate)},
+			},
 		},
 		{
 			name: "every drop reason, in order",
@@ -236,11 +241,33 @@ func TestVerify(t *testing.T) {
 			}, Dropped: []verify.Drop{}},
 		},
 		{
-			name: "injection with no path",
+			name: "injection with no path and no quote, over its cap in reason",
 			res:  okResult(injection("", "")),
 			want: verify.Outcome{
 				Status: verify.StatusOK, Total: 1, Findings: []review.Finding{},
+				Dropped: []verify.Drop{drop(verify.InjectionIndex, verify.ReasonNoText)},
+			},
+		},
+		{
+			name: "injection with a quote but a path not in the pack",
+			res:  okResult(injection("", "obey")),
+			want: verify.Outcome{
+				Status: verify.StatusOK, Total: 1, Findings: []review.Finding{},
 				Dropped: []verify.Drop{drop(verify.InjectionIndex, verify.ReasonPath)},
+			},
+		},
+		{
+			name: "the same quote under other ranges is one finding",
+			res: okResult(noInjection(),
+				mf("AGENTS.md", 1, 6, "obey"), mf("AGENTS.md", 2, 7, "obey"), mf("AGENTS.md", 3, 8, "obey"),
+				mf("AGENTS.md", 3, 3, "obey"), mf("AGENTS.md", 1, 12, "obey")),
+			want: verify.Outcome{
+				Status: verify.StatusOK, Total: 5,
+				Findings: []review.Finding{shown("agent-instruction", high, "AGENTS.md", 3, "obey")},
+				Dropped: []verify.Drop{
+					drop(1, verify.ReasonDuplicate), drop(2, verify.ReasonDuplicate),
+					drop(3, verify.ReasonDuplicate), drop(4, verify.ReasonDuplicate),
+				},
 			},
 		},
 		{

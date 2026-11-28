@@ -27,13 +27,17 @@ const (
 	// ReasonMasked: the quote holds a masked secret, so it cannot be shown.
 	ReasonMasked
 	// ReasonDuplicate: a deterministic rule found the same place, or an
-	// earlier model finding is the same.
+	// earlier model finding has the same path and quote.
 	ReasonDuplicate
+	// ReasonNoText: the injection signal came with no path and no quote.
+	// Reason empties both when the path or the quote is over its cap, or the
+	// quote is empty, so the signal is counted rather than lost.
+	ReasonNoText
 )
 
 // Reasons lists every drop reason in the order the summary counts them.
 func Reasons() []DropReason {
-	return []DropReason{ReasonPath, ReasonLines, ReasonQuote, ReasonMasked, ReasonDuplicate}
+	return []DropReason{ReasonPath, ReasonLines, ReasonQuote, ReasonMasked, ReasonDuplicate, ReasonNoText}
 }
 
 // String is the reason's name in the summary: fixed Cerberus text.
@@ -49,6 +53,8 @@ func (r DropReason) String() string {
 		return "quote holds a masked secret"
 	case ReasonDuplicate:
 		return "duplicate"
+	case ReasonNoText:
+		return "no path or quote to check"
 	default:
 		return "unknown"
 	}
