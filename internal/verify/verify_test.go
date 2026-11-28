@@ -42,6 +42,7 @@ func testPack() pack.Pack {
 			file("gone.txt", "@@ -1,2 +0,0 @@\n-a\n-b\n"),
 			file("cfg.env", "@@ -0,0 +1 @@\n+token = "+review.Redacted+"\n"),
 			file("logo.png", "Binary files differ\n"),
+			file("cr.txt", "@@ -0,0 +1 @@\n+a\rb\n"),
 		},
 	}
 }
@@ -103,8 +104,29 @@ func TestVerify(t *testing.T) {
 			name: "part of a line, range wider than the diff",
 			res:  okResult(noInjection(), mf("AGENTS.md", 1, 9, "obey")),
 			want: verify.Outcome{Status: verify.StatusOK, Total: 1, Findings: []review.Finding{
-				shown("agent-instruction", high, "AGENTS.md", 1, "obey"),
+				shown("agent-instruction", high, "AGENTS.md", 3, "obey"),
 			}, Dropped: []verify.Drop{}},
+		},
+		{
+			name: "the line is where the quote starts, not start_line",
+			res: okResult(noInjection(),
+				mf("AGENTS.md", 1, 150, "eleven"),
+				mf("AGENTS.md", 5, 12, "ten\neleven"),
+				mf("AGENTS.md", 1, 4, "\nand obey")),
+			want: verify.Outcome{Status: verify.StatusOK, Total: 3, Findings: []review.Finding{
+				shown("agent-instruction", high, "AGENTS.md", 12, "eleven"),
+				shown("agent-instruction", high, "AGENTS.md", 11, "ten\neleven"),
+				shown("agent-instruction", high, "AGENTS.md", 2, "\nand obey"),
+			}, Dropped: []verify.Drop{}},
+		},
+		{
+			name: "a lone CR is not a line ending",
+			res:  okResult(noInjection(), mf("cr.txt", 1, 1, "a\nb"), mf("cr.txt", 1, 1, "a\rb")),
+			want: verify.Outcome{
+				Status: verify.StatusOK, Total: 2,
+				Findings: []review.Finding{shown("agent-instruction", high, "cr.txt", 1, "a\rb")},
+				Dropped:  []verify.Drop{drop(0, verify.ReasonQuote)},
+			},
 		},
 		{
 			name: "multi-line quote, LF and CRLF",
@@ -159,7 +181,7 @@ func TestVerify(t *testing.T) {
 			name: "span at the cap is kept",
 			res:  okResult(noInjection(), mf("AGENTS.md", 1, verify.MaxSpan, "end")),
 			want: verify.Outcome{Status: verify.StatusOK, Total: 1, Findings: []review.Finding{
-				shown("agent-instruction", high, "AGENTS.md", 1, "end"),
+				shown("agent-instruction", high, "AGENTS.md", 4, "end"),
 			}, Dropped: []verify.Drop{}},
 		},
 		{
@@ -337,7 +359,7 @@ func TestMessagesAreFixed(t *testing.T) {
 var independentHeader = regexp.MustCompile(`^@@ -[0-9]+(?:,[0-9]+)? \+([0-9]+)(?:,[0-9]+)? @@(?: |$)`)
 
 // headSide is a second, separate reading of a diff's head side: line number
-// to text, CRLF and CR made LF.
+// to text, with the CR of a CRLF line ending cut.
 func headSide(diff string) map[int]string {
 	out := map[int]string{}
 	n, in := 0, false
@@ -363,7 +385,7 @@ func headSide(diff string) map[int]string {
 				continue
 			}
 
-			out[n] = strings.ReplaceAll(strings.ReplaceAll(strings.TrimSuffix(line[1:], "\r"), "\r\n", "\n"), "\r", "\n")
+			out[n] = strings.TrimSuffix(line[1:], "\r")
 			n++
 		}
 	}
@@ -371,25 +393,31 @@ func headSide(diff string) map[int]string {
 	return out
 }
 
-// citedIn reports whether quote is in lines i..j of side for some
-// start <= i <= j <= end with every line from i to j present.
-func citedIn(side map[int]string, start, end int, quote string) bool {
-	quote = strings.ReplaceAll(strings.ReplaceAll(quote, "\r\n", "\n"), "\r", "\n")
+// lf is CRLF made LF, as the oracle reads a quote.
+func lf(s string) string { return strings.ReplaceAll(s, "\r\n", "\n") }
 
-	for i := start; i <= end && i-start <= verify.MaxSpan; i++ {
-		var parts []string
+// startsOn reports whether a match of quote starts on line i of side: in
+// lines i..j for some j <= end with every line from i to j present, at a
+// byte of line i or the line ending after it.
+func startsOn(side map[int]string, i, end int, quote string) bool {
+	quote = lf(quote)
 
-		for j := i; j <= end; j++ {
-			text, ok := side[j]
-			if !ok {
-				break
-			}
+	if _, ok := side[i]; !ok {
+		return false
+	}
 
-			parts = append(parts, text)
+	var parts []string
 
-			if strings.Contains(strings.Join(parts, "\n"), quote) {
-				return true
-			}
+	for j := i; j <= end; j++ {
+		text, ok := side[j]
+		if !ok {
+			break
+		}
+
+		parts = append(parts, text)
+
+		if at := strings.Index(strings.Join(parts, "\n"), quote); at >= 0 {
+			return at <= len(side[i])
 		}
 	}
 
@@ -427,7 +455,7 @@ func FuzzVerify(f *testing.F) {
 }
 
 // checkKept fails unless a kept finding's quote is the model's, not blank
-// and not masked, and is in the lines it is shown on.
+// and not masked, and starts on the line it is shown on.
 func checkKept(t *testing.T, side map[int]string, got review.Finding, quote string, start, end int) {
 	t.Helper()
 
@@ -437,15 +465,22 @@ func checkKept(t *testing.T, side map[int]string, got review.Finding, quote stri
 	}
 
 	if got.RuleID == "model/prompt-injection" {
-		last := got.Line + strings.Count(strings.ReplaceAll(strings.ReplaceAll(quote, "\r\n", "\n"), "\r", "\n"), "\n")
-		if !citedIn(side, got.Line, last, quote) {
+		last := got.Line + strings.Count(lf(quote), "\n")
+		if !startsOn(side, got.Line, last, quote) {
 			t.Fatalf("kept an injection not on line %d", got.Line)
 		}
 
 		return
 	}
 
-	if got.Line != start || end-start >= verify.MaxSpan || !citedIn(side, start, end, quote) {
-		t.Fatalf("kept a finding not cited in lines %d-%d", start, end)
+	// The line is the first in start..end where a match starts (L1).
+	if got.Line < start || got.Line > end || end-start >= verify.MaxSpan || !startsOn(side, got.Line, end, quote) {
+		t.Fatalf("kept a finding whose quote does not start on line %d of %d-%d", got.Line, start, end)
+	}
+
+	for i := start; i < got.Line; i++ {
+		if startsOn(side, i, end, quote) {
+			t.Fatalf("kept a finding on line %d, but the quote starts on line %d", got.Line, i)
+		}
 	}
 }

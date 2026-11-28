@@ -151,14 +151,18 @@ func number(s string) (int, string, bool) {
 	return n, s[end:], true
 }
 
-// normalize turns CRLF and lone CR into LF, so a file with Windows line
-// endings matches the quote the model gave.
+// normalize turns CRLF into LF, so a file with Windows line endings matches
+// the quote the model gave. A lone CR stays: it is not a line ending, and
+// turning it into one would let a quote show two lines the file does not
+// have.
 func normalize(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	return strings.ReplaceAll(s, "\r\n", "\n")
 }
 
 // check proves a model finding: the line it is shown on, or why it is
-// dropped.
+// dropped. The line is the first head line of the cited range that the
+// quote's match starts on, so it is a line of the diff, and an inline
+// comment lands on the quoted text rather than on start_line.
 func (s source) check(f Finding) (int, DropReason) {
 	path, quote := f.Path.Raw(), normalize(f.Quote.Raw())
 
@@ -193,11 +197,12 @@ func (s source) check(f Finding) (int, DropReason) {
 		return 0, r
 	}
 
-	if _, ok := find(inRange, quote); !ok {
+	n, ok := find(inRange, quote)
+	if !ok {
 		return 0, ReasonQuote
 	}
 
-	return f.StartLine, 0
+	return n, 0
 }
 
 // injection proves the injection signal: its quote anywhere on the head side
@@ -289,8 +294,8 @@ func findInRun(run []headLine, quote string) (int, bool) {
 
 		offsets[i] = b.Len()
 		// A CRLF line ends in "\r" before the "\n" the join adds: the pair
-		// is one line ending.
-		b.WriteString(normalize(strings.TrimSuffix(l.text, "\r")))
+		// is one line ending. A line holds no "\n", so nothing else changes.
+		b.WriteString(strings.TrimSuffix(l.text, "\r"))
 	}
 
 	at := strings.Index(b.String(), quote)
