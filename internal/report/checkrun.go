@@ -43,8 +43,9 @@ type Annotation struct {
 
 // NewCheckRun is the check run for findings with the outcome decide gave.
 // Pass is success, Advise is neutral and Fail, or any other value, is
-// failure. Annotations cover the findings on a line of a file, highest
-// severity first, at most MaxAnnotations.
+// failure. Annotations cover the findings on a line of a file in the
+// summary's order, at most MaxAnnotations, of which at most
+// MaxModelInlineComments are the model's.
 func NewCheckRun(findings []review.Finding, outcome decide.Outcome, notes ...string) CheckRun {
 	return newCheckRun(findings, outcome, false, notes)
 }
@@ -74,14 +75,20 @@ func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool, n
 		run.Title = "Cerberus: " + outcomeWord(outcome) + " from a run whose workflow the fork could edit. " + counts(findings)
 	}
 
-	for _, f := range bySeverity(findings) {
+	model := 0
+
+	for _, f := range ordered(findings) {
 		if len(run.Annotations) == MaxAnnotations {
 			break
 		}
 
 		path, ok := apiPath(f)
-		if !ok || f.Line < 1 {
+		if !ok || f.Line < 1 || (isModel(f) && model == MaxModelInlineComments) {
 			continue
+		}
+
+		if isModel(f) {
+			model++
 		}
 
 		run.Annotations = append(run.Annotations, Annotation{

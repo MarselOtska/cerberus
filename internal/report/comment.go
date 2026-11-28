@@ -37,6 +37,17 @@ const (
 	// posts at most 30 per request after GitHub's abuse detection blocked
 	// larger reviews; the summary still lists every finding.
 	MaxInlineComments = 30
+	// MaxModelInlineComments bounds the inline comments, and the check run
+	// annotations, for the model's findings. They come after every rule
+	// finding, so a model that floods its output never pushes a rule's
+	// finding out of the caps (ADR 0005); the summary still lists them.
+	MaxModelInlineComments = 10
+	// modelSummaryShare is the share of a summary's bytes the model's
+	// sections may take: a quarter.
+	modelSummaryShare = 4
+	// modelRulePrefix opens the rule ID of a verified model finding
+	// (verify.RuleID). Report may not import verify, so it reads the prefix.
+	modelRulePrefix = "model/"
 
 	// Evidence shown per finding.
 	maxEvidenceLines = 10
@@ -88,15 +99,33 @@ func withFingerprints(findings []review.Finding) []keyed {
 	return out
 }
 
-// bySeverity orders findings highest severity first, keeping the given order
-// within a severity. An unknown severity sorts first, as decide treats it.
-func bySeverity(findings []review.Finding) []review.Finding {
+// ordered is the order every output shows findings in: the rules' and
+// scanners' first, then the model's, each highest severity first, keeping
+// the given order within a severity. An unknown severity sorts first, as
+// decide treats it.
+func ordered(findings []review.Finding) []review.Finding {
 	out := slices.Clone(findings)
-	slices.SortStableFunc(out, func(a, b review.Finding) int {
-		return cmp.Compare(rank(b.Severity), rank(a.Severity))
-	})
+	slices.SortStableFunc(out, order)
 
 	return out
+}
+
+func order(a, b review.Finding) int {
+	if c := cmp.Compare(modelRank(a), modelRank(b)); c != 0 {
+		return c
+	}
+
+	return cmp.Compare(rank(b.Severity), rank(a.Severity))
+}
+
+func isModel(f review.Finding) bool { return strings.HasPrefix(f.RuleID, modelRulePrefix) }
+
+func modelRank(f review.Finding) int {
+	if isModel(f) {
+		return 1
+	}
+
+	return 0
 }
 
 func rank(s review.Severity) int {
@@ -109,9 +138,11 @@ func rank(s review.Severity) int {
 }
 
 // Summary is the body of the sticky summary comment: the outcome, a count by
-// severity and one section per finding, highest severity first. It stays
-// within limit bytes (MaxCommentBytes for a comment), leaving out the
-// findings that do not fit and saying how many. Each note is a paragraph
+// severity and one section per finding, the rules' first and then the
+// model's, each highest severity first. It stays within limit bytes
+// (MaxCommentBytes for a comment), leaving out the findings that do not fit
+// and saying how many. The model's sections take at most a quarter of limit,
+// after the rules' sections, so they never push a rule's finding out. Each note is a paragraph
 // under the heading: Cerberus's own text, such as whether the model review
 // ran and how many of its findings were dropped, never PR or model text.
 func Summary(findings []review.Finding, outcome decide.Outcome, limit int, notes ...string) string {
@@ -146,13 +177,20 @@ func summary(findings []review.Finding, outcome decide.Outcome, limit int, head 
 
 	b.WriteString(mdText(counts(findings), 0) + "\n")
 
-	sorted := bySeverity(findings)
+	sorted := ordered(findings)
+	modelLeft := limit / modelSummaryShare
 
 	for i, f := range sorted {
 		sec := "\n" + section(i+1, f)
 
 		left := len(sorted) - i
-		if b.Len()+len(sec)+len(omitted(left-1)) > limit {
+		over := b.Len()+len(sec)+len(omitted(left-1)) > limit
+		if isModel(f) {
+			over = over || len(sec) > modelLeft
+			modelLeft -= len(sec)
+		}
+
+		if over {
 			b.WriteString(omitted(left))
 
 			break
@@ -231,23 +269,28 @@ type InlineComment struct {
 }
 
 // InlineComments is one review comment per finding that sits on a line of a
-// file, highest severity first. Findings on the whole file, on PR text or on
-// a path that escaping would change are only in the summary. PlanComments
-// caps how many are created.
+// file, in the summary's order: the rules' first, then at most
+// MaxModelInlineComments of the model's. Findings on the whole file, on PR
+// text or on a path that escaping would change are only in the summary.
+// PlanComments caps how many are created.
 func InlineComments(findings []review.Finding) []InlineComment {
 	var out []InlineComment
 
 	// Fingerprint in the order given, as WriteSARIF does, then sort, so a
 	// duplicate finding gets the same fingerprint in every output.
 	keys := withFingerprints(findings)
-	slices.SortStableFunc(keys, func(a, b keyed) int {
-		return cmp.Compare(rank(b.Severity), rank(a.Severity))
-	})
+	slices.SortStableFunc(keys, func(a, b keyed) int { return order(a.Finding, b.Finding) })
+
+	model := 0
 
 	for _, k := range keys {
 		path, ok := apiPath(k.Finding)
-		if !ok || k.Line < 1 {
+		if !ok || k.Line < 1 || (isModel(k.Finding) && model == MaxModelInlineComments) {
 			continue
+		}
+
+		if isModel(k.Finding) {
+			model++
 		}
 
 		out = append(out, InlineComment{Path: path, Line: k.Line, Fingerprint: k.fp, Body: inlineBody(k)})

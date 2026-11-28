@@ -293,6 +293,75 @@ func TestSummaryCutsToLimit(t *testing.T) {
 	}
 }
 
+// TestModelBudget: model findings come after the rules' in every output and
+// have their own cap, so fifty critical model findings never push out a low
+// rule finding (S12 review L2, L5).
+func TestModelBudget(t *testing.T) {
+	t.Parallel()
+
+	var findings []review.Finding
+	for i := range 50 {
+		findings = append(findings, finding("model/agent-instruction", review.SeverityCritical, "a.md", i+1, strings.Repeat("m", 199)))
+	}
+
+	for i := range 40 {
+		findings = append(findings, finding("AGT-001", review.SeverityLow, "b.md", i+1, strings.Repeat("r", 199)))
+	}
+
+	const limit = 32768
+
+	sum := Summary(findings, decide.Fail, limit)
+
+	rules, model := strings.Count(sum, "` AGT-001 `"), strings.Count(sum, "` model/agent-instruction `")
+	if rules != 40 || model == 0 || model == 50 {
+		t.Errorf("summary shows %d rule and %d model findings, want 40 and some of 50", rules, model)
+	}
+
+	if first, last := strings.Index(sum, "` model/"), strings.LastIndex(sum, "` AGT-001 `"); first < last {
+		t.Error("a model section comes before a rule section")
+	}
+
+	if want := strconv.Itoa(50-model) + " more findings are not shown here."; !strings.Contains(sum, want) {
+		t.Errorf("summary lacks %q", want)
+	}
+
+	var inline []string
+	for _, c := range InlineComments(findings) {
+		inline = append(inline, c.Body)
+	}
+
+	if n, m := len(inline), countModel(inline); n != 50 || m != MaxModelInlineComments || countModel(inline[:40]) != 0 {
+		t.Errorf("inline comments: %d, %d of them the model's", n, m)
+	}
+
+	planned := PlanComments(nil, nil, "bot", "", InlineComments(findings)).CreateInline
+	if len(planned) != MaxInlineComments || countModel([]string{planned[len(planned)-1].Body}) != 0 {
+		t.Errorf("planned %d comments, the last a model one", len(planned))
+	}
+
+	var ann []string
+	for _, a := range NewCheckRun(findings, decide.Fail).Annotations {
+		ann = append(ann, "` "+a.Title+" `")
+	}
+
+	if n, m := len(ann), countModel(ann); n != 50 || m != MaxModelInlineComments || countModel(ann[:40]) != 0 {
+		t.Errorf("annotations: %d, %d of them the model's", n, m)
+	}
+}
+
+// countModel counts the texts that name a model rule in a code span.
+func countModel(texts []string) int {
+	n := 0
+
+	for _, s := range texts {
+		if strings.Contains(s, "` model/") {
+			n++
+		}
+	}
+
+	return n
+}
+
 func TestOwnerSpansCapped(t *testing.T) {
 	t.Parallel()
 
