@@ -71,3 +71,60 @@ func Decide(findings []review.Finding, failOn review.Severity) Outcome {
 func known(s review.Severity) bool {
 	return s >= review.SeverityLow && s <= review.SeverityCritical
 }
+
+// WithModel is Decide over the deterministic findings, raised to
+// Advise when the model review kept any finding. A model finding never
+// fails a change on its own (ADR 0005): the model can be talked into
+// anything, so it may ask a human to look, never block. A corrupt failOn
+// still fails through Decide.
+func WithModel(det, model []review.Finding, failOn review.Severity) Outcome {
+	out := Decide(det, failOn)
+	if len(model) > 0 && out == Pass {
+		return Advise
+	}
+
+	return out
+}
+
+// MaxRisk caps the risk score.
+const MaxRisk = 100
+
+// Risk is a score from 0 to MaxRisk for the summary and the check run: each
+// finding weighs low 5, medium 15, high 35 or critical 60, twice that when
+// doubled says its file is one an agent obeys or one that runs in CI, and
+// the sum stops at MaxRisk. A severity outside the defined levels weighs as
+// critical, so a corrupt finding cannot lower the score. The score is shown
+// only; it never changes the outcome. doubled is a function so decide does
+// not import classify.
+func Risk(findings []review.Finding, doubled func(review.Finding) bool) int {
+	sum := 0
+
+	for _, f := range findings {
+		w := weight(f.Severity)
+		if doubled != nil && doubled(f) {
+			w *= 2
+		}
+
+		sum += w
+		if sum >= MaxRisk {
+			return MaxRisk
+		}
+	}
+
+	return sum
+}
+
+func weight(s review.Severity) int {
+	switch s {
+	case review.SeverityLow:
+		return 5
+	case review.SeverityMedium:
+		return 15
+	case review.SeverityHigh:
+		return 35
+	case review.SeverityCritical:
+		return 60
+	default:
+		return 60
+	}
+}

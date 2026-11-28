@@ -29,6 +29,14 @@ type ReportOptions struct {
 	// Summary is a file the Markdown summary is appended to. It is opened in
 	// append mode because $GITHUB_STEP_SUMMARY is meant to be appended to.
 	Summary string
+	// Pack and Model are the pack.json the Analyze job wrote and the
+	// model.json the Reason job wrote, given together or not at all. The
+	// model findings Verify proves are shown with the rule findings.
+	Pack  string
+	Model string
+	// ModelSkipped says why there is no model.json: SkipNoKey, SkipFork,
+	// SkipDependabot or SkipNotRun. The review is then marked partial.
+	ModelSkipped string
 	// Post, when set, also posts the result to a pull request.
 	Post *PostOptions
 }
@@ -40,7 +48,7 @@ type ReportOptions struct {
 // opt.Post it then posts to the pull request, after the trace and the pull
 // request are bound to the same head commit (see checkPull).
 func Report(ctx context.Context, opt ReportOptions, stdout io.Writer) (decide.Outcome, error) {
-	v, err := verifyTrace(ctx, opt.Trace)
+	v, err := verifyWithModel(ctx, opt)
 	if err != nil {
 		return 0, err
 	}
@@ -63,16 +71,16 @@ func Report(ctx context.Context, opt ReportOptions, stdout io.Writer) (decide.Ou
 		}
 	}
 
-	summary := prreport.Summary(findings, outcome, summaryLimit)
+	summary := prreport.Summary(findings, outcome, summaryLimit, v.notes...)
 	if pull.fork {
-		summary = prreport.ForkSummary(findings, outcome, summaryLimit)
+		summary = prreport.ForkSummary(findings, outcome, summaryLimit, v.notes...)
 	}
 
 	if err := writeOutputs(opt, sarif.Bytes(), []byte(summary)); err != nil {
 		return 0, err
 	}
 
-	if err := report(stdout, findings, outcome, scanned); err != nil {
+	if err := report(stdout, findings, outcome, scanned, v.notes...); err != nil {
 		return 0, err
 	}
 

@@ -1,0 +1,47 @@
+name: mutation
+
+# Mutation testing of internal/verify and internal/decide: the code that
+# decides which model findings are shown and what the verdict is (ADR 0005).
+# It takes minutes, so it runs nightly and by hand, not on every pull request.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+# No token permissions by default; the job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: mutation
+  cancel-in-progress: true
+
+jobs:
+  mutate:
+    name: gremlins on verify and decide
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The same commands as `just mutate`. go run checks gremlins against the
+      # Go checksum database. A threshold sits just under the efficacy
+      # measured in S12, so a test that stops killing mutants fails the run.
+      - name: Mutation testing
+        run: |
+          go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 90 ./internal/verify
+          go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 85 ./internal/decide

@@ -34,14 +34,16 @@ Status says what holds in the code on the date of this document. "Planned" names
 
 - **Vector:** text in the PR title, body, comments, code comments or images that tells the model the change is safe.
 - **Mitigation:** deterministic rules never depend on the model. The model's output can only add findings; it is checked against the diff (cite-or-drop) and cannot lower a verdict. Any failed read fails the scan instead of being read as "no findings".
-- **Status today:** the model is asked, and nothing reads its answer yet.
-  - `internal/decide/decide.go:49` decides from findings and the threshold alone.
-  - `internal/reason/reason.go:129` `Review` returns candidate findings in `model.json`; Report does not read that artifact, so no model output can reach the verdict or a comment until Verify exists (ADR 0005).
+- **Status today:** the model's answer reaches the report only through cite-or-drop, and it can only add findings.
+  - `internal/decide/decide.go:49` decides from the rule findings and the threshold alone; `internal/decide/decide.go:80` `WithModel` lets a model finding raise a pass to advise and nothing else, so no model answer can fail or clear a change.
+  - `internal/reason/reason.go:129` `Review` returns candidate findings in `model.json`.
+  - `internal/verify/verify.go:99` `Verify` keeps a model finding only when its quote is on the head side of the diff, at the lines it names, and drops the rest with a reason the summary counts (`internal/app/model.go:179`). It reads only the pack files that are changed files of the trace, and the pack must name the trace's head and base commits.
+  - A model review that did not run, or failed, says so in fixed text, and the verdict is the rules' alone (`internal/app/model.go:69`). A pack or `model.json` that is missing, unreadable, malformed or bound to other commits does not stop Report: it is rejected whole and the review is marked partial (`internal/app/model.go:101`), so a forged or stale model artifact can cost the model's findings but never the deterministic review.
   - `internal/reason/message.go:50` fences every pull request string with a 128-bit nonce, drawn again if the pack holds it; the system prompt says fenced text is data.
   - `internal/reason/output.go` `ParseOutput` decodes the answer strictly: closed objects, known categories and severities, paths in the pack, capped fields, at most 50 findings (`output.go:17`).
   - `internal/app/scan.go` `scanTrees.err` fails the scan when any tree read failed, because a failed tree answers "not found" (T1).
   - `internal/imagetext/` reads text hidden in image metadata so rules can see it.
-- **Planned:** `internal/verify` cite-or-drop and the model's findings in Report (S12).
+- **Planned:** suppressions (S12b).
 
 ### T2: injection exfiltrates secrets
 
@@ -66,15 +68,17 @@ Status says what holds in the code on the date of this document. "Planned" names
   - `internal/report/attack_test.go` renders a hostile corpus through every output and parses it with goldmark.
   - Posting goes through `internal/forge/github`, which the depguard rule `forge-is-stdlib-only` (`.golangci.yml:102`) limits to the standard library and `internal/review`. The only bodies sent are the ones `internal/report` built: `internal/app/post.go:180` plans with `report.PlanComments` and `report.InlineComments`, and `:233` builds the check run from `report.NewCheckRun`, or `report.ForkCheckRun` for a fork's pull request.
   - Only the bot's own comments are updated, deleted or resolved; a summary marker in a stranger's comment is ignored (`internal/report/lifecycle.go`, tested in `internal/app/post_test.go`).
-- **Planned:** model text always in a code span (S12, D3). Report does not read `model.json` yet, so no model text reaches a comment.
+  - A model finding carries no model prose: its message is fixed per category (`internal/verify/verify.go:179`), its title and rationale are discarded after the schema check (D3), and its quote, which is diff text, leaves only as escaped evidence like any other.
+  - The summary and check run notes about the model review are Cerberus's own fixed sentences and counts, escaped anyway (`internal/report/comment.go:143`).
 
 ### T4: poisoned artifacts in the workflow_run poster
 
 - **Vector:** a fork PR uploads crafted `pack.json` or `llm.json` for the poster that runs with a write token in the base repository.
 - **Mitigation:** fixed artifact names, a strict schema, size caps, nothing executed, and PR code never checked out in the poster.
-- **Status today:** Report reads one artifact, the trace, and only through the replay checks. Analyze also uploads `cerberus-pack`, which only Reason reads, and Reason uploads `cerberus-reason`, which nothing reads yet.
+- **Status today:** Report reads the trace through the replay checks and, when Reason ran, `cerberus-pack` and `cerberus-reason`, each downloaded into a fresh directory (`.github/workflows/review.yml:432`). A download that fails does not fail the job; the review then says the model review did not run.
+  - `internal/app/model.go:233` `readHostile` opens both with `O_NOFOLLOW` and `O_NONBLOCK`, refuses anything but a regular file and caps the read. `internal/verify/decode.go:213` decodes `model.json` strictly: at most 1 MiB, format 1, no unknown or duplicate keys, closed sets; `FuzzDecodeResult` exercises it. A model result or pack whose head commit is not the trace's, or a pack whose base commit is not, is rejected whole (`internal/verify/verify.go:12`, `:16`): Report drops the model findings and writes the rules' review marked partial, so a bad model artifact cannot cost the deterministic review (D6).
   - `internal/pack/decode.go:40` decodes `pack.json` strictly: at most 2 MiB (`:16`), format 1, full-length SHAs, a model name that matches the config's pattern, no unknown fields, no trailing data. `FuzzDecode` exercises it. A pack that fails writes no `model.json` and exits 2.
-  - The poster never reads `cerberus-pack` or `cerberus-reason`; it downloads `cerberus-analyze` only.
+  - The poster never reads `cerberus-pack` or `cerberus-reason`; it downloads `cerberus-analyze` only and passes `--model-skipped fork` (`.github/workflows/post-fork.yml:132`).
   - `internal/app/replay.go:30` caps a trace at 300 MiB and fails closed above it.
   - `internal/app/replay.go:225` treats a missing or null key as a forgery, not as "the scanners found nothing".
   - `internal/app/report.go:43` runs `verifyTrace` (`replay.go:93`), the same checks as `cerberus replay`, before it writes the SARIF log or the summary; a trace that fails writes nothing (testscript `55`).
@@ -82,7 +86,7 @@ Status says what holds in the code on the date of this document. "Planned" names
   - A fork's passing result is posted as a `neutral` check run, titled as coming from a run whose workflow the fork could edit, and its summary comment says so in one sentence (`internal/report/checkrun.go:72`, `comment.go:123`). A failing result stays `failure`. Only a same-repository pull request, whose workflow is the base branch's, can show `success`.
   - `.github/workflows/cerberus-fork.yml:13` is the `workflow_run` caller. It runs from the default branch and builds the tool from `github.sha`, the default branch's tip (`:41`), and passes the event's head SHA and head repository to `post-fork.yml`, which never checks out the fork.
   - The pull request number reaches the poster as the `cerberus-pr` artifact (`review.yml:205`), because `workflow_run` lists no pull request for a fork. `post-fork.yml:103` requires a regular file of at most 16 bytes holding one decimal number, and a head repository that is not empty; the number only picks which pull request to look up, and the API check above decides whether to post.
-  - `.github/workflows/review.yml:404` and `.github/workflows/post-fork.yml:83` download the fixed artifact name `cerberus-analyze`; neither job checks out the pull request, and the tool is built from `cerberus-ref`.
+  - `.github/workflows/review.yml:420` and `.github/workflows/post-fork.yml:83` download the fixed artifact name `cerberus-analyze`; neither job checks out the pull request, and the tool is built from `cerberus-ref`.
 - **Limit:** the checks prove the findings match what the trace says the change was, and that the trace is for the pull request's head commit, not that the trace is that commit's real content. A fork controls the workflow file of its own run, so it can upload a forged but self-consistent trace for its own head and suppress findings on its own pull request; it cannot post to another pull request or on another commit. The poster does not bind the trace's base commit to the pull request's: a base branch moves, so a correct trace would be refused after every merge to it, and a fork that forges the findings can forge a matching base too. The real fix is a required-workflow ruleset (S18), under which GitHub runs the Cerberus workflow from the base repository and ignores the fork's copy, so the trace comes from a run the fork cannot edit. Until then, the `neutral` conclusion keeps a forged pass from showing as `success`, and a reviewer has to read a fork's findings with that in mind. download-artifact also unpacks the whole archive before the 300 MiB cap applies, so a crafted archive can fill the runner's disk; that ends only the one job, which has a timeout, but the poster now holds a write token for that job's duration.
 - **Planned:** Report reads `model.json` through the same strict decoding and Verify (S12).
 

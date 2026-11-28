@@ -293,6 +293,75 @@ func TestSummaryCutsToLimit(t *testing.T) {
 	}
 }
 
+// TestModelBudget: model findings come after the rules' in every output and
+// have their own cap, so fifty critical model findings never push out a low
+// rule finding (S12 review L2, L5).
+func TestModelBudget(t *testing.T) {
+	t.Parallel()
+
+	var findings []review.Finding
+	for i := range 50 {
+		findings = append(findings, finding("model/agent-instruction", review.SeverityCritical, "a.md", i+1, strings.Repeat("m", 199)))
+	}
+
+	for i := range 40 {
+		findings = append(findings, finding("AGT-001", review.SeverityLow, "b.md", i+1, strings.Repeat("r", 199)))
+	}
+
+	const limit = 32768
+
+	sum := Summary(findings, decide.Fail, limit)
+
+	rules, model := strings.Count(sum, "` AGT-001 `"), strings.Count(sum, "` model/agent-instruction `")
+	if rules != 40 || model == 0 || model == 50 {
+		t.Errorf("summary shows %d rule and %d model findings, want 40 and some of 50", rules, model)
+	}
+
+	if first, last := strings.Index(sum, "` model/"), strings.LastIndex(sum, "` AGT-001 `"); first < last {
+		t.Error("a model section comes before a rule section")
+	}
+
+	if want := strconv.Itoa(50-model) + " more findings are not shown here."; !strings.Contains(sum, want) {
+		t.Errorf("summary lacks %q", want)
+	}
+
+	var inline []string
+	for _, c := range InlineComments(findings) {
+		inline = append(inline, c.Body)
+	}
+
+	if n, m := len(inline), countModel(inline); n != 50 || m != MaxModelInlineComments || countModel(inline[:40]) != 0 {
+		t.Errorf("inline comments: %d, %d of them the model's", n, m)
+	}
+
+	planned := PlanComments(nil, nil, "bot", "", InlineComments(findings)).CreateInline
+	if len(planned) != MaxInlineComments || countModel([]string{planned[len(planned)-1].Body}) != 0 {
+		t.Errorf("planned %d comments, the last a model one", len(planned))
+	}
+
+	var ann []string
+	for _, a := range NewCheckRun(findings, decide.Fail).Annotations {
+		ann = append(ann, "` "+a.Title+" `")
+	}
+
+	if n, m := len(ann), countModel(ann); n != 50 || m != MaxModelInlineComments || countModel(ann[:40]) != 0 {
+		t.Errorf("annotations: %d, %d of them the model's", n, m)
+	}
+}
+
+// countModel counts the texts that name a model rule in a code span.
+func countModel(texts []string) int {
+	n := 0
+
+	for _, s := range texts {
+		if strings.Contains(s, "` model/") {
+			n++
+		}
+	}
+
+	return n
+}
+
 func TestOwnerSpansCapped(t *testing.T) {
 	t.Parallel()
 
@@ -628,6 +697,10 @@ func TestTags(t *testing.T) {
 		"zizmor/template-injection": {"security", "external/cwe/cwe-94"},
 		"zizmor/something-new":      {"security"},
 		"deps/new-dependency":       {"security", "external/cwe/cwe-1357"},
+		"model/prompt-injection":    {"security", "external/cwe/cwe-1427"},
+		"model/agent-instruction":   {"security", "external/cwe/cwe-1427"},
+		"model/secret":              {"security", "external/cwe/cwe-798"},
+		"model/workflow":            {"security"},
 	}
 
 	for id, want := range tests {
@@ -669,5 +742,38 @@ func TestForkCheckRun(t *testing.T) {
 
 	if got := ForkSummary(nil, decide.Pass, MaxCommentBytes); got != summaryMarker+"\n## Cerberus: pass\n\n"+note+"\n\n"+`No findings\.`+"\n" {
 		t.Errorf("ForkSummary(nil) = %q", got)
+	}
+}
+
+// Notes are paragraphs under the heading, after the fork note, escaped like
+// all prose; an empty note writes nothing.
+func TestSummaryNotes(t *testing.T) {
+	t.Parallel()
+
+	partial := "The model review failed (timeout); this review covers the deterministic rules only."
+	counted := "Model review: 3 findings, 1 shown, 2 dropped (reasons: quote not found 2)."
+
+	got := Summary(nil, decide.Pass, MaxCommentBytes, partial, "", counted)
+	want := summaryMarker + "\n## Cerberus: pass\n\n" +
+		mdText(partial, 0) + "\n\n" + mdText(counted, 0) + "\n\n" + `No findings\.` + "\n"
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("Summary with notes (-want +got):\n%s", diff)
+	}
+
+	fork := ForkSummary(nil, decide.Pass, MaxCommentBytes, partial)
+	if want := summaryMarker + "\n## Cerberus: pass\n\n" + mdText(forkNote, 0) + "\n\n" + mdText(partial, 0) + "\n\n" + `No findings\.` + "\n"; fork != want {
+		t.Errorf("ForkSummary with a note = %q", fork)
+	}
+
+	for _, run := range []CheckRun{NewCheckRun(nil, decide.Pass, partial), ForkCheckRun(nil, decide.Pass, partial)} {
+		if !strings.Contains(run.Summary, mdText(partial, 0)) {
+			t.Errorf("check run summary lacks the note:\n%s", run.Summary)
+		}
+	}
+
+	// A partial review never changes the conclusion.
+	if got := NewCheckRun(nil, decide.Pass, partial).Conclusion; got != "success" {
+		t.Errorf("partial pass concluded %q", got)
 	}
 }

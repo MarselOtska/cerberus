@@ -221,9 +221,9 @@ jobs:
   # Reason asks the model for findings the rules may have missed (ADR 0005).
   # It holds the model key and no other secret, reads only the pack, and
   # never checks out the pull request. Its output is an artifact that Report
-  # does not read yet; S12 verifies it against the diff before any of it is
-  # shown. A fork's pull request and a Dependabot one never get the key, so
-  # the job does not run for them.
+  # verifies against the diff before any of it is shown (S12). A fork's pull
+  # request and a Dependabot one never get the key, so the job does not run
+  # for them.
   reason:
     name: reason
     needs: analyze
@@ -240,6 +240,11 @@ jobs:
     # no token in its environment.
     permissions:
       contents: read
+    # ran is true only once model.json is uploaded; skip says why it was not.
+    # Report reads both to pick --pack and --model or --model-skipped.
+    outputs:
+      ran: ${{ steps.done.outputs.ran }}
+      skip: ${{ steps.key.outputs.skip }}
     steps:
       # Block mode: every host below is one a step of this job needs. Outside
       # GitHub, the Go toolchain and the artifact store, the model host is the
@@ -305,6 +310,7 @@ jobs:
           if [ -n "$ANTHROPIC_API_KEY" ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
           else
+            echo "skip=no-key" >> "$GITHUB_OUTPUT"
             echo "::notice::No anthropic-api-key secret, so Reason is skipped."
           fi
 
@@ -359,9 +365,19 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+      - name: Mark the model review as run
+        id: done
+        if: steps.key.outputs.present == 'true'
+        shell: bash
+        run: echo "ran=true" >> "$GITHUB_OUTPUT"
+
+  # Report runs when Reason fails or is skipped too: a broken model review
+  # must never stop the deterministic one (D6). It then says the review is
+  # partial and why.
   report:
     name: report
-    needs: analyze
+    needs: [analyze, reason]
+    if: ${{ !cancelled() && needs.analyze.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The write token for the sticky comment, the inline comments and the
@@ -407,6 +423,60 @@ jobs:
           name: cerberus-analyze
           path: ${{ runner.temp }}/trace
 
+      # The pack Reason read and the model's answer, each in a fresh
+      # directory. Report reads both as hostile files and keeps only the
+      # findings it can cite in the trace's diff (T1, T4). A download that
+      # fails, for example an artifact past its one-day retention when only
+      # this job is re-run, must not stop the deterministic review (D6): the
+      # next step then reports the model review as not run.
+      - name: Download the pack
+        if: needs.reason.outputs.ran == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cerberus-pack
+          path: ${{ runner.temp }}/model-pack
+
+      - name: Download the model's findings
+        if: needs.reason.outputs.ran == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cerberus-reason
+          path: ${{ runner.temp }}/model
+
+      # Picks the model flags. Every value is one of a closed set this step
+      # writes, never text from the pull request. Reason skipped is a fork's
+      # pull request or a Dependabot one, which gets no secrets. The model
+      # review counts as run only when both files arrived; a pack or
+      # model.json that arrived but does not hold up is Report's to reject.
+      - name: Choose the model flags
+        id: model
+        shell: bash
+        env:
+          REASON_RESULT: ${{ needs.reason.result }}
+          REASON_RAN: ${{ needs.reason.outputs.ran }}
+          REASON_SKIP: ${{ needs.reason.outputs.skip }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPOSITORY: ${{ github.repository }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          if [ "$REASON_RAN" = true ] && [ -f "$RUNNER_TEMP/model-pack/pack.json" ] &&
+            [ -f "$RUNNER_TEMP/model/model.json" ]; then
+            echo "ran=true" >> "$GITHUB_OUTPUT"
+          elif [ "$REASON_RAN" = true ]; then
+            echo "::warning::The model review ran, but its files could not be downloaded."
+            echo "skipped=not-run" >> "$GITHUB_OUTPUT"
+          elif [ "$REASON_RESULT" = skipped ] && [ "$HEAD_REPO" != "$REPOSITORY" ]; then
+            echo "skipped=fork" >> "$GITHUB_OUTPUT"
+          elif [ "$REASON_RESULT" = skipped ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then
+            echo "skipped=dependabot" >> "$GITHUB_OUTPUT"
+          elif [ "$REASON_RESULT" = skipped ] || [ "$REASON_SKIP" = no-key ]; then
+            echo "skipped=no-key" >> "$GITHUB_OUTPUT"
+          else
+            echo "skipped=not-run" >> "$GITHUB_OUTPUT"
+          fi
+
       # report checks the trace exactly as replay does before it writes
       # anything (T4); its exit code is the gate. A fork's pull request, and a
       # Dependabot one, get a read-only token, so they report without posting
@@ -417,9 +487,16 @@ jobs:
           github.event.pull_request.head.repo.full_name != github.repository ||
           github.event.pull_request.user.login == 'dependabot[bot]'
         shell: bash
+        env:
+          MODEL_RAN: ${{ steps.model.outputs.ran }}
+          MODEL_SKIPPED: ${{ steps.model.outputs.skipped }}
         run: |
+          model=(--model-skipped "$MODEL_SKIPPED")
+          if [ "$MODEL_RAN" = true ]; then
+            model=(--pack "$RUNNER_TEMP/model-pack/pack.json" --model "$RUNNER_TEMP/model/model.json")
+          fi
           "$RUNNER_TEMP/cerberus" report --sarif "$RUNNER_TEMP/cerberus.sarif" \
-            --summary "$GITHUB_STEP_SUMMARY" "$RUNNER_TEMP/trace"
+            --summary "$GITHUB_STEP_SUMMARY" "${model[@]}" "$RUNNER_TEMP/trace"
 
       # Before it posts, report binds the trace's head to HEAD_SHA and checks
       # through the API that the pull request is open, on this repository and
@@ -433,10 +510,16 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          MODEL_RAN: ${{ steps.model.outputs.ran }}
+          MODEL_SKIPPED: ${{ steps.model.outputs.skipped }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
+          model=(--model-skipped "$MODEL_SKIPPED")
+          if [ "$MODEL_RAN" = true ]; then
+            model=(--pack "$RUNNER_TEMP/model-pack/pack.json" --model "$RUNNER_TEMP/model/model.json")
+          fi
           "$RUNNER_TEMP/cerberus" report --sarif "$RUNNER_TEMP/cerberus.sarif" \
-            --summary "$GITHUB_STEP_SUMMARY" --post --pr "$PR_NUMBER" \
+            --summary "$GITHUB_STEP_SUMMARY" "${model[@]}" --post --pr "$PR_NUMBER" \
             --head-sha "$HEAD_SHA" --head-repo "$HEAD_REPO" "$RUNNER_TEMP/trace"
 
       # hashFiles reads only the workspace, and the log is in RUNNER_TEMP.

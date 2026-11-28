@@ -2,7 +2,7 @@
 
 A security gate for pull requests in repositories that coding agents work on.
 
-**Status:** pre-alpha. The CLI runs the deterministic agent-file rules and the workflow scanners on a local repository, and the reusable workflow reviews pull requests. The model step asks for findings but nothing shows them yet; that comes with verification (S12).
+**Status:** pre-alpha. The CLI runs the deterministic agent-file rules and the workflow scanners on a local repository, and the reusable workflow reviews pull requests. The model step adds findings, and only those whose quote is in the diff are shown.
 
 Cerberus checks a pull request for poisoned agent instructions (`AGENTS.md`, `CLAUDE.md`, `.cursor` rules, skills, MCP configs), hidden Unicode, unsafe GitHub workflows, secrets, and risky dependency or MCP additions. It runs as a GitHub Action or a CLI.
 
@@ -48,7 +48,9 @@ reason:
 
 What is sent: the pull request's title and body, the diff of each changed file, and the deterministic findings' rule IDs, severities, paths and lines, cut to 80,000 tokens, with every secret gitleaks found in the change, the title or the body masked first. Nothing else from the repository is sent, and no tool is offered to the model.
 
-Cost: with Claude Opus 5.5 a typical pull request costs about $0.14, and a full context with a full answer about $0.66 per attempt. There is no daily cap yet. The model's answer is uploaded as the `cerberus-reason` artifact and is not shown on the pull request until verification exists (ADR 0005).
+Cost: with Claude Opus 5.5 a typical pull request costs about $0.14, and a full context with a full answer about $0.66 per attempt. There is no daily cap yet. Report shows a model finding only when its quote is on the head side of the diff at the lines it names, with a fixed message for its category, never the model's own words. A model finding can turn a pass into advise but never fails a change. The summary says how many model findings were dropped and why, and gives a risk score (ADR 0005).
+
+When the model review does not run, because the secret is missing, the pull request is from a fork, or the Reason job failed, the summary says the review covers the deterministic rules only.
 
 ## Security goal
 

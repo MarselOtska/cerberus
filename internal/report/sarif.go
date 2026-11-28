@@ -206,6 +206,11 @@ var cwes = []struct{ prefix, cwe string }{ //nolint:gochecknoglobals // fixed ta
 	// Hidden or changed agent instructions are prompt injection.
 	{"AGT-", "1427"},
 	{"gitleaks/", "798"},
+	// Verified model findings (S12). The model only flags; its message is
+	// Cerberus's fixed text for the category.
+	{"model/prompt-injection", "1427"},
+	{"model/agent-instruction", "1427"},
+	{"model/secret", "798"},
 	// osv-scanner reports malware advisories as MAL- IDs.
 	{"osv/MAL-", "506"},
 	{"osv/", "1395"},

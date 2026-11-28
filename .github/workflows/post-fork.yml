@@ -127,8 +127,9 @@ jobs:
             echo "::error::the pull request number is malformed"
             exit 2
           fi
+          # A fork's pull request gets no model review (ADR 0005).
           "$RUNNER_TEMP/cerberus" report --sarif "$RUNNER_TEMP/cerberus.sarif" \
-            --summary "$GITHUB_STEP_SUMMARY" --post --pr "$pr" \
+            --summary "$GITHUB_STEP_SUMMARY" --model-skipped fork --post --pr "$pr" \
             --head-sha "$HEAD_SHA" --head-repo "$HEAD_REPO" "$RUNNER_TEMP/trace"
 
       # hashFiles reads only the workspace, and the log is in RUNNER_TEMP.

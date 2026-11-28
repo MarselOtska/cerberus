@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/MarselOtska/cerberus/internal/decide"
@@ -42,10 +43,11 @@ type Annotation struct {
 
 // NewCheckRun is the check run for findings with the outcome decide gave.
 // Pass is success, Advise is neutral and Fail, or any other value, is
-// failure. Annotations cover the findings on a line of a file, highest
-// severity first, at most MaxAnnotations.
-func NewCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
-	return newCheckRun(findings, outcome, false)
+// failure. Annotations cover the findings on a line of a file in the
+// summary's order, at most MaxAnnotations, of which at most
+// MaxModelInlineComments are the model's.
+func NewCheckRun(findings []review.Finding, outcome decide.Outcome, notes ...string) CheckRun {
+	return newCheckRun(findings, outcome, false, notes)
 }
 
 // ForkCheckRun is NewCheckRun for a pull request from a fork. The fork could
@@ -53,20 +55,19 @@ func NewCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
 // proof that the scan ran: success becomes neutral, and the title and
 // summary say why. Advise stays neutral and Fail stays failure; a forged
 // failure only blocks the fork's own pull request.
-func ForkCheckRun(findings []review.Finding, outcome decide.Outcome) CheckRun {
-	return newCheckRun(findings, outcome, true)
+func ForkCheckRun(findings []review.Finding, outcome decide.Outcome, notes ...string) CheckRun {
+	return newCheckRun(findings, outcome, true, notes)
 }
 
-func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool) CheckRun {
-	note := ""
+func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool, notes []string) CheckRun {
 	if fork {
-		note = forkNote
+		notes = slices.Concat([]string{forkNote}, notes)
 	}
 
 	run := CheckRun{
 		Conclusion: conclusion(outcome),
 		Title:      "Cerberus: " + outcomeWord(outcome) + ". " + counts(findings),
-		Summary:    summary(findings, outcome, maxCheckSummaryBytes, "", note),
+		Summary:    summary(findings, outcome, maxCheckSummaryBytes, "", notes),
 	}
 
 	if fork && run.Conclusion == "success" {
@@ -74,14 +75,20 @@ func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool) C
 		run.Title = "Cerberus: " + outcomeWord(outcome) + " from a run whose workflow the fork could edit. " + counts(findings)
 	}
 
-	for _, f := range bySeverity(findings) {
+	model := 0
+
+	for _, f := range ordered(findings) {
 		if len(run.Annotations) == MaxAnnotations {
 			break
 		}
 
 		path, ok := apiPath(f)
-		if !ok || f.Line < 1 {
+		if !ok || f.Line < 1 || (isModel(f) && model == MaxModelInlineComments) {
 			continue
+		}
+
+		if isModel(f) {
+			model++
 		}
 
 		run.Annotations = append(run.Annotations, Annotation{
