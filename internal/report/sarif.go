@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -114,8 +115,10 @@ type sarifRegion struct {
 // on PR text, or on a path that is not a relative file path, have no place
 // in a file and are left out; the comment and the check run still carry them.
 // A finding on the whole file points at line 1. A suppressed finding is a
-// result with a suppressions entry, after the others, so the fingerprints of
-// the findings kept do not depend on what was suppressed.
+// result with a suppressions entry, after the others. Fingerprints are taken
+// over kept and suppressed findings together (sarifFingerprints), so
+// suppressing one of several identical findings leaves the others' numbers
+// alone.
 //
 // No evidence is written: a result's message is Cerberus's own text, escaped,
 // so no PR text reaches the Security tab.
@@ -134,8 +137,10 @@ func WriteSARIF(w io.Writer, findings []review.Finding, suppressed []Suppressed,
 		all = append(all, s.Finding)
 	}
 
-	for n, k := range withFingerprints(all) {
-		uri, ok := sarifURI(k.Finding)
+	fps := sarifFingerprints(all)
+
+	for n, k := range all {
+		uri, ok := sarifURI(k)
 		if !ok {
 			continue
 		}
@@ -174,7 +179,7 @@ func WriteSARIF(w io.Writer, findings []review.Finding, suppressed []Suppressed,
 				ArtifactLocation: sarifArtifact{URI: uri, URIBaseID: srcRoot},
 				Region:           sarifRegion{StartLine: max(k.Line, 1)},
 			}}},
-			PartialFingerprints: map[string]string{fingerprintKey: k.fp},
+			PartialFingerprints: map[string]string{fingerprintKey: fps[n]},
 			Suppressions:        sup,
 		})
 	}
@@ -187,6 +192,33 @@ func WriteSARIF(w io.Writer, findings []review.Finding, suppressed []Suppressed,
 	}
 
 	return nil
+}
+
+// sarifFingerprints fingerprints findings, kept and suppressed together,
+// numbering the ones that agree on rule, path and evidence by line, ties in
+// the order given. Whether a finding was suppressed does not change its
+// place in that order, so one of three identical findings suppressed keeps
+// the same three fingerprints on the same three lines. The result is indexed
+// like findings.
+func sarifFingerprints(findings []review.Finding) []string {
+	idx := make([]int, len(findings))
+	for i := range idx {
+		idx[i] = i
+	}
+
+	slices.SortStableFunc(idx, func(a, b int) int { return cmp.Compare(findings[a].Line, findings[b].Line) })
+
+	byLine := make([]review.Finding, len(findings))
+	for i, j := range idx {
+		byLine[i] = findings[j]
+	}
+
+	fps := make([]string, len(findings))
+	for i, k := range withFingerprints(byLine) {
+		fps[idx[i]] = k.fp
+	}
+
+	return fps
 }
 
 func suppressionKind(inline bool) string {

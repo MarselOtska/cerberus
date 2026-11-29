@@ -157,3 +157,48 @@ func TestWriteSARIFSuppressed(t *testing.T) {
 		t.Errorf("SARIF suppressions not as expected:\n%s", b.String())
 	}
 }
+
+// TestWriteSARIFSuppressedKeepsNumbers suppresses the first of three
+// identical findings: each line keeps the fingerprint it had with none
+// suppressed, so Code Scanning closes the suppressed alert, not another.
+func TestWriteSARIFSuppressedKeepsNumbers(t *testing.T) {
+	t.Parallel()
+
+	at := func(line int) review.Finding {
+		return finding("AGT-001", review.SeverityHigh, "AGENTS.md", line, "same")
+	}
+
+	fingerprints := func(kept []review.Finding, sup []Suppressed) map[int]string {
+		t.Helper()
+
+		var b strings.Builder
+		if err := WriteSARIF(&b, kept, sup, "1"); err != nil {
+			t.Fatalf("WriteSARIF: %v", err)
+		}
+
+		var got sarifLog
+		if err := json.Unmarshal([]byte(b.String()), &got); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+
+		out := map[int]string{}
+		for _, r := range got.Runs[0].Results {
+			out[r.Locations[0].PhysicalLocation.Region.StartLine] = r.PartialFingerprints[fingerprintKey]
+		}
+
+		return out
+	}
+
+	none := fingerprints([]review.Finding{at(2), at(4), at(6)}, nil)
+	one := fingerprints([]review.Finding{at(4), at(6)}, []Suppressed{{Finding: at(2), Inline: true, Reason: u("r")}})
+	// Out of line order as given: the numbers still follow the lines.
+	shuffled := fingerprints([]review.Finding{at(6), at(2)}, []Suppressed{{Finding: at(4), Reason: u("r")}})
+
+	want := map[int]string{2: fingerprint(at(2), 0), 4: fingerprint(at(4), 1), 6: fingerprint(at(6), 2)}
+
+	for name, got := range map[string]map[int]string{"none": none, "first suppressed": one, "shuffled": shuffled} {
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%s: fingerprints by line (-want +got):\n%s", name, diff)
+		}
+	}
+}
