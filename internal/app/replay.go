@@ -67,7 +67,11 @@ type verified struct {
 	suppressed []suppress.Suppressed
 	outcome    decide.Outcome
 	scanned    scanners.Report
-	head       string
+	// owners is the base branch's CODEOWNERS lookup, from the trace's reads.
+	owners func(review.Untrusted) []string
+	// model are the model findings Report added, the tail of findings.
+	model []review.Finding
+	head  string
 	// base and changed bind the model's pack to this trace: its base commit
 	// and the paths its diff changes.
 	base    string
@@ -149,7 +153,7 @@ func verifyTrace(ctx context.Context, dir string) (verified, error) {
 	}
 
 	return verified{
-		findings: findings, suppressed: ev.suppressed, outcome: outcome, scanned: scanned, head: ri.head, base: ri.base, changed: changed,
+		findings: findings, suppressed: ev.suppressed, outcome: outcome, owners: ev.owners, model: nil, scanned: scanned, head: ri.head, base: ri.base, changed: changed,
 		fork: ri.in.Fork, failOn: ri.failOn, notes: nil,
 	}, nil
 }

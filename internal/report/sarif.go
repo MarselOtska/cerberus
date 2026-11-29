@@ -74,12 +74,20 @@ type sarifRuleProps struct {
 }
 
 type sarifResult struct {
-	RuleID              string            `json:"ruleId"`
-	RuleIndex           int               `json:"ruleIndex"`
-	Level               string            `json:"level"`
-	Message             sarifText         `json:"message"`
-	Locations           []sarifLocation   `json:"locations"`
-	PartialFingerprints map[string]string `json:"partialFingerprints"`
+	RuleID              string             `json:"ruleId"`
+	RuleIndex           int                `json:"ruleIndex"`
+	Level               string             `json:"level"`
+	Message             sarifText          `json:"message"`
+	Locations           []sarifLocation    `json:"locations"`
+	PartialFingerprints map[string]string  `json:"partialFingerprints"`
+	Suppressions        []sarifSuppression `json:"suppressions,omitempty"`
+}
+
+// sarifSuppression says a result was suppressed: kind inSource for a
+// comment in the file, external for a .cerberus.yaml entry. The reason is
+// left out, as no file text goes to the Security tab.
+type sarifSuppression struct {
+	Kind string `json:"kind"`
 }
 
 type sarifLocation struct {
@@ -105,11 +113,13 @@ type sarifRegion struct {
 // Code Scanning ranks it right and does not reopen it on every push. Findings
 // on PR text, or on a path that is not a relative file path, have no place
 // in a file and are left out; the comment and the check run still carry them.
-// A finding on the whole file points at line 1.
+// A finding on the whole file points at line 1. A suppressed finding is a
+// result with a suppressions entry, after the others, so the fingerprints of
+// the findings kept do not depend on what was suppressed.
 //
 // No evidence is written: a result's message is Cerberus's own text, escaped,
 // so no PR text reaches the Security tab.
-func WriteSARIF(w io.Writer, findings []review.Finding, version string) error {
+func WriteSARIF(w io.Writer, findings []review.Finding, suppressed []Suppressed, version string) error {
 	run := sarifRun{
 		Tool: sarifTool{Driver: sarifDriver{
 			Name: toolName, Version: render.Escape(version, maxFieldRunes), InformationURI: toolURI, Rules: []sarifRule{},
@@ -118,8 +128,13 @@ func WriteSARIF(w io.Writer, findings []review.Finding, version string) error {
 	}
 
 	index := map[string]int{}
+	all := slices.Clone(findings)
 
-	for _, k := range withFingerprints(findings) {
+	for _, s := range suppressed {
+		all = append(all, s.Finding)
+	}
+
+	for n, k := range withFingerprints(all) {
 		uri, ok := sarifURI(k.Finding)
 		if !ok {
 			continue
@@ -145,6 +160,11 @@ func WriteSARIF(w io.Writer, findings []review.Finding, version string) error {
 			r.DefaultConfiguration.Level = sarifLevel(k.Severity)
 		}
 
+		var sup []sarifSuppression
+		if n >= len(findings) {
+			sup = []sarifSuppression{{Kind: suppressionKind(suppressed[n-len(findings)].Inline)}}
+		}
+
 		run.Results = append(run.Results, sarifResult{
 			RuleID:    id,
 			RuleIndex: i,
@@ -155,6 +175,7 @@ func WriteSARIF(w io.Writer, findings []review.Finding, version string) error {
 				Region:           sarifRegion{StartLine: max(k.Line, 1)},
 			}}},
 			PartialFingerprints: map[string]string{fingerprintKey: k.fp},
+			Suppressions:        sup,
 		})
 	}
 
@@ -166,6 +187,14 @@ func WriteSARIF(w io.Writer, findings []review.Finding, version string) error {
 	}
 
 	return nil
+}
+
+func suppressionKind(inline bool) string {
+	if inline {
+		return "inSource"
+	}
+
+	return "external"
 }
 
 // securitySeverity is the score Code Scanning maps back to the severity:

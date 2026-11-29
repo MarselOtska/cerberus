@@ -145,8 +145,13 @@ func rank(s review.Severity) int {
 // after the rules' sections, so they never push a rule's finding out. Each note is a paragraph
 // under the heading: Cerberus's own text, such as whether the model review
 // ran and how many of its findings were dropped, never PR or model text.
-func Summary(findings []review.Finding, outcome decide.Outcome, limit int, notes ...string) string {
-	return summary(findings, outcome, limit, summaryMarker+"\n", notes)
+//
+// suppressed are the findings a base-branch suppression removed. They come
+// after the notes as a count and a list of at most maxSuppressedLines, each
+// with its rule, place, source and reason in code spans; the check run and
+// the terminal show only the count, as a note.
+func Summary(findings []review.Finding, suppressed []Suppressed, outcome decide.Outcome, limit int, notes ...string) string {
+	return summary(findings, suppressed, outcome, limit, summaryMarker+"\n", notes)
 }
 
 // forkNote is the sentence a fork's summary and check run carry. A fork
@@ -157,11 +162,15 @@ const forkNote = "This pull request comes from a fork, and its result comes from
 
 // ForkSummary is Summary for a pull request from a fork: the same body with
 // forkNote under the heading, before any other notes.
-func ForkSummary(findings []review.Finding, outcome decide.Outcome, limit int, notes ...string) string {
-	return summary(findings, outcome, limit, summaryMarker+"\n", slices.Concat([]string{forkNote}, notes))
+func ForkSummary(
+	findings []review.Finding, suppressed []Suppressed, outcome decide.Outcome, limit int, notes ...string,
+) string {
+	return summary(findings, suppressed, outcome, limit, summaryMarker+"\n", slices.Concat([]string{forkNote}, notes))
 }
 
-func summary(findings []review.Finding, outcome decide.Outcome, limit int, head string, notes []string) string {
+func summary(
+	findings []review.Finding, suppressed []Suppressed, outcome decide.Outcome, limit int, head string, notes []string,
+) string {
 	var b strings.Builder
 
 	b.WriteString(head)
@@ -175,6 +184,7 @@ func summary(findings []review.Finding, outcome decide.Outcome, limit int, head 
 		}
 	}
 
+	b.WriteString(suppressedList(suppressed))
 	b.WriteString(mdText(counts(findings), 0) + "\n")
 
 	sorted := ordered(findings)
@@ -235,6 +245,64 @@ func section(n int, f review.Finding) string {
 	if owners := ownerSpans(f.Reviewers); owners != "" {
 		b.WriteString("\nOwners: " + owners + "\n")
 	}
+
+	return b.String()
+}
+
+// Suppressed is a finding a suppression on the base branch removed
+// (ADR 0009): by a .cerberus.yaml entry, or by a cerberus-ignore comment on a
+// line the base already had. Reason is the entry's or the comment's text.
+type Suppressed struct {
+	Finding review.Finding
+	Inline  bool
+	Reason  review.Untrusted
+}
+
+const (
+	// maxSuppressedLines bounds the suppressed findings a summary names.
+	maxSuppressedLines = 20
+	// maxReasonRunes bounds a suppression's reason as shown; the config and
+	// the inline parser already cap it at 200 runes.
+	maxReasonRunes = 200
+)
+
+// suppressedList is the count of suppressed findings and one line for each
+// of the first maxSuppressedLines, or "" for none. The lines are one
+// paragraph, which GitHub shows line by line; a list would add node kinds
+// the bodies otherwise never have. The rule, the path
+// and the reason are code spans: the reason is text from the base branch's
+// files, shown like PR text.
+func suppressedList(sup []Suppressed) string {
+	if len(sup) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+
+	b.WriteString(mdText("Suppressed: "+strconv.Itoa(len(sup))+".", 0) + "\n\n")
+	// The paragraph's lines follow; none is blank, so none ends it.
+
+	shown := sup[:min(len(sup), maxSuppressedLines)]
+	for _, s := range shown {
+		b.WriteString(codeSpan(s.Finding.RuleID, maxFieldRunes) + " in " + untrustedSpan(s.Finding.Path, maxFieldRunes))
+
+		if s.Finding.Line > 0 {
+			b.WriteString(" line " + strconv.Itoa(s.Finding.Line))
+		}
+
+		source := "config"
+		if s.Inline {
+			source = "inline"
+		}
+
+		b.WriteString(", by " + source + ": " + untrustedSpan(s.Reason, maxReasonRunes) + "\n")
+	}
+
+	if more := len(sup) - len(shown); more > 0 {
+		b.WriteString(mdText("And "+strconv.Itoa(more)+" more.", 0) + "\n")
+	}
+
+	b.WriteString("\n")
 
 	return b.String()
 }

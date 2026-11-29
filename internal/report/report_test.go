@@ -248,7 +248,7 @@ func TestSummary(t *testing.T) {
 	}
 	findings[1].Reviewers = []string{"@org/security"}
 
-	got := Summary(findings, decide.Fail, MaxCommentBytes)
+	got := Summary(findings, nil, decide.Fail, MaxCommentBytes)
 	want := summaryMarker + "\n" +
 		"## Cerberus: fail\n\n" +
 		`2 findings\: 1 critical\, 1 low\.` + "\n" +
@@ -263,7 +263,7 @@ func TestSummary(t *testing.T) {
 		t.Errorf("Summary (-want +got):\n%s", diff)
 	}
 
-	if got := Summary(nil, decide.Pass, MaxCommentBytes); got != summaryMarker+"\n## Cerberus: pass\n\n"+`No findings\.`+"\n" {
+	if got := Summary(nil, nil, decide.Pass, MaxCommentBytes); got != summaryMarker+"\n## Cerberus: pass\n\n"+`No findings\.`+"\n" {
 		t.Errorf("Summary(nil) = %q", got)
 	}
 }
@@ -277,7 +277,7 @@ func TestSummaryCutsToLimit(t *testing.T) {
 	}
 
 	for _, limit := range []int{500, 4096, MaxCommentBytes} {
-		got := Summary(findings, decide.Fail, limit)
+		got := Summary(findings, nil, decide.Fail, limit)
 		if len(got) > limit {
 			t.Errorf("limit %d: summary is %d bytes", limit, len(got))
 		}
@@ -310,7 +310,7 @@ func TestModelBudget(t *testing.T) {
 
 	const limit = 32768
 
-	sum := Summary(findings, decide.Fail, limit)
+	sum := Summary(findings, nil, decide.Fail, limit)
 
 	rules, model := strings.Count(sum, "` AGT-001 `"), strings.Count(sum, "` model/agent-instruction `")
 	if rules != 40 || model == 0 || model == 50 {
@@ -614,7 +614,7 @@ func TestWriteSARIF(t *testing.T) {
 	}
 
 	var b strings.Builder
-	if err := WriteSARIF(&b, findings, "1.2.3"); err != nil {
+	if err := WriteSARIF(&b, findings, nil, "1.2.3"); err != nil {
 		t.Fatalf("WriteSARIF: %v", err)
 	}
 
@@ -678,7 +678,7 @@ func TestWriteSARIF(t *testing.T) {
 	// No findings is still a valid log with empty arrays, not null.
 	b.Reset()
 
-	if err := WriteSARIF(&b, nil, ""); err != nil {
+	if err := WriteSARIF(&b, nil, nil, ""); err != nil {
 		t.Fatalf("WriteSARIF(nil): %v", err)
 	}
 
@@ -740,7 +740,7 @@ func TestForkCheckRun(t *testing.T) {
 		}
 	}
 
-	if got := ForkSummary(nil, decide.Pass, MaxCommentBytes); got != summaryMarker+"\n## Cerberus: pass\n\n"+note+"\n\n"+`No findings\.`+"\n" {
+	if got := ForkSummary(nil, nil, decide.Pass, MaxCommentBytes); got != summaryMarker+"\n## Cerberus: pass\n\n"+note+"\n\n"+`No findings\.`+"\n" {
 		t.Errorf("ForkSummary(nil) = %q", got)
 	}
 }
@@ -753,7 +753,7 @@ func TestSummaryNotes(t *testing.T) {
 	partial := "The model review failed (timeout); this review covers the deterministic rules only."
 	counted := "Model review: 3 findings, 1 shown, 2 dropped (reasons: quote not found 2)."
 
-	got := Summary(nil, decide.Pass, MaxCommentBytes, partial, "", counted)
+	got := Summary(nil, nil, decide.Pass, MaxCommentBytes, partial, "", counted)
 	want := summaryMarker + "\n## Cerberus: pass\n\n" +
 		mdText(partial, 0) + "\n\n" + mdText(counted, 0) + "\n\n" + `No findings\.` + "\n"
 
@@ -761,7 +761,7 @@ func TestSummaryNotes(t *testing.T) {
 		t.Errorf("Summary with notes (-want +got):\n%s", diff)
 	}
 
-	fork := ForkSummary(nil, decide.Pass, MaxCommentBytes, partial)
+	fork := ForkSummary(nil, nil, decide.Pass, MaxCommentBytes, partial)
 	if want := summaryMarker + "\n## Cerberus: pass\n\n" + mdText(forkNote, 0) + "\n\n" + mdText(partial, 0) + "\n\n" + `No findings\.` + "\n"; fork != want {
 		t.Errorf("ForkSummary with a note = %q", fork)
 	}

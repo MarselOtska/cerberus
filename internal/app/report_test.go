@@ -133,7 +133,7 @@ func runReportCase(t *testing.T, tc reportCase) {
 	findings, outcome := v.findings, v.outcome
 
 	var wantSARIF bytes.Buffer
-	check(t, prreport.WriteSARIF(&wantSARIF, findings, Version()))
+	check(t, prreport.WriteSARIF(&wantSARIF, findings, nil, Version()))
 
 	if tc.tamper {
 		rewriteTraceFile(t, traceDir, fileFindings, func(v map[string]any) { v["verdict"] = decide.Pass.String() })
@@ -178,7 +178,7 @@ func runReportCase(t *testing.T, tc reportCase) {
 		t.Errorf("SARIF mismatch (-want +got):\n%s", diff)
 	}
 
-	wantSum := tc.priorSum + prreport.Summary(findings, outcome, summaryLimit)
+	wantSum := tc.priorSum + prreport.Summary(findings, nil, outcome, summaryLimit)
 	if diff := cmp.Diff(wantSum, gotSum); diff != "" {
 		t.Errorf("summary mismatch (-want +got):\n%s", diff)
 	}

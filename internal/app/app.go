@@ -46,6 +46,10 @@ type evaluation struct {
 	// They are not in findings.json: replay derives them again.
 	suppressed []suppress.Suppressed
 	outcome    decide.Outcome
+	// owners is the base branch's CODEOWNERS lookup the override reads in
+	// Report. It is built here so the scan records the CODEOWNERS reads and
+	// Report's replay serves the same bytes (ADR 0009).
+	owners func(review.Untrusted) []string
 }
 
 // evaluate is the part of a review that Scan and Replay share, so a replayed
@@ -58,7 +62,9 @@ func evaluate(in rules.Input, scanned []review.Finding, failOn review.Severity, 
 
 	kept, suppressed := suppress.Apply(all, sup, suppress.Input{Diff: in.Diff, Base: in.Base, Head: in.Head, Withheld: withheld})
 
-	return evaluation{findings: kept, suppressed: suppressed, outcome: decide.Decide(kept, failOn)}
+	return evaluation{
+		findings: kept, suppressed: suppressed, outcome: decide.Decide(kept, failOn), owners: rules.OwnersOf(in.Base),
+	}
 }
 
 // suppressedNote is the count line the terminal and the check run show. The

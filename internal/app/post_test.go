@@ -43,6 +43,8 @@ type fakePoster struct {
 	reads       []string
 	writes      []string
 	checkRuns   []forge.CheckRun
+	reviews     []forge.Review
+	reviewsErr  error
 }
 
 func (f *fakePoster) Repo() string { return fakeRepo }
@@ -63,6 +65,12 @@ func (f *fakePoster) ReviewThreads(context.Context, int) ([]forge.Thread, error)
 	f.reads = append(f.reads, "threads")
 
 	return append([]forge.Thread(nil), f.threads...), nil
+}
+
+func (f *fakePoster) Reviews(context.Context, int) ([]forge.Review, error) {
+	f.reads = append(f.reads, "reviews")
+
+	return append([]forge.Review(nil), f.reviews...), f.reviewsErr
 }
 
 func (f *fakePoster) id() int64 {
@@ -199,7 +207,7 @@ func TestReportPost(t *testing.T) {
 		t.Fatalf("fixture has %d inline comments, want 1", n)
 	}
 
-	all := []string{"pull 7", "comments", "threads"}
+	all := []string{"pull 7", "reviews", "comments", "threads"}
 
 	tests := []postCase{
 		{
@@ -338,7 +346,7 @@ func TestReportPostFork(t *testing.T) {
 		t.Fatalf("fixture outcomes = %v, %v; want pass, fail", pass.v.outcome, fail.v.outcome)
 	}
 
-	all := []string{"pull 7", "comments", "threads"}
+	all := []string{"pull 7", "reviews", "comments", "threads"}
 
 	tests := []struct {
 		fx postFixture

@@ -216,7 +216,7 @@ func TestAttacksSummary(t *testing.T) {
 			t.Parallel()
 
 			f := hostile(a.in)
-			body := Summary([]review.Finding{f, f}, decide.Fail, MaxCommentBytes)
+			body := Summary([]review.Finding{f, f}, nil, decide.Fail, MaxCommentBytes)
 
 			if len(body) > MaxCommentBytes {
 				t.Errorf("summary is %d bytes, over %d", len(body), MaxCommentBytes)
@@ -377,7 +377,7 @@ func TestAttacksSARIF(t *testing.T) {
 		f := hostile(a.in)
 
 		var b strings.Builder
-		if err := WriteSARIF(&b, []review.Finding{f}, a.in); err != nil {
+		if err := WriteSARIF(&b, []review.Finding{f}, nil, a.in); err != nil {
 			t.Fatalf("%s: WriteSARIF: %v", a.name, err)
 		}
 
@@ -445,7 +445,7 @@ func FuzzSummary(f *testing.F) {
 		fd.Message = "Hidden content"
 		fd.Reviewers = nil
 
-		p := checkBody(t, Summary([]review.Finding{fd}, decide.Fail, MaxCommentBytes), summaryMarker)
+		p := checkBody(t, Summary([]review.Finding{fd}, nil, decide.Fail, MaxCommentBytes), summaryMarker)
 		if p.headings != 2 {
 			t.Errorf("summary has %d headings, want 2", p.headings)
 		}

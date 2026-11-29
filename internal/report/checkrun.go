@@ -67,7 +67,7 @@ func newCheckRun(findings []review.Finding, outcome decide.Outcome, fork bool, n
 	run := CheckRun{
 		Conclusion: conclusion(outcome),
 		Title:      "Cerberus: " + outcomeWord(outcome) + ". " + counts(findings),
-		Summary:    summary(findings, outcome, maxCheckSummaryBytes, "", notes),
+		Summary:    summary(findings, nil, outcome, maxCheckSummaryBytes, "", notes),
 	}
 
 	if fork && run.Conclusion == "success" {

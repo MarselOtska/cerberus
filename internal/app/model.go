@@ -153,6 +153,7 @@ func addModel(opt ReportOptions, v verified) (verified, error) {
 
 	v.outcome = decide.WithModel(v.findings, model.findings, v.failOn)
 	v.findings = slices.Concat(v.findings, model.findings)
+	v.model = model.findings
 
 	if model.asked {
 		v.notes = slices.Concat(model.notes, []string{riskNote(v.findings)})
