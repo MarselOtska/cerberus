@@ -507,6 +507,23 @@ func loadOwners(base Tree) codeowners.Ruleset {
 	return nil
 }
 
+// OwnersOf is the owner lookup of the base branch's CODEOWNERS, parsed as
+// AGT-002 parses it: the owners on the last rule that matches a path, in the
+// file's order. A pull request pseudo-path, an empty path and a path no rule
+// owns have none. The override (ADR 0009) uses it, so a code owner is the
+// same person for the finding that names them and for the approval.
+func OwnersOf(base Tree) func(review.Untrusted) []string {
+	owners := loadOwners(base)
+
+	return func(p review.Untrusted) []string {
+		if p.Len() == 0 || changeset.IsPseudo(p.Raw()) {
+			return nil
+		}
+
+		return reviewersFor(owners, []review.Untrusted{p})
+	}
+}
+
 // reviewersFor returns the owners of each path, in order and without
 // repeats. A path matched by a rule with no owners has none: the CODEOWNERS
 // author unowned it on purpose.
