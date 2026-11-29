@@ -5,13 +5,14 @@ name: cerberus
 # it. A pull request that adds a command the workflow calls can only use it
 # once that command is on the base branch.
 #
-# An approving review, or a dismissed one, re-runs it, so a code owner's
-# approval of the head commit can override a finding and a dismissal takes it
-# back (ADR 0009). That payload carries the same pull_request object, and
-# Report reads the reviews from the API, never from the event. A comment or a
-# changes-requested review does nothing: the job below is skipped. Reason does
-# not run on a review event (review-rerun), so the comment a review re-run
-# posts has no model findings until the next push runs the model again.
+# An approving review, a changes-requested one, or a dismissal re-runs it, so
+# a code owner's approval of the head commit can override a finding, and a
+# later changes-requested review or a dismissal takes it back (ADR 0009).
+# That payload carries the same pull_request object, and Report reads the
+# reviews from the API, never from the event. A comment does nothing: the job
+# below is skipped. Reason does not run on a review event (review-rerun), so
+# the comment a review re-run posts has no model findings until the next push
+# runs the model again.
 #
 # A review on a fork's pull request is skipped too. In a fork's pull request
 # this file is the fork's copy, so that skip is hygiene only; the guard is
@@ -36,8 +37,8 @@ permissions:
 # cancels the older pending one.
 # - A pull_request run cancels the run in progress, as before: the new head
 #   supersedes it.
-# - An approval or dismissal waits for the run in progress instead of
-#   cancelling it, so it never costs a push run its model review, and then
+# - An approval, a changes-requested review or a dismissal waits for the run
+#   in progress instead of cancelling it, so it never costs a push run its model review, and then
 #   re-posts with the approvals the API returns.
 # - Every other review event gets a group of its own, named after its run, so
 #   it never joins the pull request's group and cancels nothing.
@@ -46,7 +47,8 @@ concurrency:
     cerberus-${{ github.event.pull_request.number }}${{
     github.event_name == 'pull_request_review' &&
     !(github.event.pull_request.head.repo.full_name == github.repository &&
-    (github.event.action == 'dismissed' || github.event.review.state == 'approved')) &&
+    (github.event.action == 'dismissed' || github.event.review.state == 'approved' ||
+    github.event.review.state == 'changes_requested')) &&
     format('-skip-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
@@ -56,7 +58,8 @@ jobs:
     if: >-
       github.event_name == 'pull_request' ||
       (github.event.pull_request.head.repo.full_name == github.repository &&
-      (github.event.action == 'dismissed' || github.event.review.state == 'approved'))
+      (github.event.action == 'dismissed' || github.event.review.state == 'approved' ||
+      github.event.review.state == 'changes_requested'))
     # The reusable workflow's report job posts the review, and a called job
     # gets at most what its caller grants. For a pull request from a fork,
     # GitHub downgrades this to read-only and cerberus-fork.yml posts instead.
