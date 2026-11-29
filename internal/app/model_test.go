@@ -158,6 +158,11 @@ func TestReportModelPartial(t *testing.T) {
 			decide.Advise, noteNotRun,
 		},
 		{
+			"review",
+			ReportOptions{Trace: traceDir, ModelSkipped: SkipReview},
+			decide.Advise, noteReview,
+		},
+		{
 			"unavailable",
 			ReportOptions{Trace: unavailable.trace, Pack: unavailable.pack, Model: unavailable.model},
 			decide.Pass, "The model review failed (overloaded); this review covers the deterministic rules only.",

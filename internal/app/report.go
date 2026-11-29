@@ -35,7 +35,8 @@ type ReportOptions struct {
 	Pack  string
 	Model string
 	// ModelSkipped says why there is no model.json: SkipNoKey, SkipFork,
-	// SkipDependabot or SkipNotRun. The review is then marked partial.
+	// SkipDependabot, SkipNotRun or SkipReview. The review is then marked
+	// partial.
 	ModelSkipped string
 	// Post, when set, also posts the result to a pull request.
 	Post *PostOptions

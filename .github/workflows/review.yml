@@ -21,6 +21,14 @@ on:
           cannot choose the tool that reviews it.
         type: string
         required: true
+      review-rerun:
+        description: >-
+          True when a pull request review started this run. Reason and the pack
+          upload are skipped, so a review costs no model call, and Report marks
+          the model review skipped for that reason (--model-skipped review).
+          Model findings are then absent from the comment until the next push.
+        type: boolean
+        default: false
     secrets:
       anthropic-api-key:
         description: >-
@@ -186,10 +194,11 @@ jobs:
 
       # Its own artifact, so Reason downloads the pack and nothing else. It
       # is uploaded only when Reason runs, on the same condition, so a fork's
-      # or Dependabot's pull request text is not kept for a job that never
-      # reads it.
+      # or Dependabot's pull request text, or a review re-run's, is not kept
+      # for a job that never reads it.
       - name: Upload the pack
         if: >-
+          !inputs.review-rerun && github.event_name == 'pull_request' &&
           github.event.pull_request.head.repo.full_name == github.repository &&
           github.event.pull_request.user.login != 'dependabot[bot]'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -224,11 +233,14 @@ jobs:
   # never checks out the pull request. Its output is an artifact that Report
   # verifies against the diff before any of it is shown (S12). A fork's pull
   # request and a Dependabot one never get the key, so the job does not run
-  # for them.
+  # for them. Nor does it run on a review re-run: the event is checked as
+  # well as the input, so a caller that leaves review-rerun unset still pays
+  # for no model call on a review.
   reason:
     name: reason
     needs: analyze
     if: >-
+      !inputs.review-rerun && github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
@@ -447,8 +459,9 @@ jobs:
           path: ${{ runner.temp }}/model
 
       # Picks the model flags. Every value is one of a closed set this step
-      # writes, never text from the pull request. Reason skipped is a fork's
-      # pull request or a Dependabot one, which gets no secrets. The model
+      # writes, never text from the pull request. Reason skipped is a review
+      # re-run, which asks the model nothing, or a fork's pull request or a
+      # Dependabot one, which gets no secrets. The model
       # review counts as run only when both files arrived; a pack or
       # model.json that arrived but does not hold up is Report's to reject.
       - name: Choose the model flags
@@ -458,6 +471,8 @@ jobs:
           REASON_RESULT: ${{ needs.reason.result }}
           REASON_RAN: ${{ needs.reason.outputs.ran }}
           REASON_SKIP: ${{ needs.reason.outputs.skip }}
+          REVIEW_RERUN: ${{ inputs.review-rerun }}
+          EVENT: ${{ github.event_name }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
           REPOSITORY: ${{ github.repository }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -468,6 +483,8 @@ jobs:
           elif [ "$REASON_RAN" = true ]; then
             echo "::warning::The model review ran, but its files could not be downloaded."
             echo "skipped=not-run" >> "$GITHUB_OUTPUT"
+          elif [ "$REASON_RESULT" = skipped ] && { [ "$REVIEW_RERUN" = true ] || [ "$EVENT" != pull_request ]; }; then
+            echo "skipped=review" >> "$GITHUB_OUTPUT"
           elif [ "$REASON_RESULT" = skipped ] && [ "$HEAD_REPO" != "$REPOSITORY" ]; then
             echo "skipped=fork" >> "$GITHUB_OUTPUT"
           elif [ "$REASON_RESULT" = skipped ] && [ "$AUTHOR" = 'dependabot[bot]' ]; then

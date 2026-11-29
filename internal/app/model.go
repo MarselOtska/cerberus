@@ -26,12 +26,16 @@ const (
 	SkipFork       = "fork"
 	SkipDependabot = "dependabot"
 	SkipNotRun     = "not-run"
+	// SkipReview is a run started by a pull request review: it re-checks
+	// the deterministic rules and the code owner approvals, and the model,
+	// which the review did not change, is not asked again.
+	SkipReview = "review"
 )
 
 // ErrModelFlags means the model flags do not fit together: --pack and
 // --model come as a pair, and --model-skipped, one of the closed set, comes
 // without them.
-var ErrModelFlags = errors.New("--pack and --model go together, and --model-skipped (no-key, fork, dependabot or not-run) goes without them")
+var ErrModelFlags = errors.New("--pack and --model go together, and --model-skipped (no-key, fork, dependabot, not-run or review) goes without them")
 
 // The fixed sentences a partial review carries. They never name a model, a
 // path or anything the pull request wrote.
@@ -40,6 +44,7 @@ const (
 	noteFork       = "The model review did not run: fork pull requests get no model review."
 	noteDependabot = "The model review did not run: Dependabot pull requests get no API key."
 	noteNotRun     = "The model review did not run; this review covers the deterministic rules only."
+	noteReview     = "The model review did not run: a pull request review re-checks the deterministic rules only; the next push runs the model again."
 	// noteRejected: pack.json or model.json was missing, could not be read,
 	// failed its strict decode, or names another commit than the trace.
 	noteRejected = "The model output was rejected and not used; this review covers the deterministic rules only."
@@ -57,7 +62,7 @@ type modelReview struct {
 
 // ModelSkipValid reports whether s is one of the --model-skipped reasons.
 func ModelSkipValid(s string) bool {
-	return s == SkipNoKey || s == SkipFork || s == SkipDependabot || s == SkipNotRun
+	return s == SkipNoKey || s == SkipFork || s == SkipDependabot || s == SkipNotRun || s == SkipReview
 }
 
 // reviewModel reads pack.json and model.json, which come from other jobs and
@@ -170,6 +175,8 @@ func skipNote(reason string) string {
 		return noteFork
 	case SkipDependabot:
 		return noteDependabot
+	case SkipReview:
+		return noteReview
 	default:
 		return noteNotRun
 	}
