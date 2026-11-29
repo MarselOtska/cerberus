@@ -389,7 +389,7 @@ func runPostCase(t *testing.T, fx postFixture, tc postCase) {
 	traceDir, v := fx.dir, fx.v
 
 	fake := &fakePoster{
-		pull:   forge.Pull{Number: 7, State: "open", HeadSHA: v.head, HeadRepo: fx.headRepo, BaseRepo: "Octo/Cerberus"},
+		pull:   forge.Pull{Number: 7, State: "open", HeadSHA: v.head, HeadRepo: fx.headRepo, BaseRepo: "Octo/Cerberus", Author: "mallory"},
 		nextID: 0,
 	}
 

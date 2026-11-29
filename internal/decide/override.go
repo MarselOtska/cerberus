@@ -36,8 +36,14 @@ const shortSHA = 7
 // shape and the association OWNER, MEMBER or COLLABORATOR. The latest review
 // is the one submitted last, then the one with the higher ID. A later
 // approval of an older commit does not count, and a later request for
-// changes or a dismissal withdraws an approval. Sorted, without repeats.
+// changes or a dismissal withdraws an approval. Sorted, without repeats. An
+// author that is empty or not of a login's shape gives none: the self-review
+// check cannot be made, so no approval counts (fail closed).
 func Approvers(reviews []Review, head, author string) []string {
+	if !ValidLogin(author) {
+		return nil
+	}
+
 	latest := map[string]Review{}
 
 	for _, r := range reviews {
@@ -87,15 +93,17 @@ func trusted(association string) bool {
 const maxLoginBytes = 39
 
 // ValidLogin reports whether s has the shape of a GitHub login: 1 to 39
-// ASCII letters, digits and hyphens, starting with a letter or digit.
+// ASCII letters, digits, hyphens and underscores, starting with a letter or
+// digit. The underscore is for Enterprise Managed Users, whose logins end in
+// "_" and the enterprise's short code.
 func ValidLogin(s string) bool {
-	if s == "" || len(s) > maxLoginBytes || s[0] == '-' {
+	if s == "" || len(s) > maxLoginBytes || s[0] == '-' || s[0] == '_' {
 		return false
 	}
 
 	for i := range len(s) {
 		c := s[i]
-		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' {
+		if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' && c != '_' {
 			return false
 		}
 	}

@@ -18,9 +18,17 @@ const noteReviewsUnread = "Code owner approvals could not be read; none were app
 // left out of Fail (ADR 0009). The reviews come from the API through the
 // poster's token, never from the trace (T4). The code owners are the base
 // branch's CODEOWNERS as the trace recorded it. Model findings are never
-// overridden. A failure to read the reviews applies none (fail closed) and
-// adds noteReviewsUnread.
+// overridden. A failure to read the reviews, or a pull request author that
+// is empty or not of a login's shape, applies none (fail closed) and adds
+// noteReviewsUnread: without the author the self-review check cannot be made.
 func applyOverrides(ctx context.Context, opt *PostOptions, v verified, author string) verified {
+	if !decide.ValidLogin(author) {
+		opt.Log.WarnContext(ctx, "the pull request's author is unknown; no approval applied")
+		v.notes = slices.Concat(v.notes, []string{noteReviewsUnread})
+
+		return v
+	}
+
 	reviews, err := opt.Poster.Reviews(ctx, opt.PR)
 	if err != nil {
 		opt.Log.WarnContext(ctx, "reading the pull request's reviews failed; no approval applied", "err", err)

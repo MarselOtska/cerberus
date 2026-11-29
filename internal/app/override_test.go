@@ -42,8 +42,11 @@ type overrideCase struct {
 	fork       bool
 	reviews    func(head string) []forge.Review
 	reviewsErr error
-	want       decide.Outcome
-	check      string
+	// noAuthor leaves the pull request's author empty, as an API answer
+	// without a user would.
+	noAuthor bool
+	want     decide.Outcome
+	check    string
 	// comment must be in the summary comment; absent must not.
 	comment, absent string
 }
@@ -91,6 +94,12 @@ func TestReportOverride(t *testing.T) {
 			name: "reviews could not be read", reviews: none, reviewsErr: errBoom,
 			want: decide.Fail, check: "failure", comment: "Code owner approvals could not be read", absent: "Approved by",
 		},
+		{
+			name:     "author unknown: the owner's approval does not count",
+			reviews:  func(h string) []forge.Review { return []forge.Review{approval("alice", h, "MEMBER")} },
+			noAuthor: true,
+			want:     decide.Fail, check: "failure", comment: "Code owner approvals could not be read", absent: "Approved by",
+		},
 	}
 
 	for _, tc := range tests {
@@ -109,9 +118,14 @@ func runOverrideCase(t *testing.T, repo string, tc overrideCase, marker func(str
 		t.Fatalf("fixture outcome = %v, want fail", fx.v.outcome)
 	}
 
+	author, reads := "mallory", []string{"pull 7", "reviews", "comments", "threads"}
+	if tc.noAuthor {
+		author, reads = "", []string{"pull 7", "comments", "threads"}
+	}
+
 	fake := &fakePoster{
 		pull: forge.Pull{
-			Number: 7, State: "open", HeadSHA: fx.v.head, HeadRepo: fx.headRepo, BaseRepo: fakeRepo, Author: "mallory",
+			Number: 7, State: "open", HeadSHA: fx.v.head, HeadRepo: fx.headRepo, BaseRepo: fakeRepo, Author: author,
 		},
 		reviews: tc.reviews(fx.v.head), reviewsErr: tc.reviewsErr,
 	}
@@ -132,7 +146,7 @@ func runOverrideCase(t *testing.T, repo string, tc overrideCase, marker func(str
 		t.Errorf("outcome = %v, want %v", outcome, tc.want)
 	}
 
-	if diff := cmp.Diff([]string{"pull 7", "reviews", "comments", "threads"}, fake.reads); diff != "" {
+	if diff := cmp.Diff(reads, fake.reads); diff != "" {
 		t.Errorf("reads (-want +got):\n%s", diff)
 	}
 
@@ -229,7 +243,7 @@ func TestReportSuppressed(t *testing.T) {
 		t.Fatalf("fixture = %v with %d suppressed; want pass with 1", fx.v.outcome, len(fx.v.suppressed))
 	}
 
-	fake := &fakePoster{pull: forge.Pull{Number: 7, State: "open", HeadSHA: fx.v.head, HeadRepo: fakeRepo, BaseRepo: fakeRepo}}
+	fake := &fakePoster{pull: forge.Pull{Number: 7, State: "open", HeadSHA: fx.v.head, HeadRepo: fakeRepo, BaseRepo: fakeRepo, Author: "mallory"}}
 	opt := &PostOptions{
 		Poster: fake, PR: 7, HeadSHA: fx.v.head, Bot: fakeBot, CheckName: "cerberus", Log: slog.New(slog.DiscardHandler),
 	}
