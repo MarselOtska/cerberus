@@ -54,8 +54,11 @@ func TestValidRule(t *testing.T) {
 		{"deps/other", suppress.ErrRule},
 		{"semgrep/x", suppress.ErrRule},
 		{"*", suppress.ErrRule},
-		{"gitleaks/" + strings.Repeat("a", 56), suppress.ErrRule},
-		{"gitleaks/" + strings.Repeat("a", 55), nil},
+		{"gitleaks/" + strings.Repeat("a", 65), suppress.ErrRule},
+		{"gitleaks/" + strings.Repeat("a", 64), nil},
+		{"actionlint/" + strings.Repeat("a", 64), nil},
+		{"osv/" + strings.Repeat("A", 64), nil},
+		{"osv/" + strings.Repeat("A", 65), suppress.ErrRule},
 		{"AGT-001 ", suppress.ErrRule},
 		// Each edge of each byte class.
 		{"AGT-009", nil},
@@ -457,12 +460,16 @@ func TestApplyConfig(t *testing.T) {
 		finding("model/secret", "docs/examples/a.md", 1, review.SeverityHigh),
 	}
 
-	k, s := suppress.Apply(findings, append(entries, suppress.Entry{Rule: "AGT-001", Path: "pr:/", Reason: "x"}), suppress.Input{})
+	findings = append(findings, finding("AGT-001", "docs/examples/held.zip", 0, review.SeverityHigh))
+	held := suppress.Input{Withheld: []review.Untrusted{u("docs/examples/held.zip")}}
+
+	k, s := suppress.Apply(findings, append(entries, suppress.Entry{Rule: "AGT-001", Path: "pr:/", Reason: "x"}), held)
 
 	want := outcome{
 		Kept: []string{
 			"AGT-001@docs/examples.md", "AGT-002@AGENTS.md.bak", "AGT-002@sub/AGENTS.md",
 			"AGT-003@docs/examples/a.md", "gitleaks/not-scanned@fixtures/x", "AGT-001@", "model/secret@docs/examples/a.md",
+			"AGT-001@docs/examples/held.zip",
 		},
 		Suppressed: []string{
 			"AGT-001@docs/examples/a.md config: examples",

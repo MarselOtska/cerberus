@@ -23,8 +23,9 @@ import (
 const (
 	// MaxEntries bounds the suppressions in one .cerberus.yaml.
 	MaxEntries = 100
-	// MaxRuleBytes bounds a rule ID.
-	MaxRuleBytes = 64
+	// MaxRuleBytes bounds a rule ID: the longest prefix, "actionlint/", and
+	// a 64-byte name, as scanners.ValidRuleID bounds them.
+	MaxRuleBytes = len("actionlint/") + maxNameBytes
 	// MaxPathBytes bounds a path or a directory prefix.
 	MaxPathBytes = 512
 	// MaxReasonRunes bounds a reason, after trimming.
@@ -80,6 +81,10 @@ func Validate(entries []Entry) error {
 	return nil
 }
 
+// maxNameBytes bounds the part of a scanner rule ID after its prefix, as
+// the scanners' maxIdentLen and maxIDLen do.
+const maxNameBytes = 64
+
 // modelPrefix opens the rule ID of a model finding (verify.RuleID). Those
 // only advise, so nothing suppresses them.
 const modelPrefix = "model/"
@@ -108,12 +113,12 @@ func ValidRule(id string) error {
 		return nil
 	}
 
-	if rest, ok := strings.CutPrefix(id, "osv/"); ok && rest != "" && allBytes(rest, isOSV) {
+	if rest, ok := strings.CutPrefix(id, "osv/"); ok && validName(rest, isOSV) {
 		return nil
 	}
 
 	for _, prefix := range []string{"zizmor/", "actionlint/", "gitleaks/"} {
-		if rest, ok := strings.CutPrefix(id, prefix); ok && rest != "" && allBytes(rest, isIdent) {
+		if rest, ok := strings.CutPrefix(id, prefix); ok && validName(rest, isIdent) {
 			return nil
 		}
 	}
@@ -126,6 +131,10 @@ func isDigit(c byte) bool { return c >= '0' && c <= '9' }
 func isIdent(c byte) bool { return (c >= 'a' && c <= 'z') || isDigit(c) || c == '-' }
 
 func isOSV(c byte) bool { return isIdent(c) || (c >= 'A' && c <= 'Z') }
+
+func validName(s string, ok func(byte) bool) bool {
+	return s != "" && len(s) <= maxNameBytes && allBytes(s, ok)
+}
 
 func allBytes(s string, ok func(byte) bool) bool {
 	for i := range len(s) {

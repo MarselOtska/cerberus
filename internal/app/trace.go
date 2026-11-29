@@ -16,6 +16,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
+	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
 // traceFormat is the version in meta.json. Replay rejects any other, so a
@@ -68,6 +69,20 @@ type (
 		Head     string `json:"head"`
 		FailOn   string `json:"fail_on"`
 		Fork     bool   `json:"fork"`
+		// Suppressions are the base config's, which the scan applied, so
+		// replay needs no config. A pointer, so a trace without the key is
+		// refused rather than read as none; a trace of S12 lacks it, and an
+		// S12 decoder refuses this key, so the format number stays.
+		Suppressions *[]traceSuppression `json:"suppressions"`
+	}
+
+	// traceSuppression is a suppress.Entry. The rule is one of a fixed set
+	// of ASCII shapes; the path and the reason are base64 like the change's
+	// strings, so the dump stays inert in a terminal (T10).
+	traceSuppression struct {
+		Rule   string `json:"rule"`
+		Path   []byte `json:"path"`
+		Reason []byte `json:"reason"`
 	}
 
 	traceCommit struct {
@@ -166,7 +181,10 @@ type trace struct {
 	secrets  []review.Untrusted
 	scanned  scanners.Report
 	findings []review.Finding
-	outcome  decide.Outcome
+	// suppressed are the findings the base's suppressions removed. They are
+	// not written: replay derives them from the same reads.
+	suppressed []suppress.Suppressed
+	outcome    decide.Outcome
 	// pack is what the pack is built from, less the pull request's text. It
 	// is not part of the trace.
 	pack pack.Input
@@ -470,4 +488,34 @@ func pathless(err error) error {
 	}
 
 	return err
+}
+
+// traceSuppressions encodes the config's suppressions for meta.json. None is
+// an empty list, never null, which replay refuses.
+func traceSuppressions(entries []suppress.Entry) *[]traceSuppression {
+	out := make([]traceSuppression, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, traceSuppression{Rule: e.Rule, Path: []byte(e.Path), Reason: []byte(e.Reason)})
+	}
+
+	return &out
+}
+
+// decodeSuppressions reads them back and holds them to the config's checks,
+// as the trace comes from another job (T4).
+func decodeSuppressions(raw *[]traceSuppression) ([]suppress.Entry, error) {
+	if raw == nil {
+		return nil, ErrTraceMalformed
+	}
+
+	entries := make([]suppress.Entry, 0, len(*raw))
+	for _, t := range *raw {
+		entries = append(entries, suppress.Entry{Rule: t.Rule, Path: string(t.Path), Reason: string(t.Reason)})
+	}
+
+	if err := suppress.Validate(entries); err != nil {
+		return nil, ErrTraceMalformed
+	}
+
+	return entries, nil
 }

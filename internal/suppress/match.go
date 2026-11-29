@@ -24,8 +24,10 @@ type Input struct {
 	// suppression applies.
 	Base, Head Tree
 	// Withheld lists the paths whose content the trace does not hold
-	// (scanners.Report.Withheld). Replay reads a placeholder there, so an
-	// inline suppression on such a path would not replay; none applies.
+	// (scanners.Report.Withheld). Replay reads a placeholder there, so the
+	// findings on such a path may differ from the scan's, and the High
+	// gitleaks/not-scanned finding each one has is what keeps the verdict the
+	// same. No suppression applies on these paths, config or inline.
 	Withheld []review.Untrusted
 }
 
@@ -41,12 +43,13 @@ type Suppressed struct {
 
 // Apply splits findings into the ones kept and the ones a suppression
 // removed, each in the order given. A config entry is tried first, then an
-// inline comment. A model finding is always kept.
+// inline comment. A model finding, and any finding on a withheld path, is
+// always kept.
 func Apply(findings []review.Finding, entries []Entry, in Input) (kept []review.Finding, suppressed []Suppressed) {
 	files := newReader(in)
 
 	for _, f := range findings {
-		if isModel(f.RuleID) {
+		if isModel(f.RuleID) || files.withheld[f.Path.Raw()] {
 			kept = append(kept, f)
 
 			continue
@@ -135,7 +138,7 @@ func read(t Tree, cache map[string]content, path string) content {
 // added and the base file at the same path holds the same line.
 func (r *reader) inline(f review.Finding) (string, bool) {
 	path := f.Path.Raw()
-	if path == "" || changeset.IsPseudo(path) || f.Line < 1 || r.withheld[path] || !inlineSeverity(f.Severity) {
+	if path == "" || changeset.IsPseudo(path) || f.Line < 1 || !inlineSeverity(f.Severity) {
 		return "", false
 	}
 

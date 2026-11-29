@@ -15,6 +15,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
+	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
 // Version reads the module version stamped by the Go toolchain, so no linker
@@ -37,12 +38,37 @@ func failOnName(s review.Severity) string {
 	return s.String()
 }
 
-// evaluate is the part of a review that Scan and Replay share, so a replayed
-// trace takes exactly the path the scan took.
-func evaluate(in rules.Input, scanned []review.Finding, failOn review.Severity) ([]review.Finding, decide.Outcome) {
-	findings := append(rules.Run(in), scanned...)
+// evaluation is what evaluate decides.
+type evaluation struct {
+	// findings are the ones no suppression removed; the outcome is theirs.
+	findings []review.Finding
+	// suppressed are the ones a base-branch suppression removed (ADR 0009).
+	// They are not in findings.json: replay derives them again.
+	suppressed []suppress.Suppressed
+	outcome    decide.Outcome
+}
 
-	return findings, decide.Decide(findings, failOn)
+// evaluate is the part of a review that Scan and Replay share, so a replayed
+// trace takes exactly the path the scan took. Suppressions apply to the rule
+// and scanner findings before the decision; they come from the base branch's
+// config and from comments on lines the base already had, read through the
+// same trees the rules read, so the trace records those reads.
+func evaluate(in rules.Input, scanned []review.Finding, failOn review.Severity, sup []suppress.Entry, withheld []review.Untrusted) evaluation {
+	all := append(rules.Run(in), scanned...)
+
+	kept, suppressed := suppress.Apply(all, sup, suppress.Input{Diff: in.Diff, Base: in.Base, Head: in.Head, Withheld: withheld})
+
+	return evaluation{findings: kept, suppressed: suppressed, outcome: decide.Decide(kept, failOn)}
+}
+
+// suppressedNote is the count line the terminal and the check run show. The
+// list, with each reason, is only in the summary.
+func suppressedNote(n int) []string {
+	if n == 0 {
+		return nil
+	}
+
+	return []string{fmt.Sprintf("Suppressed: %d.", n)}
 }
 
 // commitTexts is the commits as the rules read them, one pseudo-file each.
