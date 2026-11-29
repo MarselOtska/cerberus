@@ -50,7 +50,7 @@ What is sent: the pull request's title and body, the diff of each changed file, 
 
 Cost: with Claude Opus 5.5 a typical pull request costs about $0.14, and a full context with a full answer about $0.66 per attempt. There is no daily cap yet. Report shows a model finding only when its quote is on the head side of the diff at the lines it names, with a fixed message for its category, never the model's own words. A model finding can turn a pass into advise but never fails a change. The summary says how many model findings were dropped and why, and gives a risk score (ADR 0005).
 
-When the model review does not run, because the secret is missing, the pull request is from a fork, or the Reason job failed, the summary says the review covers the deterministic rules only.
+When the model review does not run, because the secret is missing, the pull request is from a fork, the run was started by an approval or a dismissed review, or the Reason job failed, the summary says the review covers the deterministic rules only.
 
 ## Suppressions
 
@@ -86,9 +86,11 @@ When a code owner approves the pull request's head commit, a failing finding on 
 
 - The approval must be the owner's latest decision (approve, request changes or dismissed), for the exact head commit. A new push needs a new approval.
 - The owner must be named as `@login` on the matching line of the base branch's CODEOWNERS. Team owners (`@org/team`) and email owners are not supported, because the workflow's token cannot read team membership.
-- The reviewer must be a repository owner, member or collaborator, not a bot, and not the pull request's author.
+- The reviewer must be a repository owner, member or collaborator, not a bot, and not the pull request's author. That association plus the CODEOWNERS entry is the whole check: write access is not verified separately, so a read-only collaborator named in CODEOWNERS counts. A pull request whose author cannot be read gets no override at all.
 - Critical findings and model findings are never overridden, and neither is a finding on the pull request's title or body.
-- Approvals are read from the GitHub API when Cerberus posts, never from the run's artifacts. Submitting or dismissing a review re-runs the workflow. If the reviews cannot be read, no approval applies and the summary says so.
+- Approvals are read from the GitHub API when Cerberus posts, never from the run's artifacts. If the reviews cannot be read, or the list runs past the client's cap of 1000 reviews, no approval applies and the summary says so.
+- An approval or a dismissed review re-runs the deterministic checks and Report, without the model: until the next push the summary has no model findings and says the model did not run. A comment or a changes-requested review does not re-run anything; it counts at the next push or a manual re-run, so a withdrawn approval stays applied until then.
+- A fork's pull request picks up an approval on its next push or a manual re-run: review events on a fork's pull request are skipped, and the fork poster posts only for `pull_request` runs.
 
 ## Security goal
 
