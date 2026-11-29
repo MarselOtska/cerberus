@@ -226,6 +226,11 @@ func TestParseInline(t *testing.T) {
 const (
 	comment = "<!-- cerberus-ignore AGT-001: example of a poisoned line -->"
 	reason  = "example of a poisoned line"
+
+	runComment = "# cerberus-ignore zizmor/template-injection: the value is a fixed matrix entry"
+	runOld     = "- run: echo \"${{ matrix.target }}\""
+	runNew     = "- run: echo \"${{ github.event.pull_request.title }}\""
+	keyComment = "# cerberus-ignore gitleaks/generic-api-key: test fixture key"
 )
 
 func modified(lines ...changeset.Line) changeset.File {
@@ -237,6 +242,14 @@ func modified(lines ...changeset.Line) changeset.File {
 
 func ctx(text string) changeset.Line {
 	return changeset.Line{Kind: changeset.KindContext, Old: 1, New: 1, Text: u(text)}
+}
+
+func ctxAt(old, n int, text string) changeset.Line {
+	return changeset.Line{Kind: changeset.KindContext, Old: old, New: n, Text: u(text)}
+}
+
+func deleted(old int, text string) changeset.Line {
+	return changeset.Line{Kind: changeset.KindDeleted, Old: old, Text: u(text)}
 }
 
 func added(n int, text string) changeset.Line {
@@ -284,11 +297,113 @@ func TestApplyInline(t *testing.T) {
 		want    outcome
 	}{
 		{
-			name:    "comment on the line above, unchanged in base",
+			name:    "old comment, the pull request adds the line below it",
 			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
 			diff:    changeset.Diff{Files: []changeset.File{modified(ctx(comment), added(2, "bad line"))}},
 			base:    mapTree{"a.md": base}, head: mapTree{"a.md": head},
+			want: kept,
+		},
+		{
+			name:    "comment and line both unchanged in base",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			diff:    changeset.Diff{Files: []changeset.File{modified(ctxAt(1, 1, comment), ctxAt(2, 2, "bad line"), added(3, "x"))}},
+			base:    mapTree{"a.md": head}, head: mapTree{"a.md": head + "x\n"},
 			want: suppressed,
+		},
+		{
+			name:    "rewritten run line under an old comment",
+			finding: finding("zizmor/template-injection", "w.yml", 2, review.SeverityHigh),
+			diff: changeset.Diff{Files: []changeset.File{{
+				OldPath: u("w.yml"), NewPath: u("w.yml"), Status: changeset.StatusModified,
+				Hunks: []changeset.Hunk{{Lines: []changeset.Line{
+					ctxAt(1, 1, runComment), deleted(2, runOld), added(2, runNew),
+				}}},
+			}}},
+			base: mapTree{"w.yml": runComment + "\n" + runOld + "\n"},
+			head: mapTree{"w.yml": runComment + "\n" + runNew + "\n"},
+			want: outcome{Kept: []string{"zizmor/template-injection@w.yml"}},
+		},
+		{
+			name:    "replaced fixture key under an old gitleaks comment",
+			finding: finding("gitleaks/generic-api-key", "k.env", 2, review.SeverityHigh),
+			diff: changeset.Diff{Files: []changeset.File{{
+				OldPath: u("k.env"), NewPath: u("k.env"), Status: changeset.StatusModified,
+				Hunks: []changeset.Hunk{{Lines: []changeset.Line{
+					ctxAt(1, 1, keyComment), deleted(2, "API_KEY=fixture-0000"), added(2, "API_KEY=real-1111"),
+				}}},
+			}}},
+			base: mapTree{"k.env": keyComment + "\nAPI_KEY=fixture-0000\n"},
+			head: mapTree{"k.env": keyComment + "\nAPI_KEY=real-1111\n"},
+			want: outcome{Kept: []string{"gitleaks/generic-api-key@k.env"}},
+		},
+		{
+			name:    "rewritten line, diff not given",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			base:    mapTree{"a.md": comment + "\nold line\n"}, head: mapTree{"a.md": head},
+			want: kept,
+		},
+		{
+			name:    "moved pair: both lines in base at other line numbers",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			diff: changeset.Diff{Files: []changeset.File{modified(
+				deleted(1, "x"), deleted(2, "y"), ctxAt(3, 1, comment), ctxAt(4, 2, "bad line"),
+			)}},
+			base: mapTree{"a.md": "x\ny\n" + head}, head: mapTree{"a.md": head},
+			want: suppressed,
+		},
+		{
+			name:    "both lines in base but not adjacent",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			diff: changeset.Diff{Files: []changeset.File{modified(
+				ctxAt(1, 1, comment), deleted(2, "other"), ctxAt(3, 2, "bad line"),
+			)}},
+			base: mapTree{"a.md": comment + "\nother\nbad line\n"}, head: mapTree{"a.md": head},
+			want: kept,
+		},
+		{
+			name:    "line in base above the comment, not below",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			base:    mapTree{"a.md": "bad line\n" + comment + "\n"}, head: mapTree{"a.md": head},
+			want: kept,
+		},
+		{
+			name:    "empty finding line, base ends after the comment",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			base:    mapTree{"a.md": comment + "\n"}, head: mapTree{"a.md": comment + "\n\nx\n"},
+			want: kept,
+		},
+		{
+			name:    "empty finding line, base holds it",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			base:    mapTree{"a.md": comment + "\n\nx\n"}, head: mapTree{"a.md": comment + "\n\nx\n"},
+			want: suppressed,
+		},
+		{
+			name:    "same-line comment on a line the pull request added",
+			finding: finding("AGT-001", "a.md", 1, review.SeverityMedium),
+			diff:    changeset.Diff{Files: []changeset.File{modified(added(1, comment), ctxAt(1, 2, "bad line"))}},
+			base:    mapTree{"a.md": head}, head: mapTree{"a.md": head},
+			want: kept,
+		},
+		{
+			name:    "comment line added, finding line unchanged",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			diff:    changeset.Diff{Files: []changeset.File{modified(added(1, comment), ctxAt(1, 2, "bad line"))}},
+			base:    mapTree{"a.md": head}, head: mapTree{"a.md": head},
+			want: kept,
+		},
+		{
+			name:    "same-line comment, base lacks the line",
+			finding: finding("AGT-001", "a.md", 1, review.SeverityMedium),
+			base:    mapTree{"a.md": "x\n"}, head: mapTree{"a.md": head},
+			want: kept,
+		},
+		{
+			name:    "same-line comment for another rule, line-above comment for this one",
+			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
+			base:    mapTree{"a.md": comment + "\n# cerberus-ignore AGT-002: other\n"},
+			head:    mapTree{"a.md": comment + "\n# cerberus-ignore AGT-002: other\n"},
+			want:    suppressed,
 		},
 		{
 			name:    "comment on the finding's own line",
@@ -306,8 +421,7 @@ func TestApplyInline(t *testing.T) {
 		{
 			name:    "carriage return in head only",
 			finding: finding("AGT-001", "a.md", 2, review.SeverityHigh),
-			diff:    changeset.Diff{Files: []changeset.File{modified(ctx(comment+"\r"), added(2, "bad line"))}},
-			base:    mapTree{"a.md": base}, head: mapTree{"a.md": comment + "\r\nbad line\r\n"},
+			base:    mapTree{"a.md": head}, head: mapTree{"a.md": comment + "\r\nbad line\r\n"},
 			want: suppressed,
 		},
 		{
@@ -401,7 +515,7 @@ func TestApplyInline(t *testing.T) {
 		{
 			name:    "comment deeper in the file",
 			finding: finding("AGT-001", "a.md", 3, review.SeverityHigh),
-			base:    mapTree{"a.md": "x\n" + comment + "\n"}, head: mapTree{"a.md": "x\n" + comment + "\nbad line\n"},
+			base:    mapTree{"a.md": "x\n" + comment + "\nbad line\n"}, head: mapTree{"a.md": "x\n" + comment + "\nbad line\n"},
 			want: suppressed,
 		},
 		{

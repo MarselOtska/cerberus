@@ -133,9 +133,14 @@ func read(t Tree, cache map[string]content, path string) content {
 	return c
 }
 
-// inline is the reason of a cerberus-ignore comment for f's rule on f's line
-// or the line above it in the head file, when that line is not one the diff
-// added and the base file at the same path holds the same line.
+// inline is the reason of a cerberus-ignore comment for f's rule, written on
+// f's line or on the line above it in the head file. It counts only when the
+// diff added neither the comment line nor f's line, and the base file at the
+// same path already held the suppressed text: a line equal to f's line for the
+// same-line form, or the comment line immediately followed by f's line for the
+// line-above form. The pair may sit at other line numbers in base (a move
+// keeps it), but a pull request that rewrites the line under an old comment
+// leaves base without the pair, so the finding is kept.
 func (r *reader) inline(f review.Finding) (string, bool) {
 	path := f.Path.Raw()
 	if path == "" || changeset.IsPseudo(path) || f.Line < 1 || !inlineSeverity(f.Severity) {
@@ -143,7 +148,7 @@ func (r *reader) inline(f review.Finding) (string, bool) {
 	}
 
 	file, inDiff := diffFile(r.in.Diff, path)
-	if inDiff && file.Binary {
+	if inDiff && (file.Binary || addedAt(file, f.Line)) {
 		return "", false
 	}
 
@@ -152,18 +157,30 @@ func (r *reader) inline(f review.Finding) (string, bool) {
 		return "", false
 	}
 
-	for _, n := range []int{f.Line, f.Line - 1} {
-		line, reason, ok := comment(head.text, n, f.RuleID)
-		if !ok || (inDiff && addedAt(file, n)) {
-			continue
-		}
-
-		if base := read(r.in.Base, r.base, path); base.ok && hasLine(base.text, line) {
-			return reason, true
-		}
+	target, ok := lineAt(head.text, f.Line)
+	if !ok {
+		return "", false
 	}
 
-	return "", false
+	if got, reason, ok := ParseInline(target); ok && got == f.RuleID &&
+		r.inBase(path, func(text string) bool { return hasLine(text, target) }) {
+		return reason, true
+	}
+
+	above, reason, ok := comment(head.text, f.Line-1, f.RuleID)
+	if !ok || (inDiff && addedAt(file, f.Line-1)) ||
+		!r.inBase(path, func(text string) bool { return hasPair(text, above, target) }) {
+		return "", false
+	}
+
+	return reason, true
+}
+
+// inBase reports whether the base file at path exists and has.
+func (r *reader) inBase(path string, has func(text string) bool) bool {
+	base := read(r.in.Base, r.base, path)
+
+	return base.ok && has(base.text)
 }
 
 // comment is line n of text and its reason, when that line holds a
@@ -246,5 +263,31 @@ func hasLine(text, want string) bool {
 		}
 
 		text = rest
+	}
+}
+
+// hasPair reports whether text has a line equal to first immediately followed
+// by a line equal to second, each compared with one trailing "\r" stripped.
+// The empty string after a final "\n" is not a line. first is a comment line,
+// so it is never empty and the initial prev never matches it.
+func hasPair(text, first, second string) bool {
+	prev := ""
+
+	for {
+		line, rest, more := strings.Cut(text, "\n")
+		if !more && line == "" {
+			return false
+		}
+
+		line = strings.TrimSuffix(line, "\r")
+		if prev == first && line == second {
+			return true
+		}
+
+		if !more {
+			return false
+		}
+
+		prev, text = line, rest
 	}
 }

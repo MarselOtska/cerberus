@@ -76,7 +76,7 @@ Inline, a `cerberus-ignore` comment on the finding's line or on the line above i
       - run: echo "${{ matrix.target }}"
 ```
 
-An inline comment counts only when the base branch already has that line in the same file, and the pull request did not add it. A comment added, moved or renamed in by the pull request does nothing until it reaches the base branch. Inline comments never suppress a Critical finding; only a config entry can. A model finding (`model/...`) is never suppressed.
+An inline comment counts only when the pull request added neither the comment line nor the finding's line, and the base branch's copy of the same file already holds the comment with that line: the same line for a comment on it, or the comment immediately followed by the line for a comment above it. A comment added, moved or renamed in by the pull request does nothing until it reaches the base branch. Nor does an old comment cover new text: rewriting the `run:` line under the comment above, or replacing a fixture key under an old `cerberus-ignore gitleaks/...` comment, brings the finding back. Findings that point at a line the pull request added, such as every AGT-002 finding, are therefore suppressed by config only. Inline comments never suppress a Critical finding; only a config entry can. A model finding (`model/...`) is never suppressed.
 
 What a reader sees: the summary comment lists each suppressed finding with its rule, place, whether config or an inline comment suppressed it, and the reason. The check run and the terminal show the count only. In SARIF, suppressed results carry a `suppressions` entry, so Code Scanning can show them as suppressed rather than open.
 

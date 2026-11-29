@@ -1,10 +1,13 @@
 // Package suppress decides which findings a maintainer has suppressed: by an
 // entry in the base branch's .cerberus.yaml, or by a cerberus-ignore comment
-// on a line the base branch already had (ADR 0009).
+// over text the base branch already had (ADR 0009).
 //
 // Nothing a pull request adds can suppress a finding in that pull request.
-// The config is read from the base tip only (ADR 0004), and an inline comment
-// counts only on a line the diff did not add and the base file already holds.
+// The config is read from the base tip only (ADR 0004). An inline comment
+// counts only when the diff added neither the comment line nor the finding's
+// line, and the base file at the same path already holds the comment with the
+// finding's line: the same line for a comment on it, or the comment line
+// immediately followed by the finding's line for a comment above it.
 // A Critical finding is suppressed only by config, and a model finding never.
 //
 // The package is pure: it reads files through the Tree it is given, so

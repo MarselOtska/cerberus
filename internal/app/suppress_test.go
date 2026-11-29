@@ -19,8 +19,8 @@ import (
 const suppressAGT002 = "version: 1\nsuppressions:\n  - rule: AGT-002\n    path: AGENTS.md\n    reason: reviewed by the maintainers\n"
 
 // TestScanSuppressions pins who may suppress (ADR 0009): the base branch's
-// config and an inline comment on a line the base already had. The same
-// text added by the change suppresses nothing. agentRepo's change is one
+// config, and an inline comment only over text the base already had. The
+// same text added by the change suppresses nothing. agentRepo's change is one
 // medium AGT-002 finding, so with fail_on medium the outcome shows whether
 // it was suppressed, and Replay of the trace must agree.
 func TestScanSuppressions(t *testing.T) {
@@ -56,10 +56,14 @@ func TestScanSuppressions(t *testing.T) {
 			want: decide.Fail, note: false,
 		},
 		{
-			name: "base inline",
+			// The comment is on main, and the change adds the line under it.
+			// Base never held the comment followed by that line, so the
+			// comment does not cover it (ADR 0009). AGT-002 points at the
+			// first added line, so an inline comment can never suppress it;
+			// suppress's unit tests cover the lines base already had.
+			name: "base inline, line added below it",
 			setup: func(t *testing.T, dir string) {
 				t.Helper()
-				// The comment is on main, and the change is cut again from it.
 				gitRun(t, dir, "checkout", "-q", "main")
 				writeTestFile(t, dir, "AGENTS.md", inlineBase)
 				commitAll(t, dir, "comment on main")
@@ -67,7 +71,7 @@ func TestScanSuppressions(t *testing.T) {
 				writeTestFile(t, dir, "AGENTS.md", inlineHead)
 				commitAll(t, dir, "edit agents again")
 			},
-			want: decide.Pass, note: true,
+			want: decide.Fail, note: false,
 		},
 		{
 			// The change adds the comment above its own line.
