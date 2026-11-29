@@ -2,9 +2,14 @@ package config
 
 import (
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/MarselOtska/cerberus/internal/review"
+	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
 // FuzzParse checks that no input panics, that every error is one of the
@@ -17,6 +22,8 @@ func FuzzParse(f *testing.F) {
 		"version: 1\nversion: 1\n", "- 1\n", "version: [\n", "? version\n: 1\n",
 		"version: 1\n<<: {fail_on: none}\n", "%YAML 1.2\n---\nversion: 1\n",
 		"version: 1\nreason:\n  model: claude-a\n", "version: 1\nreason: {model: x}\n",
+		"version: 1\nsuppressions:\n  - rule: AGT-006\n    path: docs/\n    reason: kept\n",
+		"version: 1\nsuppressions: [{rule: AGT-001, path: a, reason: r}]\n", "version: 1\nsuppressions: []\n",
 	} {
 		f.Add([]byte(seed))
 	}
@@ -29,7 +36,7 @@ func FuzzParse(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		cfg, err := Parse(review.NewUntrusted(string(data)))
 		if err != nil {
-			if cfg != Default() {
+			if !cmp.Equal(cfg, Default()) {
 				t.Fatalf("Parse() = %+v with an error, want Default()", cfg)
 			}
 
@@ -41,15 +48,52 @@ func FuzzParse(f *testing.F) {
 		}
 
 		name, ok := names[cfg.FailOn]
-		if !ok || !modelPattern.MatchString(cfg.Model) {
-			t.Fatalf("Parse() = %+v, not a threshold and a model the file can set", cfg)
+		if !ok || !modelPattern.MatchString(cfg.Model) || suppress.Validate(cfg.Suppressions) != nil {
+			t.Fatalf("Parse() = %+v, not a threshold, a model and suppressions the file can set", cfg)
 		}
 
-		again, err := Parse(review.NewUntrusted("version: 1\nfail_on: " + name + "\nreason:\n  model: " + cfg.Model + "\n"))
-		if err != nil || again != cfg {
+		again, err := Parse(review.NewUntrusted(render(name, cfg)))
+		if err != nil || !cmp.Equal(again, cfg, cmp.Comparer(sameEntries)) {
 			t.Fatalf("round trip: Parse(render of %+v) = %+v, %v", cfg, again, err)
 		}
 	})
+}
+
+// render writes cfg back as a .cerberus.yaml, suppressions as quoted strings.
+func render(failOn string, cfg Config) string {
+	var b strings.Builder
+
+	b.WriteString("version: 1\nfail_on: " + failOn + "\nreason:\n  model: " + cfg.Model + "\n")
+
+	switch {
+	case cfg.Suppressions == nil:
+	case len(cfg.Suppressions) == 0:
+		b.WriteString("suppressions: []\n")
+	default:
+		b.WriteString("suppressions:\n")
+	}
+
+	for _, e := range cfg.Suppressions {
+		b.WriteString("  - rule: " + strconv.Quote(e.Rule) + "\n    path: " + strconv.Quote(e.Path) +
+			"\n    reason: " + strconv.Quote(e.Reason) + "\n")
+	}
+
+	return b.String()
+}
+
+// sameEntries treats a nil and an empty list alike.
+func sameEntries(a, b []suppress.Entry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+
+	return true
 }
 
 // isSentinel reports whether err wraps one of the errors Parse documents.
@@ -57,6 +101,7 @@ func isSentinel(err error) bool {
 	for _, s := range []error{
 		ErrTooLarge, ErrSyntax, ErrDocuments, ErrAnchor, ErrTag, ErrNotMapping,
 		ErrUnknownKey, ErrDuplicateKey, ErrMissingVersion, ErrVersion, ErrFailOn, ErrModel,
+		ErrSuppressions, ErrSuppression, suppress.ErrRule, suppress.ErrPath, suppress.ErrReason,
 	} {
 		if errors.Is(err, s) {
 			return true

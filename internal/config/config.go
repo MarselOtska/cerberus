@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strings"
 
 	"github.com/goccy/go-yaml/ast"
 	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"github.com/MarselOtska/cerberus/internal/review"
+	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
 // MaxBytes caps the file before it is parsed. v1 needs a few dozen bytes; the
@@ -24,6 +26,10 @@ const (
 	keyFailOn  = "fail_on"
 	keyReason  = "reason"
 	keyModel   = "model"
+
+	keySuppressions = "suppressions"
+	keyRule         = "rule"
+	keyPath         = "path"
 )
 
 // DefaultModel is the model Reason asks when the file names none.
@@ -65,6 +71,13 @@ var (
 	// ErrModel means reason.model is not a Claude model name: "claude-"
 	// then 1 to 60 of a-z, 0-9, "." and "-".
 	ErrModel = errors.New("must be a model name such as claude-opus-5-5")
+	// ErrSuppressions means suppressions is not a list of mappings, or holds
+	// more than suppress.MaxEntries of them.
+	ErrSuppressions = errors.New("must be a list of at most 100 mappings")
+	// ErrSuppression means an entry lacks rule, path or reason, or one of
+	// them is not a plain string. A bad value wraps suppress.ErrRule,
+	// suppress.ErrPath or suppress.ErrReason instead.
+	ErrSuppression = errors.New("needs rule, path and reason, each a string")
 )
 
 // Config is the parsed .cerberus.yaml.
@@ -75,6 +88,9 @@ type Config struct {
 	// Model is the model Reason asks, from reason.model. It is DefaultModel
 	// when the file does not set it.
 	Model string
+	// Suppressions are the entries of suppressions, in file order, each
+	// reason trimmed. They come from the base branch only (ADR 0004, 0009).
+	Suppressions []suppress.Entry
 }
 
 // Default is the config of a repository without .cerberus.yaml.
@@ -162,7 +178,7 @@ func fields(pairs []*ast.MappingValueNode) (Config, error) {
 
 	for _, pair := range pairs {
 		key, ok := pair.Key.(*ast.StringNode)
-		if !ok || (key.Value != keyVersion && key.Value != keyFailOn && key.Value != keyReason) {
+		if !ok || !topKey(key.Value) {
 			return Config{}, fmt.Errorf("line %d: %w", line(pair.Key), ErrUnknownKey)
 		}
 
@@ -174,22 +190,8 @@ func fields(pairs []*ast.MappingValueNode) (Config, error) {
 
 		seen[key.Value] = true
 
-		var err error
-
-		switch key.Value {
-		case keyVersion:
-			err = version(pair.Value)
-		case keyFailOn:
-			cfg.FailOn, err = failOn(pair.Value)
-		case keyReason:
-			// The section's errors carry their own line and key.
-			if cfg.Model, err = reasonSection(pair.Value); err != nil {
-				return Config{}, err
-			}
-		}
-
-		if err != nil {
-			return Config{}, fmt.Errorf("line %d: %s %w", line(pair.Value), key.Value, err)
+		if err := field(&cfg, key.Value, pair.Value); err != nil {
+			return Config{}, err
 		}
 	}
 
@@ -198,6 +200,121 @@ func fields(pairs []*ast.MappingValueNode) (Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// field reads the value of one top-level key into cfg.
+func field(cfg *Config, key string, n ast.Node) error {
+	var err error
+
+	switch key {
+	case keyVersion:
+		err = version(n)
+	case keyFailOn:
+		cfg.FailOn, err = failOn(n)
+	case keyReason:
+		// The sections' errors carry their own line and key.
+		cfg.Model, err = reasonSection(n)
+
+		return err
+	case keySuppressions:
+		cfg.Suppressions, err = suppressions(n)
+
+		return err
+	}
+
+	if err != nil {
+		return fmt.Errorf("line %d: %s %w", line(n), key, err)
+	}
+
+	return nil
+}
+
+// topKey reports whether k is a top-level key of schema v1.
+func topKey(k string) bool {
+	switch k {
+	case keyVersion, keyFailOn, keyReason, keySuppressions:
+		return true
+	default:
+		return false
+	}
+}
+
+// suppressions reads the suppressions list. An empty list is allowed; a
+// missing value is not, so a half-written key fails rather than reads as none.
+func suppressions(n ast.Node) ([]suppress.Entry, error) {
+	seq, ok := n.(*ast.SequenceNode)
+	if !ok || len(seq.Values) > suppress.MaxEntries {
+		return nil, fmt.Errorf("line %d: %s %w", line(n), keySuppressions, ErrSuppressions)
+	}
+
+	entries := make([]suppress.Entry, 0, len(seq.Values))
+
+	for i, item := range seq.Values {
+		e, err := suppression(item, i)
+		if err != nil {
+			return nil, err
+		}
+
+		entries = append(entries, e)
+	}
+
+	return entries, nil
+}
+
+// suppression reads entry i of suppressions: exactly rule, path and reason.
+// Errors name the entry by index and the key by its constant, never the
+// file's text.
+func suppression(n ast.Node, i int) (suppress.Entry, error) {
+	var pairs []*ast.MappingValueNode
+
+	switch m := n.(type) {
+	case *ast.MappingNode:
+		pairs = m.Values
+	case *ast.MappingValueNode:
+		pairs = []*ast.MappingValueNode{m}
+	default:
+		return suppress.Entry{}, fmt.Errorf("line %d: %s[%d] %w", line(n), keySuppressions, i, ErrSuppression)
+	}
+
+	values := map[string]string{}
+
+	for _, pair := range pairs {
+		key, ok := pair.Key.(*ast.StringNode)
+		if !ok || (key.Value != keyRule && key.Value != keyPath && key.Value != keyReason) {
+			return suppress.Entry{}, fmt.Errorf("line %d: %s[%d]: %w", line(pair.Key), keySuppressions, i, ErrUnknownKey)
+		}
+
+		if _, dup := values[key.Value]; dup {
+			return suppress.Entry{}, fmt.Errorf("line %d: %s[%d].%s: %w", line(pair.Key), keySuppressions, i, key.Value, ErrDuplicateKey)
+		}
+
+		v, ok := pair.Value.(*ast.StringNode)
+		if !ok {
+			return suppress.Entry{}, fmt.Errorf("line %d: %s[%d].%s %w", line(pair.Value), keySuppressions, i, key.Value, ErrSuppression)
+		}
+
+		values[key.Value] = v.Value
+
+		if err := validators[key.Value](v.Value); err != nil {
+			return suppress.Entry{}, fmt.Errorf("line %d: %s[%d].%s: %w", line(pair.Value), keySuppressions, i, key.Value, err)
+		}
+	}
+
+	if len(values) != 3 {
+		return suppress.Entry{}, fmt.Errorf("line %d: %s[%d] %w", line(n), keySuppressions, i, ErrSuppression)
+	}
+
+	return suppress.Entry{Rule: values[keyRule], Path: values[keyPath], Reason: strings.TrimSpace(values[keyReason])}, nil
+}
+
+// validators check each value of a suppression with suppress's checks, the
+// ones decodeTrace runs again on the trace.
+//
+//nolint:gochecknoglobals // a fixed table, never written.
+var validators = map[string]func(string) error{
+	keyRule:   suppress.ValidRule,
+	keyPath:   suppress.ValidPath,
+	keyReason: suppress.ValidReason,
 }
 
 // version accepts the plain integer 1 and nothing else: not "1", 0x1 or 1.0.
