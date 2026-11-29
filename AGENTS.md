@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -40,7 +40,8 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/pack/` | Pack the context the model reads, secrets masked, cut to a token budget; strict decoder, fuzzed (exists) |
 | `internal/reason/` | Model call on `net/http`: one request, no tools, nonce-fenced input, schema-bound output; holds the model key; the job's token only reads contents, for checkout (exists, ADR 0005) |
 | `internal/verify/` | Cite-or-drop: strict `model.json` decoder, drops any model finding whose quote is not in the diff; pure and fuzzed (exists) |
-| `internal/decide/` | Pass, advise or fail |
+| `internal/suppress/` | Suppressions from the base config and from inline comments on base lines; pure, fuzzed (exists, ADR 0009) |
+| `internal/decide/` | Pass, advise or fail, and which code owner approvals override a finding (ADR 0009) |
 | `internal/report/` | Render verified findings as a sticky PR comment, inline comments, a check run and SARIF, with every PR string sanitized in one file; will hold the write token, no model key (exists) |
 | `internal/forge/github/` | GitHub REST and GraphQL client on `net/http`; holds the write token, refuses redirects and other hosts, caps pages and bodies (exists, ADR 0008) |
 | `internal/config/` | `.cerberus.yaml` parsing, read from the base branch only (ADR 0004); will be the only place `os.Getenv` is allowed (exists) |

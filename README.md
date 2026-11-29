@@ -52,6 +52,44 @@ Cost: with Claude Opus 5.5 a typical pull request costs about $0.14, and a full 
 
 When the model review does not run, because the secret is missing, the pull request is from a fork, or the Reason job failed, the summary says the review covers the deterministic rules only.
 
+## Suppressions
+
+A finding the team has accepted can be suppressed in two ways. Nothing a pull request adds can suppress a finding in that same pull request (ADR 0009).
+
+In `.cerberus.yaml` on the base branch, a `suppressions` list. `path` is a file, or a directory when it ends in `/`. Every entry needs a `rule`, a `path` and a `reason`, and there can be at most 100:
+
+```yaml
+version: 1
+suppressions:
+  - rule: AGT-002
+    path: docs/agents/
+    reason: sample agent files for the docs site, reviewed when added
+  - rule: zizmor/artipacked
+    path: .github/workflows/release.yml
+    reason: the release job needs the credentials it persists
+```
+
+Inline, a `cerberus-ignore` comment on the finding's line or on the line above it, in any comment syntax:
+
+```yaml
+      # cerberus-ignore zizmor/template-injection: the value is a fixed matrix entry
+      - run: echo "${{ matrix.target }}"
+```
+
+An inline comment counts only when the base branch already has that line in the same file, and the pull request did not add it. A comment added, moved or renamed in by the pull request does nothing until it reaches the base branch. Inline comments never suppress a Critical finding; only a config entry can. A model finding (`model/...`) is never suppressed.
+
+What a reader sees: the summary comment lists each suppressed finding with its rule, place, whether config or an inline comment suppressed it, and the reason. The check run and the terminal show the count only. In SARIF, suppressed results carry a `suppressions` entry, so Code Scanning can show them as suppressed rather than open.
+
+## Code owner approvals
+
+When a code owner approves the pull request's head commit, a failing finding on a path they own no longer fails the change. It stays shown, marked "Approved by code owner @login at" and the short commit, and the result is advise instead of fail.
+
+- The approval must be the owner's latest decision (approve, request changes or dismissed), for the exact head commit. A new push needs a new approval.
+- The owner must be named as `@login` on the matching line of the base branch's CODEOWNERS. Team owners (`@org/team`) and email owners are not supported, because the workflow's token cannot read team membership.
+- The reviewer must be a repository owner, member or collaborator, not a bot, and not the pull request's author.
+- Critical findings and model findings are never overridden, and neither is a finding on the pull request's title or body.
+- Approvals are read from the GitHub API when Cerberus posts, never from the run's artifacts. Submitting or dismissing a review re-runs the workflow. If the reviews cannot be read, no approval applies and the summary says so.
+
 ## Security goal
 
 The pipeline that would enforce it does not exist yet, so this is a goal, not a tested property.

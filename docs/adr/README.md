@@ -12,3 +12,4 @@ Each record follows the Nygard format: status, date, context, decision, conseque
 | [0006](0006-sandboxed-subprocess-scanners.md) | Scanners run as sandboxed subprocesses | Accepted |
 | [0007](0007-report-output.md) | Report output: in-house SARIF, fingerprints and sticky comments | Accepted |
 | [0008](0008-in-house-github-client.md) | An in-house GitHub client | Accepted |
+| [0009](0009-suppressions-and-owner-override.md) | Suppressions and the code owner override | Accepted |
