@@ -43,6 +43,7 @@ secrets:
 mutate:
     go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 90 ./internal/verify
     go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 85 ./internal/decide
+    go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 90 ./internal/suppress
 
 # The same checks CI runs, in the same order.
 check: fmt-check lint test vuln caps workflows secrets
