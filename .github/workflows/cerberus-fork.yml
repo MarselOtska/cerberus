@@ -27,9 +27,13 @@ concurrency:
 jobs:
   post:
     # Only a fork's pull request: a same-repository one posted from its own
-    # run. A cancelled run left no trace to trust.
+    # run. A cancelled run left no trace to trust. A review on the fork's pull
+    # request re-runs cerberus too, and its run is checked the same way: the
+    # number comes from the artifact and is validated, and Report reads the
+    # reviews from the API, not from the run.
     if: >-
-      github.event.workflow_run.event == 'pull_request' &&
+      (github.event.workflow_run.event == 'pull_request' ||
+      github.event.workflow_run.event == 'pull_request_review') &&
       github.event.workflow_run.head_repository.full_name != github.repository &&
       github.event.workflow_run.conclusion != 'cancelled'
     permissions:

@@ -51,12 +51,13 @@ jobs:
 
       # Every step below reads the pull request's base and head SHAs; from any
       # other event they are empty and checkout would fall back to the
-      # default branch, so stop here with a clear error instead.
+      # default branch, so stop here with a clear error instead. A
+      # pull_request_review payload carries the same pull_request object.
       - name: Require a pull request event
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && github.event_name != 'pull_request_review'
         shell: bash
         run: |
-          echo "::error::review.yml runs only from a pull_request event"
+          echo "::error::review.yml runs only from a pull_request or pull_request_review event"
           exit 1
 
       # The full history, so the base commit is there to diff against.

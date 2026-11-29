@@ -4,12 +4,23 @@ name: cerberus
 # from the base commit so a pull request cannot change the tool that reviews
 # it. A pull request that adds a command the workflow calls can only use it
 # once that command is on the base branch.
+#
+# A review submitted or dismissed re-runs it, so a code owner's approval of
+# the head commit can override a finding, and a dismissal takes it back
+# (ADR 0009). That payload carries the same pull_request object, and Report
+# reads the reviews from the API, never from the event. Reason runs again
+# too; no new secret is needed.
 on:
   pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
 
 permissions:
   contents: read
 
+# Keyed on the pull request number, which both events carry, so a review
+# cancels a run still going for an older push or review of the same pull
+# request.
 concurrency:
   group: cerberus-${{ github.event.pull_request.number }}
   cancel-in-progress: true
