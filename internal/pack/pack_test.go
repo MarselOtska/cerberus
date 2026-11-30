@@ -416,6 +416,12 @@ func TestDecodeRejects(t *testing.T) {
 		{"bad model", strings.Replace(valid, "claude-opus-5-5", "gpt-5", 1)},
 		{"model with space", strings.Replace(valid, "claude-opus-5-5", "claude-opus 5", 1)},
 		{"long model", strings.Replace(valid, "claude-opus-5-5", "claude-"+strings.Repeat("a", 61), 1)},
+		{"anthropic named", strings.Replace(valid, `"partial"`, `"provider":"anthropic","partial"`, 1)},
+		{"anthropic with base url", strings.Replace(valid, `"partial"`, `"base_url":"https://api.openai.com/v1","partial"`, 1)},
+		{"unknown provider", strings.Replace(valid, `"partial"`, `"provider":"gemini","base_url":"https://x.test/v1","partial"`, 1)},
+		{"openai without base url", strings.Replace(valid, `"partial"`, `"provider":"openai","partial"`, 1)},
+		{"openai over plain http", strings.Replace(valid, `"partial"`, `"provider":"openai","base_url":"http://x.test/v1","partial"`, 1)},
+		{"openai bad model", strings.Replace(strings.Replace(valid, "claude-opus-5-5", "llama 3", 1), `"partial"`, `"provider":"openai","base_url":"https://x.test/v1","partial"`, 1)},
 		{"long title", strings.Replace(valid, `"title":"t"`, `"title":"`+strings.Repeat("t", MaxTitle+1)+`"`, 1)},
 		{"long body", strings.Replace(valid, `"body":"b"`, `"body":"`+strings.Repeat("b", MaxBody+1)+`"`, 1)},
 		{"empty path", strings.Replace(valid, `"path":"a","category"`, `"path":"","category"`, 1)},
@@ -465,6 +471,7 @@ func TestEstimateTokens(t *testing.T) {
 
 func FuzzDecode(f *testing.F) {
 	f.Add([]byte(valid))
+	f.Add([]byte(validOpenAI()))
 	f.Add([]byte("{}"))
 	f.Add([]byte("null"))
 
@@ -478,7 +485,7 @@ func FuzzDecode(f *testing.F) {
 			return
 		}
 
-		if p.Format != Format || !IsSHA(p.BaseSHA) || !IsSHA(p.HeadSHA) || !ValidModel(p.Model) ||
+		if p.Format != Format || !IsSHA(p.BaseSHA) || !IsSHA(p.HeadSHA) || !ValidEndpoint(p.Provider, p.BaseURL, p.Model) ||
 			p.Title.Len() > MaxTitle || p.Body.Len() > MaxBody || (len(p.Omitted) > 0 && !p.Partial) {
 			t.Fatalf("decoded an invalid pack")
 		}

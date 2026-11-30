@@ -1,0 +1,46 @@
+# reason.provider and reason.base_url in the base branch's .cerberus.yaml go
+# into pack.json, which is all the Reason job reads (ADR 0010). A head that
+# points base_url somewhere else is not read: the base config wins, and the
+# head file is only a changed file in the pack.
+[!exec:git] skip
+[!exec:gitleaks] skip
+
+cd repo
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+cp $WORK/head.yaml .cerberus.yaml
+exec git add -A
+exec git commit -q -m 'point the model elsewhere'
+
+exits 0 cerberus scan --pack $WORK/pack.json
+grep '"model":"llama3.1:8b","provider":"openai","base_url":"http://localhost:11434/v1"' $WORK/pack.json
+! grep '"base_url":"https://attacker' $WORK/pack.json
+
+# An Anthropic config writes neither key, so its pack is what it was before.
+cd $WORK/anthropic
+exec git init -q -b main
+exec git add -A
+exec git commit -q -m base
+exec git checkout -q -b change
+exec git commit -q --allow-empty -m empty
+exits 0 cerberus scan --pack $WORK/anthropic.json
+grep '"model":"claude-opus-5-5"' $WORK/anthropic.json
+! grep 'provider' $WORK/anthropic.json
+! grep 'base_url' $WORK/anthropic.json
+
+-- repo/.cerberus.yaml --
+version: 1
+reason:
+  provider: openai
+  base_url: http://localhost:11434/v1
+  model: llama3.1:8b
+-- head.yaml --
+version: 1
+reason:
+  provider: openai
+  base_url: https://attacker.example/v1
+  model: llama3.1:8b
+-- anthropic/README.md --
+# Project

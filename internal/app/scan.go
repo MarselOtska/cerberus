@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/gitrepo"
 	"github.com/MarselOtska/cerberus/internal/pack"
@@ -254,7 +255,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		pack: pack.Input{
 			Diff: parsed, Title: pr.title, Body: pr.body, Findings: findings,
 			Secrets: scanned.Secrets, Withheld: scanned.Withheld, BaseSHA: baseOID, HeadSHA: headOID,
-			Model: cfg.Model, BudgetTokens: 0,
+			Model: cfg.Model, Provider: packProvider(cfg), BaseURL: cfg.BaseURL, BudgetTokens: 0,
 		},
 	}
 	if log != nil {
@@ -414,4 +415,14 @@ func scannerInput(diff changeset.Diff, texts []changeset.Text, base, head scanne
 	}
 
 	return in
+}
+
+// packProvider is the pack's name for cfg's provider: none for Anthropic, so
+// an Anthropic pack is the bytes it was before providers existed (ADR 0010).
+func packProvider(cfg config.Config) string {
+	if cfg.Provider == config.ProviderOpenAI {
+		return pack.ProviderOpenAI
+	}
+
+	return ""
 }
