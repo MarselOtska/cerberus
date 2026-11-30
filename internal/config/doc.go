@@ -14,7 +14,13 @@
 //	version: 1     # required, exactly 1
 //	fail_on: high  # optional: high, medium, low or none; the default is high
 //	reason:        # optional
-//	  model: claude-opus-5-5  # the model Reason asks; this is the default
+//	  provider: anthropic     # anthropic, the default, or openai (ADR 0010)
+//	  model: claude-opus-5-5  # the model Reason asks; the default for anthropic
+//	  base_url: ...           # openai only, and then required with model:
+//	                          # https, or http to localhost, 127.0.0.1 or ::1
+//
+// The key is ANTHROPIC_API_KEY for anthropic and OPENAI_API_KEY for openai;
+// the latter may be unset when base_url is a loopback literal.
 //
 // This is also the only package that may read the environment.
 package config

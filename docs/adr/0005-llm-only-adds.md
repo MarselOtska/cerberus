@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-11-27
+- Amended by: ADR 0010, which adds an OpenAI-compatible provider for the CLI. The Action still sends only to Anthropic, and everything below holds for both providers.
 
 ## Context
 

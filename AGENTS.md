@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`, `docs/zero-egress.md`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -38,7 +38,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/scanners/gitleaks/` | Strict decoder for the gitleaks 8.30.1 JSON report; pure and fuzzed |
 | `internal/scanners/sarif/` | Strict decoder for the SARIF 2.1.0 subset zizmor prints; pure and fuzzed |
 | `internal/pack/` | Pack the context the model reads, secrets masked, cut to a token budget; strict decoder, fuzzed (exists) |
-| `internal/reason/` | Model call on `net/http`: one request, no tools, nonce-fenced input, schema-bound output; holds the model key; the job's token only reads contents, for checkout (exists, ADR 0005) |
+| `internal/reason/` | Model call on `net/http` to Anthropic or an OpenAI-compatible server (Ollama and others): one request, no tools, nonce-fenced input, schema-bound output; holds the model key; the job's token only reads contents, for checkout (exists, ADR 0005, ADR 0010) |
 | `internal/verify/` | Cite-or-drop: strict `model.json` decoder, drops any model finding whose quote is not in the diff; pure and fuzzed (exists) |
 | `internal/suppress/` | Suppressions from the base config and from inline comments on base lines; pure, fuzzed (exists, ADR 0009) |
 | `internal/decide/` | Pass, advise or fail, and which code owner approvals override a finding (ADR 0009) |
