@@ -326,7 +326,7 @@ func TestVerify(t *testing.T) {
 		{
 			name: "unavailable",
 			res: verify.Result{
-				Status: verify.StatusUnavailable, ErrorClass: "timeout", HeadSHA: head,
+				Status: verify.StatusUnavailable, ErrorClass: "timeout", Model: "claude-opus-4-5", HeadSHA: head,
 				Findings: []verify.Finding{}, Injection: noInjection(),
 			},
 			want: verify.Outcome{Status: verify.StatusUnavailable, ErrorClass: "timeout", Findings: []review.Finding{}, Dropped: []verify.Drop{}},
@@ -370,6 +370,17 @@ func TestVerifyHeadMismatch(t *testing.T) {
 	traceBase := input(res, testPack(), head)
 	traceBase.Base = other
 
+	// model.json does not name its provider; the pack does. An Anthropic
+	// pack takes a Claude name only.
+	openModel := res
+	openModel.Model = "llama3.1:8b"
+
+	capitalModel := res
+	capitalModel.Model = "Claude-opus-4-5"
+
+	openPack := testPack()
+	openPack.Provider, openPack.BaseURL = pack.ProviderOpenAI, "http://localhost:11434/v1"
+
 	tests := []struct {
 		name string
 		in   verify.Input
@@ -380,6 +391,9 @@ func TestVerifyHeadMismatch(t *testing.T) {
 		{"trace", input(res, testPack(), other), verify.ErrHeadMismatch},
 		{"pack base", input(res, otherBase, head), verify.ErrBaseMismatch},
 		{"trace base", traceBase, verify.ErrBaseMismatch},
+		{"open model name for an anthropic pack", input(openModel, testPack(), head), verify.ErrModel},
+		{"claude pattern refuses a capital", input(capitalModel, testPack(), head), verify.ErrModel},
+		{"open model name for an openai pack", input(openModel, openPack, head), nil},
 	}
 
 	for _, tt := range tests {
