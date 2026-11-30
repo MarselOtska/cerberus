@@ -124,7 +124,10 @@ func success(data []byte, id string) (Response, time.Duration, error) {
 		id = token(r.ID)
 	}
 
-	out := Response{Text: "", RequestID: id, Model: r.Model, StopReason: token(r.StopReason), Usage: r.Usage}
+	out := Response{Text: "", RequestID: id, Model: r.Model, StopReason: token(r.StopReason), Usage: Usage{
+		InputTokens: count(r.Usage.InputTokens), OutputTokens: count(r.Usage.OutputTokens),
+		CacheCreationTokens: count(r.Usage.CacheCreationTokens), CacheReadTokens: count(r.Usage.CacheReadTokens),
+	}}
 
 	// A refusal or a cut answer need not match the schema; neither is parsed.
 	switch r.StopReason {

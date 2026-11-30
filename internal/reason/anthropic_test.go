@@ -349,3 +349,23 @@ func TestNoProxy(t *testing.T) {
 		t.Errorf("transport %T has a proxy function", NewAnthropic("k", "m", nil).http.Transport)
 	}
 }
+
+// Counts outside 0..1<<30 are clamped, as for OpenAI, so model.json stays
+// one Verify accepts.
+func TestAnthropicUsageClamps(t *testing.T) {
+	t.Parallel()
+
+	body := strings.NewReplacer(`"input_tokens":10`, `"input_tokens":-1`, `"output_tokens":5`, `"output_tokens":4000000000000`,
+		`"cache_creation_input_tokens":3`, `"cache_creation_input_tokens":-7`, `"cache_read_input_tokens":2`, `"cache_read_input_tokens":4000000000000`).Replace(okBody)
+	h := newHarness(t, reply{200, nil, body})
+
+	resp, err := h.a.Review(context.Background(), testRequest())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := Usage{InputTokens: 0, OutputTokens: 1 << 30, CacheCreationTokens: 0, CacheReadTokens: 1 << 30}
+	if diff := cmp.Diff(want, resp.Usage); diff != "" {
+		t.Errorf("usage (-want +got):\n%s", diff)
+	}
+}

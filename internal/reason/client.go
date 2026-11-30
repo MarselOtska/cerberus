@@ -24,6 +24,10 @@ const (
 
 	defaultRetryAfter = 5 * time.Second
 	maxRetryAfter     = 60 * time.Second
+
+	// maxCount is the largest token count model.json may carry; Verify
+	// refuses a larger one, and a negative one, as malformed.
+	maxCount = 1 << 30
 )
 
 // backoff is the wait before the second and the third attempt after an
@@ -194,6 +198,12 @@ func isTimeout(err error) bool {
 	var ue *url.Error
 
 	return errors.As(err, &ue) && ue.Timeout()
+}
+
+// count keeps a token count the API reports in 0..maxCount, so a hostile or
+// buggy server cannot make model.json one that Verify refuses.
+func count(n int) int {
+	return min(max(n, 0), maxCount)
 }
 
 // token keeps s only if it is a short run of letters, digits, "-" and "_".

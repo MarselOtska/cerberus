@@ -141,9 +141,9 @@ func openAISuccess(data []byte, id string) (Response, time.Duration, error) {
 
 	// The prompt count includes the cached tokens; Usage counts them apart,
 	// as the Messages API does.
-	cached := max(r.Usage.PromptTokensDetails.CachedTokens, 0)
+	cached := count(r.Usage.PromptTokensDetails.CachedTokens)
 	usage := Usage{
-		InputTokens: max(r.Usage.PromptTokens-cached, 0), OutputTokens: r.Usage.CompletionTokens,
+		InputTokens: count(count(r.Usage.PromptTokens) - cached), OutputTokens: count(r.Usage.CompletionTokens),
 		CacheCreationTokens: 0, CacheReadTokens: cached,
 	}
 	out := Response{Text: "", RequestID: id, Model: r.Model, StopReason: "", Usage: usage}

@@ -247,20 +247,41 @@ func TestOpenAIUsageAndLog(t *testing.T) {
 }
 
 // A server that reports more cached tokens than prompt tokens, or negative
-// counts, does not make a negative input count.
+// or huge counts, does not make a count model.json refuses: each is kept in
+// 0..1<<30, the range Verify accepts.
 func TestOpenAIUsageClamps(t *testing.T) {
 	t.Parallel()
 
-	body := strings.Replace(oaOK, `"cached_tokens":2`, `"cached_tokens":50`, 1)
-	h := newOAHarness(t, "", reply{200, nil, body})
+	const most = 1 << 30
 
-	resp, err := h.o.Review(context.Background(), testRequest())
-	if err != nil {
-		t.Fatal(err)
+	tests := []struct {
+		name string
+		from string
+		to   string
+		want Usage
+	}{
+		{"cached over prompt", `"cached_tokens":2`, `"cached_tokens":50`, Usage{InputTokens: 0, OutputTokens: 5, CacheCreationTokens: 0, CacheReadTokens: 50}},
+		{"negative completion", `"completion_tokens":5`, `"completion_tokens":-5`, Usage{InputTokens: 10, OutputTokens: 0, CacheCreationTokens: 0, CacheReadTokens: 2}},
+		{"huge completion", `"completion_tokens":5`, `"completion_tokens":4000000000000`, Usage{InputTokens: 10, OutputTokens: most, CacheCreationTokens: 0, CacheReadTokens: 2}},
+		{"huge prompt", `"prompt_tokens":12`, `"prompt_tokens":4000000000000`, Usage{InputTokens: most - 2, OutputTokens: 5, CacheCreationTokens: 0, CacheReadTokens: 2}},
+		{"huge cached", `"cached_tokens":2`, `"cached_tokens":4000000000000`, Usage{InputTokens: 0, OutputTokens: 5, CacheCreationTokens: 0, CacheReadTokens: most}},
 	}
 
-	if resp.Usage.InputTokens != 0 || resp.Usage.CacheReadTokens != 50 {
-		t.Errorf("usage = %+v", resp.Usage)
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			h := newOAHarness(t, "", reply{200, nil, strings.Replace(oaOK, tc.from, tc.to, 1)})
+
+			resp, err := h.o.Review(context.Background(), testRequest())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if diff := cmp.Diff(tc.want, resp.Usage); diff != "" {
+				t.Errorf("usage (-want +got):\n%s", diff)
+			}
+		})
 	}
 }
 
