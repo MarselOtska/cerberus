@@ -7,11 +7,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -21,6 +24,7 @@ const (
 	attemptTimeout = 5 * time.Minute
 	maxResponse    = 4 << 20
 	maxAttempts    = 3
+	dialTimeout    = 30 * time.Second
 
 	defaultRetryAfter = 5 * time.Second
 	maxRetryAfter     = 60 * time.Second
@@ -42,6 +46,10 @@ var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`) //nolint:gocheck
 // points to.
 var errRedirect = errors.New("redirect refused")
 
+// errNotLoopback refuses a connection from an http client to an address
+// that is not loopback (ADR 0010).
+var errNotLoopback = errors.New("reason: an http base_url may only reach a loopback address")
+
 // client is the transport both providers use: a direct connection to one
 // URL, no proxy, no redirect, no cookie jar, a bounded body, the retry loop
 // and one log line per call with no content.
@@ -55,10 +63,21 @@ type client struct {
 }
 
 func newClient(model, url string, log *slog.Logger) client {
+	tr := directTransport()
+
+	// An http URL is allowed only to a loopback name (pack.ValidBaseURL),
+	// but localhost goes through the resolver, which a hosts file or a DNS
+	// search rule could point elsewhere. The dialer checks the address it
+	// connects to, so plain http never leaves the machine.
+	if strings.HasPrefix(url, "http://") {
+		d := &net.Dialer{Timeout: dialTimeout, KeepAlive: dialTimeout, Control: loopbackOnly}
+		tr.DialContext = d.DialContext
+	}
+
 	return client{
 		model: model, url: url, log: log,
 		http: &http.Client{
-			Transport:     directTransport(),
+			Transport:     tr,
 			CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect },
 			Jar:           nil,
 			Timeout:       attemptTimeout,
@@ -66,6 +85,22 @@ func newClient(model, url string, log *slog.Logger) client {
 		sleep: sleepContext,
 		now:   time.Now,
 	}
+}
+
+// loopbackOnly is a net.Dialer Control: it refuses, before the connection is
+// made, any address that is not a loopback IP.
+func loopbackOnly(_, address string, _ syscall.RawConn) error {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return errNotLoopback
+	}
+
+	ip, err := netip.ParseAddr(host)
+	if err != nil || !ip.Unmap().IsLoopback() {
+		return errNotLoopback
+	}
+
+	return nil
 }
 
 // directTransport is the default transport without a proxy: HTTPS_PROXY on a
