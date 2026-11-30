@@ -301,6 +301,8 @@ func TestEndpointChecksArePacks(t *testing.T) {
 		"http://ollama.lan/v1", "https://u:p@h.example/v1", "https://h.example/v1?x", "https://h.example/v1#x",
 		"https://h.example/v1?", "HTTPS://h.example", "https:///v1", "ftp://localhost", "", "https://" + strings.Repeat("a", MaxBaseURL-8),
 		"https://" + strings.Repeat("a", MaxBaseURL-7), "https://h.example/v1\n", "https://h.ex%61mple/v1",
+		"http://localhost:1/v1", "http://localhost:65535/v1", "http://localhost:0/v1", "http://localhost:65536/v1",
+		"https://h.example:99999/v1", "https://h.example/v1//", "https://h.example//", "https://h.example/v1/",
 	} {
 		if got, want := ValidBaseURL(u), pack.ValidBaseURL(u); got != want {
 			t.Errorf("%q: config accepts %v, pack accepts %v", u, got, want)
@@ -319,6 +321,7 @@ func TestIsLoopbackURL(t *testing.T) {
 		"http://localhost:11434/v1": true, "http://127.0.0.1:11434/v1": true, "http://[::1]:11434/v1": true,
 		"https://localhost/v1": true, "https://api.openai.com/v1": false, "http://localhost.:11434/v1": false,
 		"http://127.0.0.2/v1": false, "http://localhost/v1?x": false, "": false,
+		"http://localhost:0/v1": false, "http://localhost:65536/v1": false, "http://localhost:11434/v1//": false,
 	} {
 		if got := IsLoopbackURL(u); got != want {
 			t.Errorf("IsLoopbackURL(%q) = %v, want %v", u, got, want)

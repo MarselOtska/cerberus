@@ -268,14 +268,16 @@ func TestNewOpenAIBaseURL(t *testing.T) {
 	t.Parallel()
 
 	for in, want := range map[string]string{
-		"https://api.openai.com/v1":  "https://api.openai.com/v1/chat/completions",
-		"https://api.openai.com/v1/": "https://api.openai.com/v1/chat/completions",
-		"http://localhost:11434/v1":  "http://localhost:11434/v1/chat/completions",
-		"http://[::1]:8080":          "http://[::1]:8080/chat/completions",
-		"http://ollama.lan:11434/v1": "",
-		"https://u:p@api.openai.com": "",
-		"https://api.openai.com/v1?": "",
-		"":                           "",
+		"https://api.openai.com/v1":   "https://api.openai.com/v1/chat/completions",
+		"https://api.openai.com/v1/":  "https://api.openai.com/v1/chat/completions",
+		"http://localhost:11434/v1":   "http://localhost:11434/v1/chat/completions",
+		"http://[::1]:8080":           "http://[::1]:8080/chat/completions",
+		"http://ollama.lan:11434/v1":  "",
+		"https://u:p@api.openai.com":  "",
+		"https://api.openai.com/v1?":  "",
+		"https://api.openai.com/v1//": "",
+		"http://localhost:0/v1":       "",
+		"":                            "",
 	} {
 		o, err := NewOpenAI(in, "k", "m", nil)
 
