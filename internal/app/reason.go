@@ -17,9 +17,19 @@ type ReasonOptions struct {
 	Pack string
 	// Out is a new file to write model.json to.
 	Out string
-	// Provider makes the client for the model the pack names. The CLI passes
-	// the Anthropic client; tests pass a fake, so no test reaches the network.
-	Provider func(model string) reason.Provider
+	// Provider makes the client for the endpoint the pack names. The CLI
+	// reads the key of that provider; tests pass a fake, so no test reaches
+	// the network. An error, such as a missing key, writes nothing.
+	Provider func(Target) (reason.Provider, error)
+}
+
+// Target is the model endpoint a pack names: Anthropic (Provider "") or an
+// OpenAI-compatible server at BaseURL (pack.ProviderOpenAI, ADR 0010). Decode
+// has checked that the three fit together.
+type Target struct {
+	Provider string
+	BaseURL  string
+	Model    string
 }
 
 // Reason reads the pack, asks the model and writes model.json. A model that
@@ -33,13 +43,18 @@ func Reason(ctx context.Context, opt ReasonOptions, stdout io.Writer) error {
 		return err
 	}
 
+	prov, err := opt.Provider(Target{Provider: p.Provider, BaseURL: p.BaseURL, Model: p.Model})
+	if err != nil {
+		return fmt.Errorf("reason: %w", err)
+	}
+
 	// Created before the call, so a path that is taken costs no request.
 	out, err := createNew(opt.Out)
 	if err != nil {
 		return fmt.Errorf("reason: output file: %w", err)
 	}
 
-	res, err := reason.Review(ctx, opt.Provider(p.Model), p)
+	res, err := reason.Review(ctx, prov, p)
 	if err == nil {
 		var data []byte
 		if data, err = res.Encode(); err == nil {

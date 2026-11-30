@@ -215,7 +215,7 @@ func TestResponses(t *testing.T) {
 			h := newHarness(t, tc.replies...)
 			resp, err := h.a.Review(context.Background(), testRequest())
 
-			checkCall(t, h, resp, err, tc.wantClass, []any{tc.wantText, tc.wantID, tc.wantCalls, tc.wantWaits})
+			checkCall(t, h.api, h.waits, h.log.String(), resp, err, tc.wantClass, []any{tc.wantText, tc.wantID, tc.wantCalls, tc.wantWaits})
 		})
 	}
 }
@@ -223,7 +223,7 @@ func TestResponses(t *testing.T) {
 // checkCall compares the text, request ID, call count and waits of a call,
 // and checks that the error and the log hold neither the API's message nor
 // the key.
-func checkCall(t *testing.T, h *harness, resp Response, err error, wantClass Class, want []any) {
+func checkCall(t *testing.T, api *fakeAPI, waits []time.Duration, log string, resp Response, err error, wantClass Class, want []any) {
 	t.Helper()
 
 	var me *Error
@@ -240,12 +240,12 @@ func checkCall(t *testing.T, h *harness, resp Response, err error, wantClass Cla
 		id = me.RequestID
 	}
 
-	if diff := cmp.Diff(want, []any{resp.Text, id, len(h.api.reqs), h.waits}); diff != "" {
+	if diff := cmp.Diff(want, []any{resp.Text, id, len(api.reqs), waits}); diff != "" {
 		t.Errorf("text, request id, calls, waits (-want +got):\n%s", diff)
 	}
 
 	// The API's message can quote the request; it never leaves.
-	for name, s := range map[string]string{"error": errString(err), "log": h.log.String()} {
+	for name, s := range map[string]string{"error": errString(err), "log": log} {
 		if strings.Contains(s, quotedMessage) || strings.Contains(s, "sk-test-key") {
 			t.Errorf("%s leaks the API message or the key: %s", name, s)
 		}
