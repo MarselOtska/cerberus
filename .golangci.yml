@@ -174,6 +174,34 @@ linters:
             - $gostd
             - github.com/landlock-lsm/go-landlock
             - golang.org/x/sys
+        # Decide sets the exit code and, with the override, which approvals
+        # count (ADR 0009, threat T1). The reviews and the owner lookup are
+        # passed in, so it does no I/O and stays testable without a forge.
+        decide-is-pure:
+          list-mode: strict
+          files:
+            - "**/internal/decide/**"
+            - "!$test"
+          allow:
+            - slices
+            - strings
+            - time
+            - github.com/MarselOtska/cerberus/internal/review
+        # Suppress decides which findings a maintainer removed (ADR 0009,
+        # threats T5 and T8). It is pure: it reads files only through the Tree
+        # it is given, so Report's replay derives the same result.
+        suppress-is-pure:
+          list-mode: strict
+          files:
+            - "**/internal/suppress/**"
+            - "!$test"
+          allow:
+            - errors
+            - strings
+            - unicode
+            - unicode/utf8
+            - github.com/MarselOtska/cerberus/internal/changeset
+            - github.com/MarselOtska/cerberus/internal/review
     exhaustruct_v5:
       # Only the domain types: a Finding with a forgotten field is a bug.
       # explicit-mode checks only types that match enforce-patterns (or carry
@@ -237,6 +265,13 @@ linters:
       # Verify compares the model's paths and quotes with the pack's text and
       # returns line numbers and drop reasons; no text leaves match.go.
       - path: (^|/)internal/verify/match\.go$
+        linters:
+          - forbidigo
+        text: Untrusted\.Raw
+      # Suppress compares paths and line text with the base and head files
+      # and returns the findings it kept and removed; no text is printed or
+      # logged in match.go. A reason leaves it as Untrusted, for the sanitizer.
+      - path: (^|/)internal/suppress/match\.go$
         linters:
           - forbidigo
         text: Untrusted\.Raw

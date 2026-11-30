@@ -43,7 +43,8 @@ func FuzzReplayDecode(f *testing.F) {
 
 		checkCaps(t, ri)
 
-		findings, outcome := evaluate(ri.in, nil, ri.failOn)
+		ev := evaluate(ri.in, nil, ri.failOn, ri.suppressions, nil)
+		findings, outcome := ev.findings, ev.outcome
 		if outcome != decide.Pass && outcome != decide.Advise && outcome != decide.Fail {
 			t.Fatalf("outcome %d is not an outcome", outcome)
 		}

@@ -158,6 +158,11 @@ func TestReportModelPartial(t *testing.T) {
 			decide.Advise, noteNotRun,
 		},
 		{
+			"review",
+			ReportOptions{Trace: traceDir, ModelSkipped: SkipReview},
+			decide.Advise, noteReview,
+		},
+		{
 			"unavailable",
 			ReportOptions{Trace: unavailable.trace, Pack: unavailable.pack, Model: unavailable.model},
 			decide.Pass, "The model review failed (overloaded); this review covers the deterministic rules only.",
@@ -460,4 +465,45 @@ func sorted(s []string) []string {
 	slices.Sort(out)
 
 	return out
+}
+
+// TestModelMissing: a run whose model review was expected but gave no result
+// marks the model missing, so Report resolves no thread (see planPost). A
+// pull request can make the model refuse or break its output, so a failed
+// or rejected review counts too. A repository with no key, a fork and a
+// Dependabot pull request never get a model review, so theirs is not missing.
+func TestModelMissing(t *testing.T) {
+	t.Parallel()
+
+	ok := newModelRun(t, readmeAnswer, "")
+	failed := newModelRun(t, "", reason.ClassOverloaded)
+
+	tests := []struct {
+		name string
+		opt  ReportOptions
+		want bool
+	}{
+		{name: "ok", opt: ReportOptions{Trace: ok.trace, Pack: ok.pack, Model: ok.model}, want: false},
+		{name: "failed", opt: ReportOptions{Trace: failed.trace, Pack: failed.pack, Model: failed.model}, want: true},
+		{name: "rejected", opt: ReportOptions{Trace: ok.trace, Pack: ok.pack, Model: filepath.Join(t.TempDir(), "none.json")}, want: true},
+		{name: "review", opt: ReportOptions{Trace: ok.trace, ModelSkipped: SkipReview}, want: true},
+		{name: "not-run", opt: ReportOptions{Trace: ok.trace, ModelSkipped: SkipNotRun}, want: true},
+		{name: "no-key", opt: ReportOptions{Trace: ok.trace, ModelSkipped: SkipNoKey}, want: false},
+		{name: "fork", opt: ReportOptions{Trace: ok.trace, ModelSkipped: SkipFork}, want: false},
+		{name: "dependabot", opt: ReportOptions{Trace: ok.trace, ModelSkipped: SkipDependabot}, want: false},
+		{name: "no model flags", opt: ReportOptions{Trace: ok.trace}, want: false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			v, err := verifyWithModel(t.Context(), tc.opt)
+			check(t, err)
+
+			if v.modelMissing != tc.want {
+				t.Errorf("modelMissing = %v, want %v", v.modelMissing, tc.want)
+			}
+		})
+	}
 }

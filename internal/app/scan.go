@@ -16,6 +16,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
+	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
 // The git modes of the entries that are not regular files.
@@ -161,7 +162,7 @@ func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer)
 		}
 	}
 
-	if err := report(stdout, tr.findings, tr.outcome, tr.scanned); err != nil {
+	if err := report(stdout, tr.findings, tr.outcome, tr.scanned, suppressedNote(len(tr.suppressed))...); err != nil {
 		return 0, err
 	}
 
@@ -215,7 +216,8 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		return trace{}, err
 	}
 
-	findings, outcome := evaluate(in, scanned.Findings, failOn)
+	ev := evaluate(in, scanned.Findings, failOn, cfg.Suppressions, scanned.Withheld)
+	findings, outcome := ev.findings, ev.outcome
 
 	// A rule can quote a line that holds a secret gitleaks found, so every
 	// finding is masked, not only the scanners'. A line from a file no secret
@@ -226,6 +228,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 	scanners.WithholdEvidence(findings, scanned.Withheld)
 	scanners.MaskFindings(findings, scanned.Secrets)
 	scanners.MaskFindings(scanned.Findings, scanned.Secrets)
+	maskSuppressed(ev.suppressed, scanned.Secrets)
 
 	if err := trees.err(ctx); err != nil {
 		return trace{}, err
@@ -236,14 +239,16 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 			Format: traceFormat, Cerberus: Version(), Base: baseOID, Head: headOID,
 			// The threshold the scan used, flag or config, so replay needs neither.
 			FailOn: failOnName(failOn), Fork: opt.Fork,
+			Suppressions: traceSuppressions(cfg.Suppressions),
 		},
-		diff:     diff,
-		commits:  commits,
-		reads:    nil,
-		secrets:  scanned.Secrets,
-		scanned:  scanned,
-		findings: findings,
-		outcome:  outcome,
+		diff:       diff,
+		commits:    commits,
+		reads:      nil,
+		secrets:    scanned.Secrets,
+		scanned:    scanned,
+		findings:   findings,
+		suppressed: ev.suppressed,
+		outcome:    outcome,
 		// The findings are masked and withheld already; Build masks the
 		// hunks, the paths and the pull request's text with the same secrets.
 		pack: pack.Input{
@@ -257,6 +262,17 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 	}
 
 	return tr, nil
+}
+
+// maskSuppressed masks the suppressed findings as the kept ones are, and each
+// reason, which an inline comment takes from file text.
+func maskSuppressed(sup []suppress.Suppressed, secrets []review.Untrusted) {
+	for i := range sup {
+		one := []review.Finding{sup[i].Finding}
+		scanners.MaskFindings(one, secrets)
+		sup[i].Finding = one[0]
+		sup[i].Reason = sup[i].Reason.Mask(secrets)
+	}
 }
 
 // readChange reads the diff and the commits of the change.

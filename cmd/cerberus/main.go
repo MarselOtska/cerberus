@@ -38,7 +38,7 @@ const usageText = `usage:
   cerberus reason --pack FILE --out FILE
   cerberus replay DIR
   cerberus report [--sarif FILE] [--summary FILE]
-                  [--pack FILE --model FILE | --model-skipped no-key|fork|dependabot|not-run]
+                  [--pack FILE --model FILE | --model-skipped no-key|fork|dependabot|not-run|review]
                   [--post --pr N --head-sha SHA [--head-repo OWNER/NAME]
                    [--bot LOGIN] [--check-name NAME]] DIR
   cerberus doctor [--dir .] [--osv-db DIR]
@@ -212,7 +212,7 @@ func reportCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	summary := fs.String("summary", "", "append the Markdown summary to this file, such as $GITHUB_STEP_SUMMARY")
 	packFile := fs.String("pack", "", "the pack.json the Analyze job wrote; needs --model")
 	modelFile := fs.String("model", "", "the model.json the Reason job wrote; needs --pack. Model findings Verify cannot prove are dropped")
-	modelSkipped := fs.String("model-skipped", "", "why there is no model.json: no-key, fork, dependabot or not-run; the review is marked partial")
+	modelSkipped := fs.String("model-skipped", "", "why there is no model.json: no-key, fork, dependabot, not-run or review; the review is marked partial")
 	pf := postFlags{
 		post:      fs.Bool("post", false, "post the summary, inline comments and check run; reads GITHUB_TOKEN, GITHUB_REPOSITORY, GITHUB_API_URL and GITHUB_GRAPHQL_URL"),
 		pr:        fs.Int("pr", 0, "the pull request to post to"),

@@ -9,6 +9,7 @@ import (
 
 	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/review"
+	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
 // planted looks like a credential. No error may quote it (T10), wherever the
@@ -34,6 +35,38 @@ func TestParse(t *testing.T) {
 		{name: "flow mapping", in: "{version: 1, fail_on: none}\n", want: Config{FailOn: 0, Model: DefaultModel}, wantErr: nil},
 		{name: "document marker", in: "---\nversion: 1\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
 		{name: "no trailing newline", in: "version: 1", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+
+		{
+			name: "suppressions",
+			in: "version: 1\nsuppressions:\n  - rule: AGT-006\n    path: docs/examples/\n    reason: \"  Examples, kept on purpose.  \"\n" +
+				"  - {rule: gitleaks/not-scanned, path: fixtures/key.pem, reason: a fixture}\n",
+			want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Suppressions: []suppress.Entry{
+				{Rule: "AGT-006", Path: "docs/examples/", Reason: "Examples, kept on purpose."},
+				{Rule: "gitleaks/not-scanned", Path: "fixtures/key.pem", Reason: "a fixture"},
+			}},
+			wantErr: nil,
+		},
+		{name: "no suppressions", in: "version: 1\nsuppressions: []\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Suppressions: []suppress.Entry{}}, wantErr: nil},
+		{name: "at the entry cap", in: "version: 1\nsuppressions:\n" + entries(suppress.MaxEntries), want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Suppressions: repeated(suppress.MaxEntries)}, wantErr: nil},
+		{name: "over the entry cap", in: "version: 1\nsuppressions:\n" + entries(suppress.MaxEntries+1), want: Default(), wantErr: ErrSuppressions},
+		{name: "suppressions null", in: "version: 1\nsuppressions:\n", want: Default(), wantErr: ErrSuppressions},
+		{name: "suppressions mapping", in: "version: 1\nsuppressions:\n  rule: AGT-001\n", want: Default(), wantErr: ErrSuppressions},
+		{name: "suppressions scalar", in: "version: 1\nsuppressions: AGT-001\n", want: Default(), wantErr: ErrSuppressions},
+		{name: "duplicate suppressions", in: "version: 1\nsuppressions: []\nsuppressions: []\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "entry scalar", in: "version: 1\nsuppressions:\n  - AGT-001\n", want: Default(), wantErr: ErrSuppression},
+		{name: "entry missing reason", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a}\n", want: Default(), wantErr: ErrSuppression},
+		{name: "entry missing rule", in: "version: 1\nsuppressions:\n  - {path: a, reason: r}\n", want: Default(), wantErr: ErrSuppression},
+		{name: "entry unknown key", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, reason: r, until: 2027}\n", want: Default(), wantErr: ErrUnknownKey},
+		{name: "entry duplicate key", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, path: b, reason: r}\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "entry number value", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: 7, reason: r}\n", want: Default(), wantErr: ErrSuppression},
+		{name: "entry block reason", in: "version: 1\nsuppressions:\n  - rule: AGT-001\n    path: a\n    reason: |\n      two\n      lines\n", want: Default(), wantErr: ErrSuppression},
+		{name: "entry model rule", in: "version: 1\nsuppressions:\n  - {rule: model/secret, path: a, reason: r}\n", want: Default(), wantErr: suppress.ErrRule},
+		{name: "entry wildcard rule", in: "version: 1\nsuppressions:\n  - {rule: \"AGT-*\", path: a, reason: r}\n", want: Default(), wantErr: suppress.ErrRule},
+		{name: "entry whole repo", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: /, reason: r}\n", want: Default(), wantErr: suppress.ErrPath},
+		{name: "entry dot dot", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: docs/../x, reason: r}\n", want: Default(), wantErr: suppress.ErrPath},
+		{name: "entry glob", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: \"docs/*\", reason: r}\n", want: Default(), wantErr: suppress.ErrPath},
+		{name: "entry empty reason", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, reason: \"  \"}\n", want: Default(), wantErr: suppress.ErrReason},
+		{name: "entry newline reason", in: "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, reason: \"a\\nb\"}\n", want: Default(), wantErr: suppress.ErrReason},
 
 		{name: "empty", in: "", want: Default(), wantErr: ErrMissingVersion},
 		{name: "only comments", in: "# nothing\n# here\n", want: Default(), wantErr: ErrMissingVersion},
@@ -129,23 +162,28 @@ func TestParseErrorsDoNotQuote(t *testing.T) {
 	t.Parallel()
 
 	inputs := map[string]string{
-		"unknown key":   "version: 1\n" + planted + ": high\n",
-		"bad fail_on":   "version: 1\nfail_on: " + planted + "\n",
-		"bad version":   "version: " + planted + "\n",
-		"anchor name":   "version: 1\nfail_on: &" + planted + " high\n",
-		"alias name":    "version: 1\nfail_on: *" + planted + "\n",
-		"tag":           "version: !" + planted + " 1\n",
-		"syntax":        "version: 1\nfail_on: [" + planted + "\n",
-		"syntax quote":  "version: 1\nfail_on: \"" + planted + "\n",
-		"scalar":        planted + "\n",
-		"two documents": "version: 1\n---\n" + planted + "\n",
-		"duplicate":     "version: 1\nfail_on: high\nfail_on: " + planted + "\n",
-		"list":          "- " + planted + "\n",
-		"bad indent":    "version: 1\n  " + planted + ": x\n",
-		"oversize":      "version: 1\n# " + strings.Repeat(planted, MaxBytes/len(planted)+1) + "\n",
-		"reason key":    "version: 1\nreason:\n  " + planted + ": x\n",
-		"reason model":  "version: 1\nreason:\n  model: " + planted + "\n",
-		"reason scalar": "version: 1\nreason: " + planted + "\n",
+		"unknown key":        "version: 1\n" + planted + ": high\n",
+		"bad fail_on":        "version: 1\nfail_on: " + planted + "\n",
+		"bad version":        "version: " + planted + "\n",
+		"anchor name":        "version: 1\nfail_on: &" + planted + " high\n",
+		"alias name":         "version: 1\nfail_on: *" + planted + "\n",
+		"tag":                "version: !" + planted + " 1\n",
+		"syntax":             "version: 1\nfail_on: [" + planted + "\n",
+		"syntax quote":       "version: 1\nfail_on: \"" + planted + "\n",
+		"scalar":             planted + "\n",
+		"two documents":      "version: 1\n---\n" + planted + "\n",
+		"duplicate":          "version: 1\nfail_on: high\nfail_on: " + planted + "\n",
+		"list":               "- " + planted + "\n",
+		"bad indent":         "version: 1\n  " + planted + ": x\n",
+		"oversize":           "version: 1\n# " + strings.Repeat(planted, MaxBytes/len(planted)+1) + "\n",
+		"reason key":         "version: 1\nreason:\n  " + planted + ": x\n",
+		"reason model":       "version: 1\nreason:\n  model: " + planted + "\n",
+		"reason scalar":      "version: 1\nreason: " + planted + "\n",
+		"suppression rule":   "version: 1\nsuppressions:\n  - {rule: " + planted + ", path: a, reason: r}\n",
+		"suppression path":   "version: 1\nsuppressions:\n  - {rule: AGT-001, path: /" + planted + ", reason: r}\n",
+		"suppression reason": "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, reason: \"" + planted + "\\nx\"}\n",
+		"suppression key":    "version: 1\nsuppressions:\n  - {" + planted + ": x}\n",
+		"suppression scalar": "version: 1\nsuppressions:\n  - " + planted + "\n",
 	}
 
 	for name, in := range inputs {
@@ -221,4 +259,19 @@ func TestModelPatternIsPacks(t *testing.T) {
 	if !pack.ValidModel(DefaultModel) {
 		t.Errorf("DefaultModel %q fails pack.ValidModel", DefaultModel)
 	}
+}
+
+// entries is n suppression entries in block style.
+func entries(n int) string {
+	return strings.Repeat("  - rule: AGT-006\n    path: docs/\n    reason: kept\n", n)
+}
+
+// repeated is what entries(n) parses to.
+func repeated(n int) []suppress.Entry {
+	out := make([]suppress.Entry, n)
+	for i := range out {
+		out[i] = suppress.Entry{Rule: "AGT-006", Path: "docs/", Reason: "kept"}
+	}
+
+	return out
 }

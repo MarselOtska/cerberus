@@ -45,6 +45,10 @@ const (
 	// modelSummaryShare is the share of a summary's bytes the model's
 	// sections may take: a quarter.
 	modelSummaryShare = 4
+	// suppressedSummaryShare is the share of a summary's bytes the list of
+	// suppressed findings may take: a quarter, so long paths and reasons
+	// never crowd the findings out.
+	suppressedSummaryShare = 4
 	// modelRulePrefix opens the rule ID of a verified model finding
 	// (verify.RuleID). Report may not import verify, so it reads the prefix.
 	modelRulePrefix = "model/"
@@ -77,8 +81,9 @@ type keyed struct {
 }
 
 // withFingerprints fingerprints findings, numbering the ones that agree on
-// rule, path and evidence in the order given. Every output calls it on
-// findings in the order decide gave them, before any sorting.
+// rule, path and evidence in the order given. sarifFingerprints gives it
+// findings by line, kept and suppressed together, and every output takes its
+// fingerprints from there.
 func withFingerprints(findings []review.Finding) []keyed {
 	out := make([]keyed, len(findings))
 	seen := make(map[string]int, len(findings))
@@ -145,8 +150,13 @@ func rank(s review.Severity) int {
 // after the rules' sections, so they never push a rule's finding out. Each note is a paragraph
 // under the heading: Cerberus's own text, such as whether the model review
 // ran and how many of its findings were dropped, never PR or model text.
-func Summary(findings []review.Finding, outcome decide.Outcome, limit int, notes ...string) string {
-	return summary(findings, outcome, limit, summaryMarker+"\n", notes)
+//
+// suppressed are the findings a base-branch suppression removed. They come
+// after the notes as a count and a list of at most maxSuppressedLines, each
+// with its rule, place, source and reason in code spans; the check run and
+// the terminal show only the count, as a note.
+func Summary(findings []review.Finding, suppressed []Suppressed, outcome decide.Outcome, limit int, notes ...string) string {
+	return summary(findings, suppressed, outcome, limit, summaryMarker+"\n", notes)
 }
 
 // forkNote is the sentence a fork's summary and check run carry. A fork
@@ -157,11 +167,15 @@ const forkNote = "This pull request comes from a fork, and its result comes from
 
 // ForkSummary is Summary for a pull request from a fork: the same body with
 // forkNote under the heading, before any other notes.
-func ForkSummary(findings []review.Finding, outcome decide.Outcome, limit int, notes ...string) string {
-	return summary(findings, outcome, limit, summaryMarker+"\n", slices.Concat([]string{forkNote}, notes))
+func ForkSummary(
+	findings []review.Finding, suppressed []Suppressed, outcome decide.Outcome, limit int, notes ...string,
+) string {
+	return summary(findings, suppressed, outcome, limit, summaryMarker+"\n", slices.Concat([]string{forkNote}, notes))
 }
 
-func summary(findings []review.Finding, outcome decide.Outcome, limit int, head string, notes []string) string {
+func summary(
+	findings []review.Finding, suppressed []Suppressed, outcome decide.Outcome, limit int, head string, notes []string,
+) string {
 	var b strings.Builder
 
 	b.WriteString(head)
@@ -175,6 +189,7 @@ func summary(findings []review.Finding, outcome decide.Outcome, limit int, head 
 		}
 	}
 
+	b.WriteString(suppressedList(suppressed, limit/suppressedSummaryShare))
 	b.WriteString(mdText(counts(findings), 0) + "\n")
 
 	sorted := ordered(findings)
@@ -239,6 +254,92 @@ func section(n int, f review.Finding) string {
 	return b.String()
 }
 
+// Suppressed is a finding a suppression on the base branch removed
+// (ADR 0009): by a .cerberus.yaml entry, or by a cerberus-ignore comment on a
+// line the base already had. Reason is the entry's or the comment's text.
+type Suppressed struct {
+	Finding review.Finding
+	Inline  bool
+	Reason  review.Untrusted
+}
+
+const (
+	// maxSuppressedLines bounds the suppressed findings a summary names.
+	maxSuppressedLines = 20
+	// maxReasonRunes bounds a suppression's reason as shown; the config and
+	// the inline parser already cap it at 200 runes.
+	maxReasonRunes = 200
+)
+
+// suppressedList is the count of suppressed findings and one line for each
+// of the first maxSuppressedLines that fit in budget bytes, or "" for none.
+// The lines left out are counted. The lines are one paragraph, which GitHub
+// shows line by line; a list would add node kinds the bodies otherwise never
+// have. The rule, the path and the reason are code spans: the reason is text
+// from the base branch's files, shown like PR text.
+func suppressedList(sup []Suppressed, budget int) string {
+	if len(sup) == 0 {
+		return ""
+	}
+
+	var b strings.Builder
+
+	b.WriteString(mdText("Suppressed: "+strconv.Itoa(len(sup))+".", 0) + "\n\n")
+	// The paragraph's lines follow; none is blank, so none ends it.
+
+	shown := 0
+
+	for _, s := range sup[:min(len(sup), maxSuppressedLines)] {
+		line := suppressedLine(s)
+
+		// The count of the lines left out and the closing blank line stay
+		// inside the budget too.
+		if b.Len()+len(line)+len(moreSuppressed(len(sup)-shown-1))+1 > budget {
+			break
+		}
+
+		b.WriteString(line)
+
+		shown++
+	}
+
+	b.WriteString(moreSuppressed(len(sup) - shown))
+	b.WriteString("\n")
+
+	return b.String()
+}
+
+// suppressedLine is one suppressed finding: its rule, place, source and
+// reason.
+func suppressedLine(s Suppressed) string {
+	var b strings.Builder
+
+	b.WriteString(codeSpan(s.Finding.RuleID, maxFieldRunes) + " in " + untrustedSpan(s.Finding.Path, maxFieldRunes))
+
+	if s.Finding.Line > 0 {
+		b.WriteString(" line " + strconv.Itoa(s.Finding.Line))
+	}
+
+	source := "config"
+	if s.Inline {
+		source = "inline"
+	}
+
+	b.WriteString(", by " + source + ": " + untrustedSpan(s.Reason, maxReasonRunes) + "\n")
+
+	return b.String()
+}
+
+// moreSuppressed is the line that counts n suppressed findings left out of
+// the list, or "" for none.
+func moreSuppressed(n int) string {
+	if n == 0 {
+		return ""
+	}
+
+	return mdText("And "+strconv.Itoa(n)+" more.", 0) + "\n"
+}
+
 // ownerSpans lists the code owners as code spans, so naming them never pings
 // them, at most maxOwners of them. Asking them to review is a separate API
 // call.
@@ -272,13 +373,22 @@ type InlineComment struct {
 // file, in the summary's order: the rules' first, then at most
 // MaxModelInlineComments of the model's. Findings on the whole file, on PR
 // text or on a path that escaping would change are only in the summary.
-// PlanComments caps how many are created.
-func InlineComments(findings []review.Finding) []InlineComment {
+// PlanComments caps how many are created. The suppressed findings get no
+// comment, but they are numbered with the kept ones, as in WriteSARIF, so
+// suppressing one of several identical findings leaves the others'
+// fingerprints, and so their threads, as they were.
+func InlineComments(findings []review.Finding, suppressed []Suppressed) []InlineComment {
 	var out []InlineComment
 
-	// Fingerprint in the order given, as WriteSARIF does, then sort, so a
-	// duplicate finding gets the same fingerprint in every output.
-	keys := withFingerprints(findings)
+	// Fingerprint as WriteSARIF does, then sort, so a duplicate finding gets
+	// the same fingerprint in every output.
+	fps := sarifFingerprints(withSuppressed(findings, suppressed))
+
+	keys := make([]keyed, len(findings))
+	for i, f := range findings {
+		keys[i] = keyed{Finding: f, fp: fps[i]}
+	}
+
 	slices.SortStableFunc(keys, func(a, b keyed) int { return order(a.Finding, b.Finding) })
 
 	model := 0

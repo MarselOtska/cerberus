@@ -35,7 +35,8 @@ type ReportOptions struct {
 	Pack  string
 	Model string
 	// ModelSkipped says why there is no model.json: SkipNoKey, SkipFork,
-	// SkipDependabot or SkipNotRun. The review is then marked partial.
+	// SkipDependabot, SkipNotRun or SkipReview. The review is then marked
+	// partial.
 	ModelSkipped string
 	// Post, when set, also posts the result to a pull request.
 	Post *PostOptions
@@ -53,34 +54,33 @@ func Report(ctx context.Context, opt ReportOptions, stdout io.Writer) (decide.Ou
 		return 0, err
 	}
 
-	findings, outcome, scanned := v.findings, v.outcome, v.scanned
-
-	var pull pullState
-	if opt.Post != nil {
-		if pull, err = checkPull(ctx, opt.Post, v); err != nil {
-			return 0, err
-		}
+	v, pull, err := bindPull(ctx, opt.Post, v)
+	if err != nil {
+		return 0, err
 	}
+
+	findings, outcome, scanned := v.findings, v.outcome, v.scanned
+	sup := reportSuppressed(v.suppressed)
 
 	// Both bodies are built in memory first, so a failure to build one leaves
 	// neither file touched.
 	var sarif bytes.Buffer
 	if opt.SARIF != "" {
-		if err := prreport.WriteSARIF(&sarif, findings, Version()); err != nil {
+		if err := prreport.WriteSARIF(&sarif, findings, sup, Version()); err != nil {
 			return 0, fmt.Errorf("report: %w", err)
 		}
 	}
 
-	summary := prreport.Summary(findings, outcome, summaryLimit, v.notes...)
+	summary := prreport.Summary(findings, sup, outcome, summaryLimit, v.notes...)
 	if pull.fork {
-		summary = prreport.ForkSummary(findings, outcome, summaryLimit, v.notes...)
+		summary = prreport.ForkSummary(findings, sup, outcome, summaryLimit, v.notes...)
 	}
 
 	if err := writeOutputs(opt, sarif.Bytes(), []byte(summary)); err != nil {
 		return 0, err
 	}
 
-	if err := report(stdout, findings, outcome, scanned, v.notes...); err != nil {
+	if err := report(stdout, findings, outcome, scanned, countNotes(v)...); err != nil {
 		return 0, err
 	}
 
@@ -101,6 +101,26 @@ func Report(ctx context.Context, opt ReportOptions, stdout io.Writer) (decide.Ou
 	}
 
 	return outcome, nil
+}
+
+// bindPull checks the pull request against v when posting (see checkPull)
+// and applies the code owners' approvals to an open one. Approvals count only
+// on the --post path, which holds the token; without it v is unchanged.
+func bindPull(ctx context.Context, post *PostOptions, v verified) (verified, pullState, error) {
+	if post == nil {
+		return v, pullState{}, nil
+	}
+
+	pull, err := checkPull(ctx, post, v)
+	if err != nil {
+		return verified{}, pullState{}, err
+	}
+
+	if pull.open {
+		v = applyOverrides(ctx, post, v, pull.author)
+	}
+
+	return v, pull, nil
 }
 
 // writeOutputs opens both files before it writes either, so a refused SARIF

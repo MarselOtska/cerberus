@@ -295,7 +295,7 @@ func assertNoCleartext(t *testing.T, traceDir string, texts ...string) {
 // and one read per side.
 func validTrace() (meta, diff, commits, reads []byte) {
 	oid := strings.Repeat("a", 40)
-	meta = mustJSON(traceMeta{Format: traceFormat, Cerberus: "test", Base: oid, Head: oid, FailOn: "high", Fork: false})
+	meta = mustJSON(traceMeta{Format: traceFormat, Cerberus: "test", Base: oid, Head: oid, FailOn: "high", Fork: false, Suppressions: traceSuppressions(nil)})
 	diff = []byte("diff --git a/AGENTS.md b/AGENTS.md\n--- a/AGENTS.md\n+++ b/AGENTS.md\n@@ -1 +1,2 @@\n x\n+y\n")
 	commits = mustJSON([]traceCommit{{SHA: oid, Message: []byte("msg\n")}})
 	reads = mustJSON([]traceRead{

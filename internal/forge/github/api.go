@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"time"
 
 	"github.com/MarselOtska/cerberus/internal/review"
 )
@@ -24,6 +25,26 @@ type Pull struct {
 	// repository was deleted.
 	HeadRepo string
 	BaseRepo string
+	// Author is the login of the account that opened the pull request, or
+	// "" for a deleted account. Its own approval never overrides (ADR 0009).
+	Author string
+}
+
+// Review is a pull request review: only the fields the code owner override
+// reads (ADR 0009). The body is not read.
+type Review struct {
+	ID    int64
+	Login string
+	// Bot is true when the account's type is Bot.
+	Bot bool
+	// State is APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED or PENDING;
+	// any other value is passed on and ignored by the override.
+	State string
+	// CommitID is the commit the review was submitted on.
+	CommitID    string
+	SubmittedAt time.Time
+	// Association is the reviewer's author_association, such as MEMBER.
+	Association string
 }
 
 // Comment is an issue comment on a pull request.
@@ -105,6 +126,7 @@ func (c *Client) PullRequest(ctx context.Context, n int) (Pull, error) {
 	var raw struct {
 		Number int    `json:"number"`
 		State  string `json:"state"`
+		User   *login `json:"user"`
 		Head   struct {
 			SHA  string   `json:"sha"`
 			Repo *repoRef `json:"repo"`
@@ -122,9 +144,13 @@ func (c *Client) PullRequest(ctx context.Context, n int) (Pull, error) {
 		return Pull{}, k.errorf(ErrResponse)
 	}
 
-	p := Pull{Number: raw.Number, State: raw.State, HeadSHA: raw.Head.SHA, HeadRepo: "", BaseRepo: raw.Base.Repo.FullName}
+	p := Pull{Number: raw.Number, State: raw.State, HeadSHA: raw.Head.SHA, HeadRepo: "", BaseRepo: raw.Base.Repo.FullName, Author: ""}
 	if raw.Head.Repo != nil {
 		p.HeadRepo = raw.Head.Repo.FullName
+	}
+
+	if raw.User != nil {
+		p.Author = raw.User.Login
 	}
 
 	return p, nil
@@ -157,6 +183,57 @@ func (c *Client) IssueComments(ctx context.Context, n int) ([]Comment, error) {
 			}
 
 			out = append(out, cm)
+		}
+
+		return nil
+	})
+
+	return out, err
+}
+
+// Reviews reads the reviews of pull request n, perPage at a time, under the
+// page and body caps every list has. A review whose account was deleted is
+// left out. A submitted_at that does not parse refuses the whole list, so
+// no review is read out of order.
+func (c *Client) Reviews(ctx context.Context, n int) ([]Review, error) {
+	k := call{http.MethodGet, "/repos/{repo}/pulls/{n}/reviews"}
+	if n < 1 {
+		return nil, k.errorf(ErrArgument)
+	}
+
+	var out []Review
+
+	err := c.list(ctx, k, fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews", c.owner, c.name, n), func(data []byte) error {
+		var page []struct {
+			ID   int64 `json:"id"`
+			User *struct {
+				Login string `json:"login"`
+				Type  string `json:"type"`
+			} `json:"user"`
+			State       string     `json:"state"`
+			CommitID    string     `json:"commit_id"`
+			SubmittedAt *time.Time `json:"submitted_at"`
+			Association string     `json:"author_association"`
+		}
+
+		if err := json.Unmarshal(data, &page); err != nil {
+			return err //nolint:wrapcheck // list maps it to ErrResponse.
+		}
+
+		for _, p := range page {
+			if p.User == nil {
+				continue
+			}
+
+			r := Review{
+				ID: p.ID, Login: p.User.Login, Bot: p.User.Type == "Bot", State: p.State, CommitID: p.CommitID,
+				SubmittedAt: time.Time{}, Association: p.Association,
+			}
+			if p.SubmittedAt != nil {
+				r.SubmittedAt = *p.SubmittedAt
+			}
+
+			out = append(out, r)
 		}
 
 		return nil

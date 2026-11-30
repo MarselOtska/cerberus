@@ -50,7 +50,47 @@ What is sent: the pull request's title and body, the diff of each changed file, 
 
 Cost: with Claude Opus 5.5 a typical pull request costs about $0.14, and a full context with a full answer about $0.66 per attempt. There is no daily cap yet. Report shows a model finding only when its quote is on the head side of the diff at the lines it names, with a fixed message for its category, never the model's own words. A model finding can turn a pass into advise but never fails a change. The summary says how many model findings were dropped and why, and gives a risk score (ADR 0005).
 
-When the model review does not run, because the secret is missing, the pull request is from a fork, or the Reason job failed, the summary says the review covers the deterministic rules only.
+When the model review does not run, because the secret is missing, the pull request is from a fork, the run was started by an approval, a changes-requested review or a dismissed review, or the Reason job failed, the summary says the review covers the deterministic rules only.
+
+## Suppressions
+
+A finding the team has accepted can be suppressed in two ways. Nothing a pull request adds can suppress a finding in that same pull request (ADR 0009).
+
+In `.cerberus.yaml` on the base branch, a `suppressions` list. `path` is a file, or a directory when it ends in `/`. Every entry needs a `rule`, a `path` and a `reason`, and there can be at most 100:
+
+```yaml
+version: 1
+suppressions:
+  - rule: AGT-002
+    path: docs/agents/
+    reason: sample agent files for the docs site, reviewed when added
+  - rule: zizmor/artipacked
+    path: .github/workflows/release.yml
+    reason: the release job needs the credentials it persists
+```
+
+Inline, a `cerberus-ignore` comment on the finding's line or on the line above it, in any comment syntax:
+
+```yaml
+      # cerberus-ignore zizmor/template-injection: the value is a fixed matrix entry
+      - run: echo "${{ matrix.target }}"
+```
+
+An inline comment counts only when the pull request added neither the comment line nor the finding's line, and the base branch's copy of the same file already holds the comment with that line: the same line for a comment on it, or the comment immediately followed by the line for a comment above it. A comment added, moved or renamed in by the pull request does nothing until it reaches the base branch. Nor does an old comment cover new text: rewriting the `run:` line under the comment above, or replacing a fixture key under an old `cerberus-ignore gitleaks/...` comment, brings the finding back. Findings that point at a line the pull request added, such as every AGT-002 finding, are therefore suppressed by config only. Inline comments never suppress a Critical finding; only a config entry can. A model finding (`model/...`) is never suppressed.
+
+What a reader sees: the summary comment lists each suppressed finding with its rule, place, whether config or an inline comment suppressed it, and the reason. The check run and the terminal show the count only. In SARIF, suppressed results carry a `suppressions` entry, so Code Scanning can show them as suppressed rather than open.
+
+## Code owner approvals
+
+When a code owner approves the pull request's head commit, a failing finding on a path they own no longer fails the change. It stays shown, marked "Approved by code owner @login at" and the short commit, and the result is advise instead of fail.
+
+- The approval must be the owner's latest decision (approve, request changes or dismissed), for the exact head commit. A new push needs a new approval.
+- The owner must be named as `@login` on the matching line of the base branch's CODEOWNERS. Team owners (`@org/team`) and email owners are not supported, because the workflow's token cannot read team membership.
+- The reviewer must be a repository owner, member or collaborator, not a bot, and not the pull request's author. That association plus the CODEOWNERS entry is the whole check: write access is not verified separately, so a read-only collaborator named in CODEOWNERS counts. A pull request whose author cannot be read gets no override at all.
+- Critical findings and model findings are never overridden, and neither is a finding on the pull request's title or body.
+- Approvals are read from the GitHub API when Cerberus posts, never from the run's artifacts. If the reviews cannot be read, or the list runs past the client's cap of 1000 reviews, no approval applies and the summary says so.
+- An approval, a changes-requested review or a dismissed review re-runs the deterministic checks and Report, without the model: until the next push the summary has no model findings and says the model did not run, and no inline thread is resolved. A code owner who approved and then requests changes takes the approval back at once, since their latest review is what counts. A comment review does not re-run anything.
+- A fork's pull request picks up an approval on its next push or a manual re-run: review events on a fork's pull request are skipped, and the fork poster posts only for `pull_request` runs.
 
 ## Security goal
 

@@ -34,6 +34,7 @@ type Poster interface {
 	DeleteIssueComment(ctx context.Context, id int64) error
 	CreateReviewComment(ctx context.Context, n int, commit, path string, line int, body string) error
 	ResolveThread(ctx context.Context, id string) error
+	Reviews(ctx context.Context, n int) ([]forge.Review, error)
 	CreateCheckRun(ctx context.Context, run forge.CheckRun) error
 }
 
@@ -65,6 +66,8 @@ type pullState struct {
 	open bool
 	// fork is true when the head repository is not the base repository.
 	fork bool
+	// author is the login that opened the pull request, "" if unknown.
+	author string
 }
 
 // checkPull binds the trace to the pull request before anything is written
@@ -104,7 +107,7 @@ func checkPull(ctx context.Context, opt *PostOptions, t verified) (pullState, er
 		return pullState{}, fmt.Errorf("report: %w: fork flag", ErrPullMismatch)
 	}
 
-	return pullState{open: pull.State == "open", fork: fork}, nil
+	return pullState{open: pull.State == "open", fork: fork, author: pull.Author}, nil
 }
 
 // postCounts is what one run changed on the pull request.
@@ -198,7 +201,17 @@ func planPost(ctx context.Context, opt *PostOptions, v verified, summary string)
 		inline = append(inline, prreport.Posted{ID: t.CommentID, ThreadID: t.ID, Author: t.Author, Body: t.Body, Resolved: t.Resolved})
 	}
 
-	return prreport.PlanComments(summaries, inline, opt.Bot, summary, prreport.InlineComments(v.findings)), nil
+	plan := prreport.PlanComments(summaries, inline, opt.Bot, summary, prreport.InlineComments(v.findings, reportSuppressed(v.suppressed)))
+
+	// The model findings of the run before are not in a run whose model
+	// review is missing, so their threads look gone. Resolving them would
+	// hide them for good, since a resolved thread counts as posted; every
+	// thread stays open until a run with the model decides.
+	if v.modelMissing {
+		plan.ResolveThreads = nil
+	}
+
+	return plan, nil
 }
 
 func applySummary(ctx context.Context, opt *PostOptions, plan prreport.Plan, n *postCounts) error {
@@ -231,9 +244,9 @@ func applySummary(ctx context.Context, opt *PostOptions, plan prreport.Plan, n *
 // pass downgraded to neutral. Both packages cap annotations at GitHub's 50; a
 // test holds them equal.
 func checkRun(opt *PostOptions, v verified, fork bool) forge.CheckRun {
-	run := prreport.NewCheckRun(v.findings, v.outcome, v.notes...)
+	run := prreport.NewCheckRun(v.findings, v.outcome, countNotes(v)...)
 	if fork {
-		run = prreport.ForkCheckRun(v.findings, v.outcome, v.notes...)
+		run = prreport.ForkCheckRun(v.findings, v.outcome, countNotes(v)...)
 	}
 
 	notes := make([]forge.Annotation, 0, len(run.Annotations))

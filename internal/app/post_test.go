@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -43,6 +44,8 @@ type fakePoster struct {
 	reads       []string
 	writes      []string
 	checkRuns   []forge.CheckRun
+	reviews     []forge.Review
+	reviewsErr  error
 }
 
 func (f *fakePoster) Repo() string { return fakeRepo }
@@ -63,6 +66,12 @@ func (f *fakePoster) ReviewThreads(context.Context, int) ([]forge.Thread, error)
 	f.reads = append(f.reads, "threads")
 
 	return append([]forge.Thread(nil), f.threads...), nil
+}
+
+func (f *fakePoster) Reviews(context.Context, int) ([]forge.Review, error) {
+	f.reads = append(f.reads, "reviews")
+
+	return append([]forge.Review(nil), f.reviews...), f.reviewsErr
 }
 
 func (f *fakePoster) id() int64 {
@@ -195,11 +204,11 @@ func TestReportPost(t *testing.T) {
 
 	fx := newPostFixture(t, agentRepo(t), false)
 
-	if n := len(prreport.InlineComments(fx.v.findings)); n != 1 {
+	if n := len(prreport.InlineComments(fx.v.findings, nil)); n != 1 {
 		t.Fatalf("fixture has %d inline comments, want 1", n)
 	}
 
-	all := []string{"pull 7", "comments", "threads"}
+	all := []string{"pull 7", "reviews", "comments", "threads"}
 
 	tests := []postCase{
 		{
@@ -338,7 +347,7 @@ func TestReportPostFork(t *testing.T) {
 		t.Fatalf("fixture outcomes = %v, %v; want pass, fail", pass.v.outcome, fail.v.outcome)
 	}
 
-	all := []string{"pull 7", "comments", "threads"}
+	all := []string{"pull 7", "reviews", "comments", "threads"}
 
 	tests := []struct {
 		fx postFixture
@@ -381,7 +390,7 @@ func runPostCase(t *testing.T, fx postFixture, tc postCase) {
 	traceDir, v := fx.dir, fx.v
 
 	fake := &fakePoster{
-		pull:   forge.Pull{Number: 7, State: "open", HeadSHA: v.head, HeadRepo: fx.headRepo, BaseRepo: "Octo/Cerberus"},
+		pull:   forge.Pull{Number: 7, State: "open", HeadSHA: v.head, HeadRepo: fx.headRepo, BaseRepo: "Octo/Cerberus", Author: "mallory"},
 		nextID: 0,
 	}
 
@@ -483,5 +492,51 @@ func TestAnnotationCapsAgree(t *testing.T) {
 
 	if forge.MaxAnnotations != prreport.MaxAnnotations {
 		t.Fatalf("forge caps annotations at %d, report at %d", forge.MaxAnnotations, prreport.MaxAnnotations)
+	}
+}
+
+// TestReportPostModelMissing: a run whose model review was expected but is not
+// here (a review re-run, or a Reason job that did not run) resolves no thread.
+// The last run's model findings are not in this one, so their threads look
+// gone; resolving them would hide them for good, since a resolved thread
+// counts as posted. A repository with no key never runs the model, so its
+// runs still resolve.
+func TestReportPostModelMissing(t *testing.T) {
+	t.Parallel()
+
+	fx := newPostFixture(t, agentRepo(t), false)
+
+	tests := []struct {
+		skip    string
+		resolve bool
+	}{
+		{skip: SkipReview, resolve: false},
+		{skip: SkipNotRun, resolve: false},
+		{skip: SkipNoKey, resolve: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.skip, func(t *testing.T) {
+			t.Parallel()
+
+			fake := &fakePoster{
+				pull:    forge.Pull{Number: 7, State: "open", HeadSHA: fx.v.head, HeadRepo: fx.headRepo, BaseRepo: "Octo/Cerberus", Author: "mallory"},
+				threads: []forge.Thread{goneThread()},
+			}
+			opt := &PostOptions{
+				Poster: fake, PR: 7, HeadSHA: fx.v.head, HeadRepo: fx.headRepo, Bot: fakeBot, CheckName: "cerberus",
+				Log: slog.New(slog.DiscardHandler),
+			}
+
+			var stdout bytes.Buffer
+
+			if _, err := Report(t.Context(), ReportOptions{Trace: fx.dir, ModelSkipped: tc.skip, Post: opt}, &stdout); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := slices.Contains(fake.writes, "resolve T-gone"); got != tc.resolve {
+				t.Errorf("resolved = %v, want %v; writes %v", got, tc.resolve, fake.writes)
+			}
+		})
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
+	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
 // maxTraceBytes bounds what Replay reads from a trace directory in total. A
@@ -50,6 +51,8 @@ var (
 type replayInput struct {
 	in     rules.Input
 	failOn review.Severity
+	// suppressions are the base config's, as the scan applied them.
+	suppressions []suppress.Entry
 	// head is the commit the scan reviewed, which the poster binds to the
 	// pull request's head before it writes (T4).
 	head string
@@ -60,9 +63,15 @@ type replayInput struct {
 // verified is a trace that passed every check of verifyTrace.
 type verified struct {
 	findings []review.Finding
-	outcome  decide.Outcome
-	scanned  scanners.Report
-	head     string
+	// suppressed are the findings a base-branch suppression removed.
+	suppressed []suppress.Suppressed
+	outcome    decide.Outcome
+	scanned    scanners.Report
+	// owners is the base branch's CODEOWNERS lookup, from the trace's reads.
+	owners func(review.Untrusted) []string
+	// model are the model findings Report added, the tail of findings.
+	model []review.Finding
+	head  string
 	// base and changed bind the model's pack to this trace: its base commit
 	// and the paths its diff changes.
 	base    string
@@ -72,6 +81,9 @@ type verified struct {
 	fork bool
 	// failOn is the threshold the scan decided with.
 	failOn review.Severity
+	// modelMissing is true when the model review was expected but Report
+	// has no result of it: a review re-run, or a Reason job that did not run.
+	modelMissing bool
 	// notes are Report's fixed sentences about the model review, for the
 	// summary and the check run; Replay leaves them empty.
 	notes []string
@@ -92,7 +104,7 @@ func Replay(ctx context.Context, dir string, stdout io.Writer) (decide.Outcome, 
 		return 0, err
 	}
 
-	if err := report(stdout, v.findings, v.outcome, v.scanned); err != nil {
+	if err := report(stdout, v.findings, v.outcome, v.scanned, suppressedNote(len(v.suppressed))...); err != nil {
 		return 0, err
 	}
 
@@ -128,8 +140,11 @@ func verifyTrace(ctx context.Context, dir string) (verified, error) {
 		return verified{}, fmt.Errorf("replay: %s: %w", fileScanners, err)
 	}
 
-	findings, outcome := evaluate(ri.in, scanned.Findings, ri.failOn)
+	ev := evaluate(ri.in, scanned.Findings, ri.failOn, ri.suppressions, scanned.Withheld)
+	findings, outcome := ev.findings, ev.outcome
 	scanners.WithholdEvidence(findings, scanned.Withheld)
+	// No suppression applies on a withheld path, so the suppressed findings
+	// have no evidence to withhold.
 
 	if err := checkFindings(files[fileFindings], findings, outcome, scanned.Withheld); err != nil {
 		return verified{}, fmt.Errorf("replay: %s: %w", fileFindings, err)
@@ -141,7 +156,7 @@ func verifyTrace(ctx context.Context, dir string) (verified, error) {
 	}
 
 	return verified{
-		findings: findings, outcome: outcome, scanned: scanned, head: ri.head, base: ri.base, changed: changed,
+		findings: findings, suppressed: ev.suppressed, outcome: outcome, owners: ev.owners, model: nil, scanned: scanned, head: ri.head, base: ri.base, changed: changed,
 		fork: ri.in.Fork, failOn: ri.failOn, notes: nil,
 	}, nil
 }
@@ -217,6 +232,11 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 		return replayInput{}, fmt.Errorf("%s: %w", fileMeta, ErrTraceMalformed)
 	}
 
+	sup, err := decodeSuppressions(meta.Suppressions)
+	if err != nil {
+		return replayInput{}, fmt.Errorf("%s: %w", fileMeta, err)
+	}
+
 	texts, err := decodeCommits(commitsJSON)
 	if err != nil {
 		return replayInput{}, fmt.Errorf("%s: %w", fileCommits, err)
@@ -238,7 +258,7 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 
 	in := rules.Input{Diff: parsed, Text: texts, Base: base, Head: head, Fork: meta.Fork}
 
-	return replayInput{in: in, failOn: failOn, head: meta.Head, base: meta.Base}, nil
+	return replayInput{in: in, failOn: failOn, suppressions: sup, head: meta.Head, base: meta.Base}, nil
 }
 
 // decodeScanners rebuilds the scanners' results from a trace, which is

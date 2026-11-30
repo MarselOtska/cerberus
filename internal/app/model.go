@@ -26,12 +26,16 @@ const (
 	SkipFork       = "fork"
 	SkipDependabot = "dependabot"
 	SkipNotRun     = "not-run"
+	// SkipReview is a run started by a pull request review: it re-checks
+	// the deterministic rules and the code owner approvals, and the model,
+	// which the review did not change, is not asked again.
+	SkipReview = "review"
 )
 
 // ErrModelFlags means the model flags do not fit together: --pack and
 // --model come as a pair, and --model-skipped, one of the closed set, comes
 // without them.
-var ErrModelFlags = errors.New("--pack and --model go together, and --model-skipped (no-key, fork, dependabot or not-run) goes without them")
+var ErrModelFlags = errors.New("--pack and --model go together, and --model-skipped (no-key, fork, dependabot, not-run or review) goes without them")
 
 // The fixed sentences a partial review carries. They never name a model, a
 // path or anything the pull request wrote.
@@ -40,6 +44,7 @@ const (
 	noteFork       = "The model review did not run: fork pull requests get no model review."
 	noteDependabot = "The model review did not run: Dependabot pull requests get no API key."
 	noteNotRun     = "The model review did not run; this review covers the deterministic rules only."
+	noteReview     = "The model review did not run: a pull request review re-checks the deterministic rules only; the next push runs the model again."
 	// noteRejected: pack.json or model.json was missing, could not be read,
 	// failed its strict decode, or names another commit than the trace.
 	noteRejected = "The model output was rejected and not used; this review covers the deterministic rules only."
@@ -53,11 +58,18 @@ type modelReview struct {
 	// asked is true when any model flag was given, so the summary says
 	// something about the model and shows the risk score.
 	asked bool
+	// missing is true when a model review was expected but gave no
+	// verified result: it failed, was rejected, or was not run for this
+	// commit (a review or not-run run). A pull request can make the model
+	// refuse or break its output, so those count. No key, a fork and a
+	// Dependabot pull request never get a model review, so theirs is not
+	// missing.
+	missing bool
 }
 
 // ModelSkipValid reports whether s is one of the --model-skipped reasons.
 func ModelSkipValid(s string) bool {
-	return s == SkipNoKey || s == SkipFork || s == SkipDependabot || s == SkipNotRun
+	return s == SkipNoKey || s == SkipFork || s == SkipDependabot || s == SkipNotRun || s == SkipReview
 }
 
 // reviewModel reads pack.json and model.json, which come from other jobs and
@@ -73,7 +85,9 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 			return modelReview{}, fmt.Errorf("report: %w", ErrModelFlags)
 		}
 
-		return modelReview{findings: nil, notes: []string{skipNote(opt.ModelSkipped)}, asked: true}, nil
+		missing := opt.ModelSkipped == SkipReview || opt.ModelSkipped == SkipNotRun
+
+		return modelReview{findings: nil, notes: []string{skipNote(opt.ModelSkipped)}, asked: true, missing: missing}, nil
 	case opt.Pack == "" && opt.Model == "":
 		return modelReview{}, nil
 	case opt.Pack == "" || opt.Model == "":
@@ -85,15 +99,15 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 		// The error names only Cerberus's own checks, but which one failed
 		// changes nothing the reader can act on, so the note is fixed.
 		//nolint:nilerr // a rejected model input is a partial review, not an error (D6).
-		return modelReview{findings: nil, notes: []string{noteRejected}, asked: true}, nil
+		return modelReview{findings: nil, notes: []string{noteRejected}, asked: true, missing: true}, nil
 	}
 
 	if out.Status != verify.StatusOK {
 		// The class is one of verify.ErrorClasses, checked by DecodeResult.
-		return modelReview{findings: nil, notes: []string{"The model review failed (" + out.ErrorClass + "); this review covers the deterministic rules only."}, asked: true}, nil
+		return modelReview{findings: nil, notes: []string{"The model review failed (" + out.ErrorClass + "); this review covers the deterministic rules only."}, asked: true, missing: true}, nil
 	}
 
-	return modelReview{findings: out.Findings, notes: []string{modelCounts(out, invalid)}, asked: true}, nil
+	return modelReview{findings: out.Findings, notes: []string{modelCounts(out, invalid)}, asked: true, missing: false}, nil
 }
 
 // readModel reads, decodes and verifies pack.json and model.json, and
@@ -153,6 +167,8 @@ func addModel(opt ReportOptions, v verified) (verified, error) {
 
 	v.outcome = decide.WithModel(v.findings, model.findings, v.failOn)
 	v.findings = slices.Concat(v.findings, model.findings)
+	v.model = model.findings
+	v.modelMissing = model.missing
 
 	if model.asked {
 		v.notes = slices.Concat(model.notes, []string{riskNote(v.findings)})
@@ -169,6 +185,8 @@ func skipNote(reason string) string {
 		return noteFork
 	case SkipDependabot:
 		return noteDependabot
+	case SkipReview:
+		return noteReview
 	default:
 		return noteNotRun
 	}
