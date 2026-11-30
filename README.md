@@ -67,6 +67,13 @@ reason:
 - `base_url` must be `https`, or `http` to `localhost`, `127.0.0.1` or `::1`.
 - `OPENAI_API_KEY` is required unless `base_url` is on this machine.
 - `base_url` is read from the base branch only, like every other setting, so a pull request cannot redirect its own review.
+- `cerberus reason` takes the endpoint on its own command line too, and sends the key only there. It refuses a pack that names another one:
+
+  ```sh
+  cerberus reason --provider openai --base-url http://localhost:11434/v1 --pack pack.json --out model.json
+  ```
+
+  Without these flags it allows Anthropic only.
 - The same masking and verification apply as with Anthropic.
 
 With a local server nothing from the change leaves the machine; see `docs/zero-egress.md`. The GitHub Action still sends only to Anthropic, so in the Action a repository set to `openai` gets the deterministic review only, marked partial.

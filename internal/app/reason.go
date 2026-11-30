@@ -18,7 +18,7 @@ type ReasonOptions struct {
 	Pack string
 	// Out is a new file to write model.json to.
 	Out string
-	// Provider makes the client for the endpoint the pack names. The CLI
+	// Provider makes the client for Endpoint, with the pack's model. The CLI
 	// reads the key of that provider; tests pass a fake, so no test reaches
 	// the network. An error, such as a missing key, writes nothing.
 	Provider func(Target) (reason.Provider, error)
