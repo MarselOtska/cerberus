@@ -36,7 +36,7 @@ const usageText = `usage:
                 [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners] [--require-sandbox]
                 [--osv-db DIR] [--fork]
                 [--pack FILE [--pr-title-file FILE] [--pr-body-file FILE]]
-  cerberus reason --pack FILE --out FILE
+  cerberus reason [--provider anthropic|openai] [--base-url URL] --pack FILE --out FILE
   cerberus replay DIR
   cerberus report [--sarif FILE] [--summary FILE]
                   [--pack FILE --model FILE | --model-skipped no-key|fork|dependabot|not-run|review]
@@ -151,14 +151,19 @@ func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // reasonTimeout bounds one reason run, retries included.
 const reasonTimeout = 11 * time.Minute
 
-// reasonCmd asks the model the pack names about the pack and writes
-// model.json. A model that does not answer still writes model.json, marked
-// unavailable, and exits 0 (D6); a bad flag, a bad pack or a missing key
-// exits 2 and writes nothing.
+// reasonCmd asks the model at --provider and --base-url about the pack and
+// writes model.json. The endpoint comes from these flags, never from the
+// pack, which Analyze wrote without secrets: a pack that names another
+// endpoint is refused before any key is read (ADR 0010). A model that does
+// not answer still writes model.json, marked unavailable, and exits 0 (D6); a
+// bad flag, a bad or mismatched pack or a missing key exits 2 and writes
+// nothing.
 func reasonCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := newFlagSet("reason", stderr)
 	packFile := fs.String("pack", "", "the pack.json the scan wrote")
 	out := fs.String("out", "", "write model.json to this new file; reads ANTHROPIC_API_KEY, or OPENAI_API_KEY for provider openai")
+	provider := fs.String("provider", "anthropic", "the model provider this run allows: anthropic, or openai with --base-url; the pack must name the same")
+	baseURL := fs.String("base-url", "", "the OpenAI-compatible server for --provider openai: https, or http to localhost, 127.0.0.1 or ::1")
 
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -168,8 +173,15 @@ func reasonCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 		return usage(stderr)
 	}
 
+	endpoint, err := app.ParseEndpoint(*provider, *baseURL)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus: reason:", err)
+
+		return exitUsage
+	}
+
 	log := slog.New(slog.NewTextHandler(stderr, nil))
-	provider := func(t app.Target) (reason.Provider, error) { return newProvider(t, log) }
+	makeProvider := func(t app.Target) (reason.Provider, error) { return newProvider(t, log) }
 
 	// The job's timeout is 15 minutes, and three 5-minute attempts with their
 	// waits can pass it. Stopping at 11 leaves time to write model.json, marked
@@ -177,12 +189,12 @@ func reasonCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 	ctx, cancel := context.WithTimeout(ctx, reasonTimeout)
 	defer cancel()
 
-	err := app.Reason(ctx, app.ReasonOptions{Pack: *packFile, Out: *out, Provider: provider}, stdout)
+	err = app.Reason(ctx, app.ReasonOptions{Pack: *packFile, Out: *out, Provider: makeProvider, Endpoint: endpoint}, stdout)
 
 	return exit(false, err, stderr)
 }
 
-// newProvider reads the key of the provider the pack names, and only that
+// newProvider reads the key of the provider the run allows, and only that
 // key, and makes its client (ADR 0010). The Anthropic key goes only to the
 // Messages API; an OpenAI-compatible server gets OPENAI_API_KEY, which may be
 // unset only for a server on this machine.

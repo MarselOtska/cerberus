@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -69,6 +70,7 @@ func TestReason(t *testing.T) {
 	tests := []struct {
 		name       string
 		pack       string
+		endpoint   Endpoint
 		prov       *stubProvider
 		outExists  bool
 		wantErr    error
@@ -96,17 +98,36 @@ func TestReason(t *testing.T) {
 			wantErr: os.ErrExist, wantTarget: Target{Provider: "", BaseURL: "", Model: "claude-opus-5-5"},
 		},
 		{
-			name: "openai pack names its endpoint", pack: testOpenAIPackJSON, prov: &stubProvider{resp: ok},
+			name: "openai pack matching the flags", pack: testOpenAIPackJSON, endpoint: Endpoint{Provider: "openai", BaseURL: "http://localhost:11434/v1"}, prov: &stubProvider{resp: ok},
 			wantTarget: Target{Provider: "openai", BaseURL: "http://localhost:11434/v1", Model: "llama3.1:8b"},
 			wantCalls:  1, wantStatus: "ok", wantStdout: "reason: ok, 1 findings, 0 dropped\n",
 		},
 		{
-			// The Action's Reason job with an openai pack and no
-			// OPENAI_API_KEY: nothing is written and the job fails, so Report
-			// runs with --model-skipped not-run, a partial review.
-			name: "no client writes nothing", pack: testOpenAIPackJSON, prov: &stubProvider{resp: ok, makeErr: errStubKey},
+			name: "no client writes nothing", pack: testOpenAIPackJSON, endpoint: Endpoint{Provider: "openai", BaseURL: "http://localhost:11434/v1"}, prov: &stubProvider{resp: ok, makeErr: errStubKey},
 			wantErr:    errStubKey,
 			wantTarget: Target{Provider: "openai", BaseURL: "http://localhost:11434/v1", Model: "llama3.1:8b"},
+		},
+		{
+			// The Action's Reason job passes no flags, so it allows
+			// Anthropic only: an openai pack is refused before a key is
+			// read, nothing is written and the job fails, so Report runs
+			// with --model-skipped not-run, a partial review.
+			name: "openai pack, anthropic run", pack: testOpenAIPackJSON, prov: &stubProvider{resp: ok},
+			wantErr: ErrEndpointMismatch,
+		},
+		{
+			name: "anthropic pack, openai run", pack: testPackJSON, endpoint: Endpoint{Provider: "openai", BaseURL: "http://localhost:11434/v1"}, prov: &stubProvider{resp: ok},
+			wantErr: ErrEndpointMismatch,
+		},
+		{
+			// A compromised Analyze cannot point the key elsewhere.
+			name: "pack's base_url is not the flag's", pack: strings.Replace(testOpenAIPackJSON, "http://localhost:11434/v1", "https://attacker.example/v1", 1),
+			endpoint: Endpoint{Provider: "openai", BaseURL: "http://localhost:11434/v1"}, prov: &stubProvider{resp: ok},
+			wantErr: ErrEndpointMismatch,
+		},
+		{
+			name: "same host, other port", pack: testOpenAIPackJSON, endpoint: Endpoint{Provider: "openai", BaseURL: "http://localhost:11435/v1"},
+			prov: &stubProvider{resp: ok}, wantErr: ErrEndpointMismatch,
 		},
 	}
 
@@ -124,12 +145,13 @@ func TestReason(t *testing.T) {
 
 			var stdout bytes.Buffer
 
-			err := Reason(t.Context(), ReasonOptions{Pack: packPath, Out: out, Provider: tc.prov.factory}, &stdout)
+			err := Reason(t.Context(), ReasonOptions{Pack: packPath, Out: out, Provider: tc.prov.factory, Endpoint: tc.endpoint}, &stdout)
 			if !errors.Is(err, tc.wantErr) {
 				t.Fatalf("Reason = %v, want %v", err, tc.wantErr)
 			}
 
-			// The client is made for the pack's endpoint.
+			// The client is made for the run's endpoint, and only for a pack
+			// that names it.
 			got := []any{tc.prov.calls, stdout.String(), tc.prov.target}
 			want := []any{tc.wantCalls, tc.wantStdout, tc.wantTarget}
 
@@ -189,5 +211,33 @@ func TestReasonRefusesAMissingPack(t *testing.T) {
 
 	if bytes.Contains([]byte(err.Error()), []byte(dir)) {
 		t.Errorf("error names the path: %v", err)
+	}
+}
+
+func TestParseEndpoint(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		provider, baseURL string
+		want              Endpoint
+		wantErr           error
+	}{
+		{"anthropic", "", Endpoint{Provider: "", BaseURL: ""}, nil},
+		{"openai", "http://localhost:11434/v1", Endpoint{Provider: "openai", BaseURL: "http://localhost:11434/v1"}, nil},
+		{"openai", "https://api.openai.com/v1", Endpoint{Provider: "openai", BaseURL: "https://api.openai.com/v1"}, nil},
+		{"anthropic", "https://api.openai.com/v1", Endpoint{}, ErrEndpoint},
+		{"openai", "", Endpoint{}, ErrEndpoint},
+		{"openai", "http://ollama.lan:11434/v1", Endpoint{}, ErrEndpoint},
+		{"openai", "http://localhost:0/v1", Endpoint{}, ErrEndpoint},
+		{"", "", Endpoint{}, ErrEndpoint},
+		{"Anthropic", "", Endpoint{}, ErrEndpoint},
+		{"gemini", "https://h.example/v1", Endpoint{}, ErrEndpoint},
+	}
+
+	for _, tc := range tests {
+		got, err := ParseEndpoint(tc.provider, tc.baseURL)
+		if !errors.Is(err, tc.wantErr) || got != tc.want {
+			t.Errorf("ParseEndpoint(%q, %q) = %+v, %v; want %+v, %v", tc.provider, tc.baseURL, got, err, tc.want, tc.wantErr)
+		}
 	}
 }
