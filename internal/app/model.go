@@ -58,6 +58,13 @@ type modelReview struct {
 	// asked is true when any model flag was given, so the summary says
 	// something about the model and shows the risk score.
 	asked bool
+	// missing is true when a model review was expected but gave no
+	// verified result: it failed, was rejected, or was not run for this
+	// commit (a review or not-run run). A pull request can make the model
+	// refuse or break its output, so those count. No key, a fork and a
+	// Dependabot pull request never get a model review, so theirs is not
+	// missing.
+	missing bool
 }
 
 // ModelSkipValid reports whether s is one of the --model-skipped reasons.
@@ -78,7 +85,9 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 			return modelReview{}, fmt.Errorf("report: %w", ErrModelFlags)
 		}
 
-		return modelReview{findings: nil, notes: []string{skipNote(opt.ModelSkipped)}, asked: true}, nil
+		missing := opt.ModelSkipped == SkipReview || opt.ModelSkipped == SkipNotRun
+
+		return modelReview{findings: nil, notes: []string{skipNote(opt.ModelSkipped)}, asked: true, missing: missing}, nil
 	case opt.Pack == "" && opt.Model == "":
 		return modelReview{}, nil
 	case opt.Pack == "" || opt.Model == "":
@@ -90,15 +99,15 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 		// The error names only Cerberus's own checks, but which one failed
 		// changes nothing the reader can act on, so the note is fixed.
 		//nolint:nilerr // a rejected model input is a partial review, not an error (D6).
-		return modelReview{findings: nil, notes: []string{noteRejected}, asked: true}, nil
+		return modelReview{findings: nil, notes: []string{noteRejected}, asked: true, missing: true}, nil
 	}
 
 	if out.Status != verify.StatusOK {
 		// The class is one of verify.ErrorClasses, checked by DecodeResult.
-		return modelReview{findings: nil, notes: []string{"The model review failed (" + out.ErrorClass + "); this review covers the deterministic rules only."}, asked: true}, nil
+		return modelReview{findings: nil, notes: []string{"The model review failed (" + out.ErrorClass + "); this review covers the deterministic rules only."}, asked: true, missing: true}, nil
 	}
 
-	return modelReview{findings: out.Findings, notes: []string{modelCounts(out, invalid)}, asked: true}, nil
+	return modelReview{findings: out.Findings, notes: []string{modelCounts(out, invalid)}, asked: true, missing: false}, nil
 }
 
 // readModel reads, decodes and verifies pack.json and model.json, and
@@ -159,6 +168,7 @@ func addModel(opt ReportOptions, v verified) (verified, error) {
 	v.outcome = decide.WithModel(v.findings, model.findings, v.failOn)
 	v.findings = slices.Concat(v.findings, model.findings)
 	v.model = model.findings
+	v.modelMissing = model.missing
 
 	if model.asked {
 		v.notes = slices.Concat(model.notes, []string{riskNote(v.findings)})

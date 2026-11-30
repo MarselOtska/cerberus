@@ -131,12 +131,7 @@ func WriteSARIF(w io.Writer, findings []review.Finding, suppressed []Suppressed,
 	}
 
 	index := map[string]int{}
-	all := slices.Clone(findings)
-
-	for _, s := range suppressed {
-		all = append(all, s.Finding)
-	}
-
+	all := withSuppressed(findings, suppressed)
 	fps := sarifFingerprints(all)
 
 	for n, k := range all {
@@ -192,6 +187,17 @@ func WriteSARIF(w io.Writer, findings []review.Finding, suppressed []Suppressed,
 	}
 
 	return nil
+}
+
+// withSuppressed is findings followed by the suppressed findings, in the
+// order given.
+func withSuppressed(findings []review.Finding, suppressed []Suppressed) []review.Finding {
+	all := slices.Clone(findings)
+	for _, s := range suppressed {
+		all = append(all, s.Finding)
+	}
+
+	return all
 }
 
 // sarifFingerprints fingerprints findings, kept and suppressed together,

@@ -81,6 +81,9 @@ type verified struct {
 	fork bool
 	// failOn is the threshold the scan decided with.
 	failOn review.Severity
+	// modelMissing is true when the model review was expected but Report
+	// has no result of it: a review re-run, or a Reason job that did not run.
+	modelMissing bool
 	// notes are Report's fixed sentences about the model review, for the
 	// summary and the check run; Replay leaves them empty.
 	notes []string

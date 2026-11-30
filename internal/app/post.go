@@ -201,7 +201,17 @@ func planPost(ctx context.Context, opt *PostOptions, v verified, summary string)
 		inline = append(inline, prreport.Posted{ID: t.CommentID, ThreadID: t.ID, Author: t.Author, Body: t.Body, Resolved: t.Resolved})
 	}
 
-	return prreport.PlanComments(summaries, inline, opt.Bot, summary, prreport.InlineComments(v.findings)), nil
+	plan := prreport.PlanComments(summaries, inline, opt.Bot, summary, prreport.InlineComments(v.findings, reportSuppressed(v.suppressed)))
+
+	// The model findings of the run before are not in a run whose model
+	// review is missing, so their threads look gone. Resolving them would
+	// hide them for good, since a resolved thread counts as posted; every
+	// thread stays open until a run with the model decides.
+	if v.modelMissing {
+		plan.ResolveThreads = nil
+	}
+
+	return plan, nil
 }
 
 func applySummary(ctx context.Context, opt *PostOptions, plan prreport.Plan, n *postCounts) error {

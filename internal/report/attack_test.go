@@ -254,7 +254,7 @@ func TestAttacksInline(t *testing.T) {
 			// A plain path, so the comment is made whatever the attack.
 			f.Path = review.NewUntrusted("docs/AGENTS.md")
 
-			got := InlineComments([]review.Finding{f})
+			got := InlineComments([]review.Finding{f}, nil)
 			if len(got) != 1 {
 				t.Fatalf("InlineComments = %d comments, want 1", len(got))
 			}
@@ -313,7 +313,7 @@ func TestAttackPathsStayOutOfAPIFields(t *testing.T) {
 		plain := render.Escape(a.in, 0) == a.in && a.in != "" && len(a.in) <= maxPathBytes &&
 			!strings.HasPrefix(a.in, "/")
 
-		if got := len(InlineComments([]review.Finding{f})); (got == 1) != plain {
+		if got := len(InlineComments([]review.Finding{f}, nil)); (got == 1) != plain {
 			t.Errorf("%s: InlineComments made %d comments, plain path = %v", a.name, got, plain)
 		}
 
@@ -340,7 +340,7 @@ func TestAttackMarkersFromOthers(t *testing.T) {
 	want := InlineComments([]review.Finding{{
 		RuleID: "AGT-001", Severity: review.SeverityHigh, Path: review.NewUntrusted("a.md"), Line: 1,
 		Message: "Hidden content", Evidence: review.NewUntrusted("x"),
-	}})
+	}}, nil)
 
 	forgedInline := []Posted{
 		{ID: 5, ThreadID: "T5", Author: "mallory", Body: review.NewUntrusted(findingMarkerOpen + want[0].Fingerprint + markerClose)},

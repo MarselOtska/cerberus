@@ -1,6 +1,7 @@
 package report
 
 import (
+	"bytes"
 	"encoding/json"
 	"strconv"
 	"strings"
@@ -326,7 +327,7 @@ func TestModelBudget(t *testing.T) {
 	}
 
 	var inline []string
-	for _, c := range InlineComments(findings) {
+	for _, c := range InlineComments(findings, nil) {
 		inline = append(inline, c.Body)
 	}
 
@@ -334,7 +335,7 @@ func TestModelBudget(t *testing.T) {
 		t.Errorf("inline comments: %d, %d of them the model's", n, m)
 	}
 
-	planned := PlanComments(nil, nil, "bot", "", InlineComments(findings)).CreateInline
+	planned := PlanComments(nil, nil, "bot", "", InlineComments(findings, nil)).CreateInline
 	if len(planned) != MaxInlineComments || countModel([]string{planned[len(planned)-1].Body}) != 0 {
 		t.Errorf("planned %d comments, the last a model one", len(planned))
 	}
@@ -390,7 +391,7 @@ func TestInlineComments(t *testing.T) {
 		finding("AGT-004", review.SeverityHigh, "pr://title", 1, "x"),
 	}
 
-	got := InlineComments(findings)
+	got := InlineComments(findings, nil)
 
 	want := []InlineComment{
 		{
@@ -419,7 +420,7 @@ func TestFingerprintOrder(t *testing.T) {
 	high := finding("AGT-001", review.SeverityHigh, "a.md", 2, "x")
 
 	got := map[int]string{}
-	for _, c := range InlineComments([]review.Finding{low, high}) {
+	for _, c := range InlineComments([]review.Finding{low, high}, nil) {
 		got[c.Line] = c.Fingerprint
 	}
 
@@ -437,7 +438,7 @@ func TestPlanComments(t *testing.T) {
 	want := InlineComments([]review.Finding{
 		finding("AGT-001", review.SeverityHigh, "a.md", 1, "x"),
 		finding("AGT-002", review.SeverityHigh, "a.md", 2, "y"),
-	})
+	}, nil)
 	fpA, fpB := want[0].Fingerprint, want[1].Fingerprint
 	gone := fingerprint(finding("AGT-009", review.SeverityHigh, "z.md", 1, "z"), 0)
 
@@ -537,7 +538,7 @@ func TestPlanCommentsCap(t *testing.T) {
 		findings = append(findings, finding("AGT-001", review.SeverityHigh, "a.md", i+1, strings.Repeat("x", i+1)))
 	}
 
-	want := InlineComments(findings)
+	want := InlineComments(findings, nil)
 	if len(want) != MaxInlineComments+5 {
 		t.Fatalf("InlineComments = %d, want %d", len(want), MaxInlineComments+5)
 	}
@@ -775,5 +776,36 @@ func TestSummaryNotes(t *testing.T) {
 	// A partial review never changes the conclusion.
 	if got := NewCheckRun(nil, decide.Pass, partial).Conclusion; got != "success" {
 		t.Errorf("partial pass concluded %q", got)
+	}
+}
+
+// TestInlineFingerprintsSuppressed: suppressing one of two identical findings
+// leaves the other's fingerprint as it was, as in SARIF, so the thread of the
+// finding still reported stays open.
+func TestInlineFingerprintsSuppressed(t *testing.T) {
+	t.Parallel()
+
+	first := finding("AGT-002", review.SeverityHigh, "AGENTS.md", 10, "same")
+	second := first
+	second.Line = 20
+	sup := []Suppressed{{Finding: first, Inline: true, Reason: u("r")}}
+
+	both := InlineComments([]review.Finding{first, second}, nil)
+	if len(both) != 2 || both[0].Fingerprint == both[1].Fingerprint {
+		t.Fatalf("fixture: %+v", both)
+	}
+
+	got := InlineComments([]review.Finding{second}, sup)
+	if len(got) != 1 || got[0].Fingerprint != both[1].Fingerprint {
+		t.Errorf("fingerprint of the kept finding = %+v, want %s", got, both[1].Fingerprint)
+	}
+
+	var sarif bytes.Buffer
+	if err := WriteSARIF(&sarif, []review.Finding{second}, sup, "v"); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(sarif.String(), both[1].Fingerprint) {
+		t.Errorf("SARIF lacks the inline fingerprint %s", both[1].Fingerprint)
 	}
 }

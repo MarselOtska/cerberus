@@ -202,3 +202,41 @@ func TestWriteSARIFSuppressedKeepsNumbers(t *testing.T) {
 		}
 	}
 }
+
+// TestSummarySuppressedBudget: long paths and reasons cannot crowd the
+// findings out of a summary. The list takes at most a quarter of the limit,
+// and the lines it leaves out are counted.
+func TestSummarySuppressedBudget(t *testing.T) {
+	t.Parallel()
+
+	// A rune GitHub shows as is takes three bytes, so each line is about
+	// 1.2KB and twenty of them would take 24KB.
+	long := strings.Repeat("界", maxFieldRunes)
+
+	sup := make([]Suppressed, maxSuppressedLines)
+	for i := range sup {
+		sup[i] = Suppressed{Finding: finding("AGT-002", review.SeverityHigh, long+strconv.Itoa(i), 1, ""), Inline: false, Reason: u(long)}
+	}
+
+	budget := MaxCommentBytes / suppressedSummaryShare
+
+	got := suppressedList(sup, budget)
+	if len(got) > budget {
+		t.Errorf("list is %d bytes, budget %d", len(got), budget)
+	}
+
+	lines := strings.Count(got, ", by config: ")
+	if lines == 0 || lines == maxSuppressedLines {
+		t.Errorf("%d lines shown, want some but not all %d", lines, maxSuppressedLines)
+	}
+
+	if !strings.Contains(got, `And `+strconv.Itoa(maxSuppressedLines-lines)+` more\.`) {
+		t.Errorf("list does not count the %d lines left out:\n%s", maxSuppressedLines-lines, got)
+	}
+
+	// A small limit still shows the finding after the list.
+	f := finding("AGT-001", review.SeverityHigh, "AGENTS.md", 2, "x")
+	if s := Summary([]review.Finding{f}, sup, decide.Fail, 8192); !strings.Contains(s, "### 1. ") {
+		t.Errorf("summary with a full suppressed list drops the finding:\n%s", s)
+	}
+}
