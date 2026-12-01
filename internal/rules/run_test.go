@@ -251,7 +251,7 @@ func TestRunBinaryAgentFileDeleted(t *testing.T) {
 func TestRunDedupe(t *testing.T) {
 	t.Parallel()
 
-	content := `{"mcpServers": {"s": {"command": "./server", "env": {"A_TOKEN": "abcdefgh12345678", "B_TOKEN": "zyxwvuts87654321"}}}}` + "\n"
+	content := `{"mcpServers": {"s": {"command": "./server", "env": {"A_TOKEN": "TOKEN_VALUE", "B_TOKEN": "OTHER_VALUE"}}}}` + "\n"
 	diff := "diff --git a/.mcp.json b/.mcp.json\n" +
 		"new file mode 100644\n" +
 		"--- /dev/null\n" +
