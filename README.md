@@ -106,6 +106,21 @@ An inline comment counts only when the pull request added neither the comment li
 
 What a reader sees: the summary comment lists each suppressed finding with its rule, place, whether config or an inline comment suppressed it, and the reason. The check run and the terminal show the count only. In SARIF, suppressed results carry a `suppressions` entry, so Code Scanning can show them as suppressed rather than open.
 
+## Experimental rules
+
+AGT-004 (instruction-like text aimed at an agent or reviewer), AGT-005 (MCP server configuration) and AGT-006 (hooks that run network or shell commands) are experimental: their findings are shown with "(experimental rule: advises only, never fails)" and never fail a change, whatever their severity and `fail_on` (ADR 0011).
+
+AGT-005 reports a remote MCP server whose host is not on an allowlist. The allowlist is read from the base branch's `.cerberus.yaml` only, so a pull request cannot allow its own server:
+
+```yaml
+rules:
+  AGT-005:
+    allow_remote_mcp:
+      - api.githubcopilot.com
+```
+
+Each entry is a lowercase host name, matched exactly: no scheme, port, wildcard or trailing dot, each listed once, at most 100.
+
 ## Code owner approvals
 
 When a code owner approves the pull request's head commit, a failing finding on a path they own no longer fails the change. It stays shown, marked "Approved by code owner @login at" and the short commit, and the result is advise instead of fail.
