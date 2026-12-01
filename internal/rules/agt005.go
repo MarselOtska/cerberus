@@ -716,13 +716,14 @@ var (
 // run, and whether it lacks an exact version or a digest. npx is reported
 // with or without -y: npm assumes --yes when stdin is not a TTY, as for a
 // server an agent starts. The command may hold its arguments ("npx -y pkg"),
-// and cmd /c, a shell's -c string, PowerShell's -Command and env are read
-// through. A local path is not a package.
+// and cmd /c, a shell's -c string, PowerShell's -Command, env, nice, nohup,
+// timeout, sudo and stdbuf are read through. A local path is not a package.
 func unpinnedLaunch(command string, args []string) (string, bool) {
 	return launch(append(strings.Fields(command), args...), 0)
 }
 
-// maxUnwrap bounds how many cmd /c or sh -c layers a launch is read through.
+// maxUnwrap bounds how many wrapper layers (cmd /c, sh -c, env, nice and
+// the like) a launch is read through.
 const maxUnwrap = 4
 
 func launch(toks []string, depth int) (string, bool) {
@@ -744,14 +745,19 @@ func launch(toks []string, depth int) (string, bool) {
 	return spec, !pinned(spec)
 }
 
-// unwrap is the command cmd /c, cmd /k, a shell's -c, PowerShell's -Command
-// or env runs, split into words with their quotes trimmed.
+// unwrap is the command cmd /c, cmd /k, a shell's -c, PowerShell's -Command,
+// env or a prefix wrapper (nice, nohup, timeout, sudo, stdbuf) runs, split
+// into words with their quotes trimmed.
 func unwrap(prog string, rest []string) ([]string, bool) {
 	switch prog {
 	case "env":
 		return envCommand(rest)
 	case "powershell", "pwsh":
 		return psCommand(rest)
+	}
+
+	if valued, words, ok := prefixWrapper(prog); ok {
+		return prefixCommand(rest, valued, words)
 	}
 
 	if len(rest) < 2 {
@@ -782,6 +788,61 @@ func splitWords(args []string) []string {
 	}
 
 	return words
+}
+
+// prefixWrapper describes a command that runs the command after its own
+// options and words: nice, nohup, timeout (after its duration), sudo and
+// stdbuf. valued are the options whose value is the next word; words is how
+// many words the wrapper reads before the command.
+func prefixWrapper(prog string) ([]string, int, bool) {
+	switch prog {
+	case "nice":
+		return []string{"-n", "--adjustment"}, 0, true
+	case "nohup":
+		return nil, 0, true
+	case "timeout":
+		return []string{"-s", "--signal", "-k", "--kill-after"}, 1, true
+	case "sudo":
+		return []string{
+			"-u", "--user", "-g", "--group", "-C", "--close-from", "-D", "--chdir",
+			"-h", "--host", "-p", "--prompt", "-r", "--role", "-t", "--type",
+			"-U", "--other-user", "-T", "--command-timeout",
+		}, 0, true
+	case "stdbuf":
+		return []string{"-i", "-o", "-e", "--input", "--output", "--error"}, 0, true
+	default:
+		return nil, 0, false
+	}
+}
+
+// prefixCommand is the command a prefix wrapper runs: what follows its
+// options (an option in valued takes the next word; a joined value such as
+// -oL or --signal=KILL is one word) and its words. false when no command
+// follows.
+func prefixCommand(rest, valued []string, words int) ([]string, bool) {
+	i := 0
+	for ; i < len(rest); i++ {
+		a := rest[i]
+		if a == "--" {
+			i++
+
+			break
+		}
+
+		if len(a) < 2 || a[0] != '-' {
+			break
+		}
+
+		if slices.Contains(valued, a) {
+			i++
+		}
+	}
+
+	if i+words >= len(rest) {
+		return nil, false
+	}
+
+	return rest[i+words:], true
 }
 
 // envCommand is the command env runs: the words after its flags and
