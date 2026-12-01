@@ -138,6 +138,23 @@ func TestHookCues(t *testing.T) {
 		{"C=curl; $C https://x.example", []string{cueObf}},
 		{`C=curl; "$C" https://x.example`, []string{cueObf}},
 		{`"./scripts/check.sh" --fast`, nil},
+		{"cu${X}rl x", []string{cueObf}},
+		{"${C} x", []string{cueObf}},
+		{`"${C}" x`, []string{cueObf}},
+		{"$(get-tool) x", []string{cueObf}},
+		{"$DIR/$C x", []string{cueObf}},
+		{"$DIR/c\\url x", []string{cueObf}},
+		// An expansion that is only the directory of a fixed program, or
+		// the script's own arguments, is not a built name.
+		{"$GOPATH/bin/golangci-lint run", nil},
+		{`"$HOME/.cargo/bin/cargo" fmt --check`, nil},
+		{`"$(git rev-parse --show-toplevel)/scripts/check.sh"`, nil},
+		{"$(npm bin)/eslint {staged_files}", nil},
+		{"${ROOT:-.}/bin/lint", nil},
+		{`$(dirname "$(pwd)")/bin/lint --all`, nil},
+		{"/usr/local/bin/$(printf cu)rl x", []string{cueObf}},
+		{`exec "$@"`, nil},
+		{"$@", nil},
 		{"echo ${HOME} $(date)", nil},
 		// Tokens, not substrings.
 		{"echo curling wgetter netcatalog", nil},

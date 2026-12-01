@@ -426,9 +426,12 @@ func python(name string) bool {
 }
 
 // builtName reports whether a command's name is built when it runs, so the
-// name in the text is not the program: a backslash or a quote inside the
-// word (c\url, cu”rl), a command substitution or a parameter expansion. A
-// name wholly in one pair of quotes is not built.
+// name in the text is not the program: the name is a bare expansion ($C,
+// "${C}", a command substitution), an expansion glued to letters
+// ($(printf cu)rl, cu${X}rl), or holds a backslash or a quote inside the
+// word (c\url, cu”rl). A directory built at run time in front of a literal
+// name ($GOPATH/bin/x, "$(npm bin)/eslint") is not a built name, nor is
+// "$@", which runs the script's own arguments.
 func builtName(cmd string) bool {
 	for _, words := range rawCommands(cmd) {
 		lower := make([]string, len(words))
@@ -444,30 +447,78 @@ func builtName(cmd string) bool {
 	return false
 }
 
+// built reports whether the command word w names a program built at run
+// time. Only the part after the last slash outside an expansion is the name.
 func built(w string) bool {
-	if strings.ContainsAny(w, "\\`") || strings.Contains(w, "$(") || strings.Contains(w, "${") ||
-		strings.HasPrefix(strings.TrimLeft(w, `"'`), "$") {
-		return true
+	k := topSlash(w)
+	if k < 0 {
+		return builtWord(w)
 	}
 
-	if !strings.ContainsAny(w, `"'`) {
+	tail := w[k+1:]
+	if q := w[:1]; (q == `"` || q == "'") && strings.HasSuffix(tail, q) {
+		tail = tail[:len(tail)-1]
+	}
+
+	return builtWord(tail)
+}
+
+// builtWord reports whether a name with no directory is built at run time.
+// A name wholly in one pair of quotes is read without them; single quotes
+// keep what they hold literal.
+func builtWord(w string) bool {
+	if len(w) >= 2 && (w[0] == '"' || w[0] == '\'') && w[len(w)-1] == w[0] &&
+		!strings.ContainsAny(w[1:len(w)-1], `"'`) {
+		if w[0] == '\'' {
+			return false
+		}
+
+		w = w[1 : len(w)-1]
+	}
+
+	if w == "$@" || w == "$*" {
 		return false
 	}
 
-	q := w[:1]
+	return strings.ContainsAny(w, "$`\\\"'")
+}
 
-	return len(w) < 2 || !strings.HasSuffix(w, q) || strings.ContainsAny(w[1:len(w)-1], `"'`)
+// topSlash is the index of the last slash in w outside a command
+// substitution, a parameter expansion or backquotes; -1 when there is none.
+func topSlash(w string) int {
+	last, depth, back := -1, 0, false
+
+	for i := 0; i < len(w); i++ {
+		switch c := w[i]; {
+		case c == '`':
+			back = !back
+		case back:
+		case c == '$' && i+1 < len(w) && (w[i+1] == '(' || w[i+1] == '{'):
+			depth++
+			i++
+		case depth > 0 && (c == '(' || c == '{'):
+			depth++
+		case depth > 0 && (c == ')' || c == '}'):
+			depth--
+		case depth == 0 && c == '/':
+			last = i
+		}
+	}
+
+	return last
 }
 
 // rawCommands splits a command line into simple commands of words, keeping
-// each word's quotes and backslashes. Quotes and backslashes join words and
-// hide separators; commands end at ; & | and newlines outside them.
+// each word's quotes and backslashes. Quotes, backslashes and $( ) join
+// words and hide separators; commands end at ; & | and newlines outside
+// them.
 func rawCommands(s string) [][]string {
 	var (
 		out   [][]string
 		cur   []string
 		word  strings.Builder
 		quote byte
+		depth int
 	)
 
 	flush := func() {
@@ -494,6 +545,14 @@ func rawCommands(s string) [][]string {
 		case c == '\'' || c == '"':
 			quote = c
 			word.WriteByte(c)
+		case c == '$' && i+1 < len(s) && s[i+1] == '(':
+			// A command substitution is one word, whatever it holds.
+			depth++
+			word.WriteString("$(")
+			i++
+		case depth > 0:
+			depth += nesting(c)
+			word.WriteByte(c)
 		case c == ' ' || c == '\t' || c == '\r':
 			flush()
 		case strings.IndexByte(";&|\n", c) >= 0:
@@ -517,4 +576,16 @@ func closeQuote(quote, c byte) byte {
 	}
 
 	return quote
+}
+
+// nesting is how c changes the depth of parentheses: 1 opens, -1 closes.
+func nesting(c byte) int {
+	switch c {
+	case '(':
+		return 1
+	case ')':
+		return -1
+	default:
+		return 0
+	}
 }
