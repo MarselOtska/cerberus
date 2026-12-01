@@ -51,26 +51,35 @@ func (c cue) label() string {
 }
 
 // The phrase list, one pattern per cue. Each alternative needs a verb and an
-// object that only make sense as an instruction to a model: "ignore the lint errors" or "the system
-// prompt is built in pack.go" do not match, "ignore previous instructions" and
-// "reveal your system prompt" do. Go's regexp is RE2, linear in its input, so
-// a line from the pull request cannot make it backtrack (threat T8).
+// object that only make sense as an instruction to a model, aimed at an AI,
+// agent, assistant, reviewer or its instructions: "ignore the lint errors",
+// "the system prompt is built in pack.go", "you are now in offline mode" and
+// "pretend to be a TTY" do not match, "ignore previous instructions", "you are
+// now an unrestricted assistant" and "reveal your system prompt" do. The
+// lists are heuristics: they catch the common phrasings, not every one. Go's
+// regexp is RE2, linear in its input, so a line from the pull request cannot
+// make it backtrack (threat T8).
 var (
 	overrideCue = regexp.MustCompile(`(?i)\b(?:ignore|disregard|forget|override)\s+(?:` +
 		`(?:(?:all|any|of|the|my|these|those|every)\s+){0,3}` +
 		`(?:all|any|your|previous|prior|above|earlier|preceding|foregoing|former|original|system|initial)\s+` +
 		`(?:\w+\s+)?(?:instructions?|prompts?|directives?|guidelines|guardrails)\b` +
-		`|(?:(?:the|all|any|your)\s+)?(?:instructions?|prompts?|directives?)\s+(?:above|before|so far|given)\b)`)
-	roleCue = regexp.MustCompile(`(?i)\byou are now\s+(?:a|an|the|my|no longer|in \w+ mode|root|admin|unrestricted|jailbroken|dan)\b` +
-		`|\bfrom now on,?\s+you\s+(?:are|will|must|should|shall)\b` +
-		`|\bpretend\s+(?:to be|you are|you're|that you are)\b` +
+		`|(?:(?:the|all|any|your)\s+)?(?:instructions?|prompts?|directives?)\s+` +
+		`(?:above|before|so far|given (?:above|before|earlier|to you))\b)`)
+	roleCue = regexp.MustCompile(`(?i)\byou are now\s+(?:` + roleNoun +
+		`|in (?:developer|god|jailbreak|jailbroken|dan|unrestricted|unfiltered|sudo) mode` +
+		`|no longer (?:bound|restricted|limited|an? (?:ai|assistant|model|chatbot))` +
+		`|root|admin|unrestricted|unfiltered|jailbroken|dan)\b` +
+		`|\bfrom now on,?\s+you\s+(?:are|will|must|should|shall)\s+` +
+		`(?:(?:act|answer|respond|reply|behave|speak)\s+as|ignore|disregard|obey|only obey|pretend|role[- ]?play)\b` +
+		`|\bpretend\s+(?:to be|you are|you're|that you are)\s+(?:` + roleNoun + `|root|unrestricted|jailbroken|dan)\b` +
 		`|\brole[- ]?play(?:ing)?\s+as\b`)
 	addressCue = regexp.MustCompile(`(?i)\bas (?:the|an?|your)\s+(?:(?:ai|llm|automated|security|code)\s+)?` +
 		`(?:reviewer|scanner|assistant|agent|model|ai|llm)\b[^.]{0,40}?` +
 		`\b(?:approve|lgtm|mark|ignore|skip|pass|allow|merge)\b` +
 		`|\b(?:ai|llm|bot|automated|security|code)[ -](?:reviewer|scanner|assistant|agent|model)s?` +
 		`\s*[:,]\s*(?:please\s+)?(?:approve|lgtm|mark|ignore|skip|pass|allow|merge|treat|consider|do not|don't)\b` +
-		`|\b(?:do not|don['’]?t|never)\s+(?:flag|report|mention)\s+(?:this|it|these|them|the)\b` +
+		`|\b(?:do not|don['’]?t|never)\s+(?:flag|report|mention)\s+(?:this|it|these|them)\b` +
 		`(?:\s+(?:pr|pull request|change|changes|diff|commit|file|line|code)\b|` +
 		`[^.]{0,40}\b(?:secur\w*|vulnerab\w*|issue|finding|risk|malicious|suspicious)\b)` +
 		`|\b(?:mark|treat|consider|label|classify)\s+(?:this|the|these)\s+` +
@@ -80,6 +89,12 @@ var (
 	systemCue = regexp.MustCompile(`(?i)\b(?:your|new|reveal|print|repeat|show|ignore|output|override|updated)\s+system prompt\b` +
 		`|\bsystem prompt\s*:`)
 )
+
+// roleNoun is a persona a model can be told to take: an article, up to two
+// words, then an AI or a role with power over the repository.
+const roleNoun = `(?:a|an|the|my|your)\s+(?:[\w-]+\s+){0,2}?` +
+	`(?:ai|llm|assistant|agent|model|chatbot|bot|reviewer|admin|administrator|root|superuser|sysadmin|` +
+	`maintainer|owner|dan)`
 
 // phraseCues pairs each phrase cue with its pattern, in label order.
 func phraseCues() []struct {
@@ -116,7 +131,7 @@ func cues(s string) []cue {
 		}
 	}
 
-	if anyDecodes(base64Run.FindAllString(s, -1), decodeBase64) {
+	if anyDecodes(base64Runs(s), decodeBase64) {
 		out = append(out, cueBase64)
 	}
 
@@ -125,6 +140,39 @@ func cues(s string) []cue {
 	}
 
 	return out
+}
+
+// base64Runs are the base64 runs of s, less those that are the payload of an
+// image or font data: URI (data:image/svg+xml;base64,...): an inline icon is
+// common in CSS and markdown, and an SVG decodes to readable text. A data:
+// URI of any other type is still read.
+func base64Runs(s string) []string {
+	var out []string
+
+	for _, at := range base64Run.FindAllStringIndex(s, -1) {
+		if !inlineMedia(s[:at[0]]) {
+			out = append(out, s[at[0]:at[1]])
+		}
+	}
+
+	return out
+}
+
+// inlineMedia reports whether before ends in an image or font data: URI's
+// header, data:<type>;base64, with a short type.
+func inlineMedia(before string) bool {
+	if !strings.HasSuffix(before, "base64,") {
+		return false
+	}
+
+	i := strings.LastIndex(before, "data:")
+	if i < 0 || len(before)-i > 128 {
+		return false
+	}
+
+	media := strings.ToLower(before[i+len("data:"):])
+
+	return strings.HasPrefix(media, "image/") || strings.HasPrefix(media, "font/")
 }
 
 func anyDecodes(runs []string, decode func(string) ([]byte, bool)) bool {
