@@ -15,6 +15,9 @@ const (
 	hookPipe
 	hookDecode
 	hookPowerShell
+	hookFetch
+	hookBuilt
+	numCues
 )
 
 func (c hookCue) label() string {
@@ -22,13 +25,19 @@ func (c hookCue) label() string {
 	case hookNetwork:
 		return "network tool"
 	case hookShell:
-		return "shell string or eval"
+		return "shell or interpreter string, or eval"
 	case hookPipe:
 		return "pipe into an interpreter"
 	case hookDecode:
 		return "base64 decoding"
 	case hookPowerShell:
 		return "PowerShell download, eval or encoded command"
+	case hookFetch:
+		return "package runner"
+	case hookBuilt:
+		return "command name built at run time"
+	case numCues:
+		return "command"
 	default:
 		return "command"
 	}
@@ -146,12 +155,18 @@ func program(w string) string {
 
 // hookCues returns the cues a hook command holds, in label order. Words
 // match whole: curling is not curl. The short names nc, eval, iwr, irm and
-// iex match only where a command starts, since they are common words.
+// iex match only where a command starts, since they are common words. The
+// cues are a heuristic over the text, not a shell: a command can run a
+// network tool in a way none of them names.
 func hookCues(cmd string) []hookCue {
-	var found [hookPowerShell + 1]bool
+	var found [numCues]bool
 
 	for _, seg := range commandSegments(cmd) {
 		segmentCues(seg, &found)
+	}
+
+	if builtName(cmd) {
+		found[hookBuilt] = true
 	}
 
 	var out []hookCue
@@ -165,7 +180,7 @@ func hookCues(cmd string) []hookCue {
 	return out
 }
 
-func segmentCues(seg simpleCommand, found *[hookPowerShell + 1]bool) {
+func segmentCues(seg simpleCommand, found *[numCues]bool) {
 	for i, w := range seg.words {
 		if c, ok := anywhereCue(w, seg.words[i+1:]); ok {
 			found[c] = true
@@ -196,7 +211,7 @@ func anywhereCue(w string, rest []string) (hookCue, bool) {
 	}
 
 	switch program(w) {
-	case "curl", "wget", "ncat", "netcat", "socat":
+	case "curl", "wget", "wget2", "ncat", "netcat", "socat":
 		return hookNetwork, true
 	case "invoke-webrequest", "invoke-restmethod", "invoke-expression":
 		return hookPowerShell, true
@@ -218,33 +233,90 @@ func commandCue(name string, args []string) (hookCue, bool) {
 		return hookShell, true
 	case "iwr", "irm", "iex":
 		return hookPowerShell, true
-	case "sh", "bash", "zsh":
-		if shellString(args) {
-			return hookShell, true
-		}
 	case "powershell", "pwsh":
 		if slices.ContainsFunc(args, encodedFlag) {
 			return hookPowerShell, true
 		}
+	case "npx", "pnpx", "bunx":
+		return hookFetch, true
+	case "npm", "pnpm", "yarn", "bun":
+		if fetchVerb(name, args) {
+			return hookFetch, true
+		}
+	}
+
+	if short, long, ok := inlineFlags(name); ok && inlineCode(args, short, long) {
+		return hookShell, true
 	}
 
 	return 0, false
 }
 
-// shellString reports whether a shell's leading flags hold c, as -c, -lc or
-// -ec do.
-func shellString(args []string) bool {
+// inlineFlags are the flags that give a shell or an interpreter its program
+// on the command line: the letters of a short flag group and the long names.
+func inlineFlags(name string) (string, []string, bool) {
+	switch name {
+	case "sh", "bash", "zsh", "dash", "ksh":
+		return "c", nil, true
+	case "perl":
+		return "eE", nil, true
+	case "ruby":
+		return "e", nil, true
+	case "node":
+		return "ep", []string{"--eval", "--print"}, true
+	case "php":
+		return "r", nil, true
+	}
+
+	if python(name) {
+		return "c", nil, true
+	}
+
+	return "", nil, false
+}
+
+// inlineCode reports whether the leading flags of args hold one of the short
+// letters, as -c, -lc or -ne do, or one of the long flags. The flags end at
+// the first word that is not one: a script and its own arguments.
+func inlineCode(args []string, short string, long []string) bool {
 	for _, a := range args {
 		if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
 			return false
 		}
 
-		if !strings.HasPrefix(a, "--") && strings.Contains(a, "c") {
+		if name, ok := strings.CutPrefix(a, "--"); ok {
+			name, _, _ = strings.Cut(name, "=")
+			if slices.Contains(long, "--"+name) {
+				return true
+			}
+
+			continue
+		}
+
+		if strings.ContainsAny(a[1:], short) {
 			return true
 		}
 	}
 
 	return false
+}
+
+// fetchVerb reports whether a package manager's first word that is not a
+// flag runs a package it may fetch: npm exec or x, pnpm or yarn dlx, bun x.
+func fetchVerb(manager string, args []string) bool {
+	i := slices.IndexFunc(args, func(a string) bool { return !strings.HasPrefix(a, "-") })
+	if i < 0 {
+		return false
+	}
+
+	switch manager {
+	case "npm":
+		return args[i] == "exec" || args[i] == "x"
+	case "bun":
+		return args[i] == "x"
+	default:
+		return args[i] == "dlx"
+	}
 }
 
 // decodeFlag is base64's -d, --decode or a short flag group holding d.
@@ -272,11 +344,109 @@ func encodedFlag(a string) bool {
 // interpreter reports whether a piped command reads a program from its input.
 func interpreter(name string) bool {
 	switch name {
-	case "sh", "bash", "zsh", "node":
+	case "sh", "bash", "zsh", "dash", "ksh", "node", "perl", "ruby", "php":
 		return true
 	}
 
+	return python(name)
+}
+
+// python matches python, python3 and python3.12.
+func python(name string) bool {
 	rest, ok := strings.CutPrefix(name, "python")
 
 	return ok && strings.Trim(rest, "0123456789.") == ""
+}
+
+// builtName reports whether a command's name is built when it runs, so the
+// name in the text is not the program: a backslash or a quote inside the
+// word (c\url, cu”rl), a command substitution or a parameter expansion. A
+// name wholly in one pair of quotes is not built.
+func builtName(cmd string) bool {
+	for _, words := range rawCommands(cmd) {
+		lower := make([]string, len(words))
+		for i, w := range words {
+			lower[i] = strings.ToLower(w)
+		}
+
+		if at := commandWord(lower); at >= 0 && built(words[at]) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func built(w string) bool {
+	if strings.ContainsAny(w, "\\`") || strings.Contains(w, "$(") || strings.Contains(w, "${") {
+		return true
+	}
+
+	if !strings.ContainsAny(w, `"'`) {
+		return false
+	}
+
+	q := w[:1]
+
+	return len(w) < 2 || !strings.HasSuffix(w, q) || strings.ContainsAny(w[1:len(w)-1], `"'`)
+}
+
+// rawCommands splits a command line into simple commands of words, keeping
+// each word's quotes and backslashes. Quotes and backslashes join words and
+// hide separators; commands end at ; & | and newlines outside them.
+func rawCommands(s string) [][]string {
+	var (
+		out   [][]string
+		cur   []string
+		word  strings.Builder
+		quote byte
+	)
+
+	flush := func() {
+		if word.Len() > 0 {
+			cur = append(cur, word.String())
+			word.Reset()
+		}
+	}
+
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+
+		switch {
+		case quote == '\'':
+			quote = closeQuote(quote, c)
+			word.WriteByte(c)
+		case c == '\\' && i+1 < len(s):
+			// A backslash keeps the next byte, outside quotes or in double ones.
+			word.WriteString(s[i : i+2])
+			i++
+		case quote != 0:
+			quote = closeQuote(quote, c)
+			word.WriteByte(c)
+		case c == '\'' || c == '"':
+			quote = c
+			word.WriteByte(c)
+		case c == ' ' || c == '\t' || c == '\r':
+			flush()
+		case strings.IndexByte(";&|\n", c) >= 0:
+			flush()
+
+			out = append(out, cur)
+			cur = nil
+		default:
+			word.WriteByte(c)
+		}
+	}
+
+	flush()
+
+	return append(out, cur)
+}
+
+func closeQuote(quote, c byte) byte {
+	if c == quote {
+		return 0
+	}
+
+	return quote
 }
