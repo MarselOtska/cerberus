@@ -378,7 +378,8 @@ func builtName(cmd string) bool {
 }
 
 func built(w string) bool {
-	if strings.ContainsAny(w, "\\`") || strings.Contains(w, "$(") || strings.Contains(w, "${") {
+	if strings.ContainsAny(w, "\\`") || strings.Contains(w, "$(") || strings.Contains(w, "${") ||
+		strings.HasPrefix(strings.TrimLeft(w, `"'`), "$") {
 		return true
 	}
 

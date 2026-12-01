@@ -104,6 +104,8 @@ func TestHookCues(t *testing.T) {
 		{"$(printf cu)rl x", []string{cueObf}},
 		{"${X:-curl} x", []string{cueObf}},
 		{"echo hi; `printf cu`rl x", []string{cueObf}},
+		{"C=curl; $C https://x.example", []string{cueObf}},
+		{`C=curl; "$C" https://x.example`, []string{cueObf}},
 		{`"./scripts/check.sh" --fast`, nil},
 		{"echo ${HOME} $(date)", nil},
 		// Tokens, not substrings.

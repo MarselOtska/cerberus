@@ -672,12 +672,13 @@ var (
 )
 
 // unpinnedLaunch returns the package spec of a launcher command (npx, npm
-// exec or x, pnpm or yarn dlx, bunx or bun x, uvx, pipx run) or the image of
-// docker or podman run, and whether it lacks an exact version or a digest.
-// npx is reported with or without -y: npm assumes --yes when stdin is not a
-// TTY, as for a server an agent starts. The command may hold its arguments
-// ("npx -y pkg"), and cmd /c or a shell's -c string is read through. A local
-// path is not a package.
+// exec or x, pnpm or yarn dlx, bunx or bun x, uvx, uv tool run, uv run
+// --with, pipx run, deno run npm: or jsr:) or the image of docker or podman
+// run, and whether it lacks an exact version or a digest. npx is reported
+// with or without -y: npm assumes --yes when stdin is not a TTY, as for a
+// server an agent starts. The command may hold its arguments ("npx -y pkg"),
+// and cmd /c, a shell's -c string, PowerShell's -Command and env are read
+// through. A local path is not a package.
 func unpinnedLaunch(command string, args []string) (string, bool) {
 	return launch(append(strings.Fields(command), args...), 0)
 }
@@ -704,9 +705,16 @@ func launch(toks []string, depth int) (string, bool) {
 	return spec, !pinned(spec)
 }
 
-// unwrap is the command cmd /c, cmd /k or a shell's -c runs, split into
-// words with their quotes trimmed.
+// unwrap is the command cmd /c, cmd /k, a shell's -c, PowerShell's -Command
+// or env runs, split into words with their quotes trimmed.
 func unwrap(prog string, rest []string) ([]string, bool) {
+	switch prog {
+	case "env":
+		return envCommand(rest)
+	case "powershell", "pwsh":
+		return psCommand(rest)
+	}
+
 	if len(rest) < 2 {
 		return nil, false
 	}
@@ -724,12 +732,51 @@ func unwrap(prog string, rest []string) ([]string, bool) {
 		return nil, false
 	}
 
-	words := strings.Fields(strings.Join(rest[1:], " "))
+	return splitWords(rest[1:]), true
+}
+
+// splitWords splits joined arguments into words with their quotes trimmed.
+func splitWords(args []string) []string {
+	words := strings.Fields(strings.Join(args, " "))
 	for i, w := range words {
 		words[i] = strings.Trim(w, `'"`)
 	}
 
-	return words, true
+	return words
+}
+
+// envCommand is the command env runs: the words after its flags and
+// NAME=value settings. -u, -C and their long forms take a value; -S splits
+// its value into the command.
+func envCommand(rest []string) ([]string, bool) {
+	for i := 0; i < len(rest); i++ {
+		a := rest[i]
+
+		switch {
+		case a == "-S" || a == "--split-string":
+			return splitWords(rest[i+1:]), i+1 < len(rest)
+		case a == "-u" || a == "--unset" || a == "-C" || a == "--chdir":
+			i++
+		case strings.HasPrefix(a, "-") || strings.Contains(a, "="):
+		default:
+			return rest[i:], true
+		}
+	}
+
+	return nil, false
+}
+
+// psCommand is the command PowerShell's -Command (or a prefix of it, -c)
+// runs.
+func psCommand(rest []string) ([]string, bool) {
+	for i, a := range rest {
+		f := strings.ToLower(strings.TrimLeft(a, "-/"))
+		if f != "" && f != a && len(f) <= len("command") && "command"[:len(f)] == f {
+			return splitWords(rest[i+1:]), i+1 < len(rest)
+		}
+	}
+
+	return nil, false
 }
 
 // launchSpec is the package or image a launcher runs and the test of whether
@@ -743,11 +790,12 @@ func launchSpec(prog string, rest []string) (string, func(string) bool) {
 	case "bunx", "pnpx":
 		return packageArg(rest, npmPackage, nil), npmPinned
 	case "npm", "pnpm", "yarn", "bun":
-		if len(rest) == 0 || !fetchVerb(prog, rest[:1]) {
+		i := slices.IndexFunc(rest, func(a string) bool { return !strings.HasPrefix(a, "-") })
+		if i < 0 || !fetchVerb(prog, rest) {
 			return "", nil
 		}
 
-		return packageArg(rest[1:], npmPackage, []string{"-c", "--call"}), npmPinned
+		return packageArg(rest[i+1:], npmPackage, []string{"-c", "--call"}), npmPinned
 	case "uvx":
 		return packageArg(rest, []string{"--from"}, []string{"--with", "--python", "-p", "--index-url"}), pyPinned
 	case "pipx":
@@ -756,11 +804,58 @@ func launchSpec(prog string, rest []string) (string, func(string) bool) {
 		}
 
 		return packageArg(rest[1:], []string{"--spec"}, []string{"--python", "--pip-args"}), pyPinned
+	case "uv":
+		return uvSpec(rest)
+	case "deno":
+		return denoSpec(rest)
 	case "docker", "podman":
 		return containerImage(rest), digestPinned
 	default:
 		return "", nil
 	}
+}
+
+// uvSpec is the package uv tool run fetches, or the first package uv run
+// --with adds; nil for any other uv command.
+func uvSpec(rest []string) (string, func(string) bool) {
+	switch {
+	case len(rest) > 1 && rest[0] == "tool" && rest[1] == "run":
+		return packageArg(rest[2:], []string{"--from"}, []string{"--with", "--python", "-p", "--index-url"}), pyPinned
+	case len(rest) > 0 && rest[0] == "run":
+		return flagValue(rest[1:], "--with"), pyPinned
+	default:
+		return "", nil
+	}
+}
+
+// flagValue is the value of the first flag, as --flag value or --flag=value;
+// "" when no argument is the flag.
+func flagValue(args []string, flag string) string {
+	for i, a := range args {
+		if v, ok := strings.CutPrefix(a, flag+"="); ok {
+			return v
+		}
+
+		if a == flag && i+1 < len(args) {
+			return args[i+1]
+		}
+	}
+
+	return ""
+}
+
+// denoSpec is the npm: or jsr: package deno run runs; nil for a script.
+func denoSpec(rest []string) (string, func(string) bool) {
+	if len(rest) == 0 || rest[0] != "run" {
+		return "", nil
+	}
+
+	spec := packageArg(rest[1:], nil, []string{"--config", "-c", "--import-map", "--lock", "--cert", "--env-file"})
+	if !strings.HasPrefix(spec, "npm:") && !strings.HasPrefix(spec, "jsr:") {
+		return "", nil
+	}
+
+	return spec, func(s string) bool { return npmPinned(s[len("npm:"):]) }
 }
 
 // containerImage is the image of docker run or docker container run: the

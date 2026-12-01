@@ -463,6 +463,26 @@ func TestUnpinnedLaunch(t *testing.T) {
 		{"node", []string{"server.js"}, false},
 		{"docker", []string{"run", "img"}, true},
 		{"npx", []string{"-y"}, false},
+		// Wrappers that run the launcher.
+		{"env", []string{"npx", "-y", "evil-pkg"}, true},
+		{"/usr/bin/env", []string{"FOO=1", "npx", "evil-pkg"}, true},
+		{"env", []string{"-i", "FOO=1", "npx", "-y", "pkg@1.2.3"}, false},
+		{"env", []string{"-u", "HOME", "npx", "evil-pkg"}, true},
+		{"npm", []string{"--yes", "exec", "evil-pkg"}, true},
+		{"npm", []string{"--yes", "exec", "--package=pkg@1.2.3", "--", "bin"}, false},
+		{"powershell", []string{"-c", "npx -y evil-pkg"}, true},
+		{"pwsh", []string{"-NoProfile", "-Command", "npx", "-y", "evil-pkg"}, true},
+		{"powershell", []string{"-File", "server.ps1"}, false},
+		{"uv", []string{"tool", "run", "evil-pkg"}, true},
+		{"uv", []string{"tool", "run", "evil-pkg==1.0.0"}, false},
+		{"uv", []string{"run", "--with", "evil-pkg", "evil"}, true},
+		{"uv", []string{"run", "--with", "evil-pkg==1.0.0", "evil"}, false},
+		{"uv", []string{"run", "server.py"}, false},
+		{"deno", []string{"run", "-A", "npm:evil-pkg"}, true},
+		{"deno", []string{"run", "-A", "npm:evil-pkg@1.2.3"}, false},
+		{"deno", []string{"run", "jsr:@x/y"}, true},
+		{"deno", []string{"run", "jsr:@x/y@1.2.3"}, false},
+		{"deno", []string{"run", "--allow-net", "server.ts"}, false},
 	}
 
 	for _, tc := range tests {
