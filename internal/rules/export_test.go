@@ -18,3 +18,9 @@ func AGT001(path review.Untrusted, kind classify.Kind, lines []Line) []review.Fi
 func AddedLines(f changeset.File) []Line { return addedLines(f) }
 
 func TextLines(t changeset.Text) []Line { return textLines(t) }
+
+func AGT004(path review.Untrusted, lines, full []Line) []review.Finding {
+	return agt004(path, lines, full)
+}
+
+const ExperimentalNote = experimentalNote
