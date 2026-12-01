@@ -237,6 +237,11 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 		return replayInput{}, fmt.Errorf("%s: %w", fileMeta, err)
 	}
 
+	allow, err := decodeAllowRemoteMCP(meta.AllowRemoteMCP)
+	if err != nil {
+		return replayInput{}, fmt.Errorf("%s: %w", fileMeta, err)
+	}
+
 	texts, err := decodeCommits(commitsJSON)
 	if err != nil {
 		return replayInput{}, fmt.Errorf("%s: %w", fileCommits, err)
@@ -256,7 +261,7 @@ func decodeTrace(metaJSON, diff, commitsJSON, readsJSON []byte) (replayInput, er
 		return replayInput{}, fmt.Errorf("%s: %w", fileDiff, err)
 	}
 
-	in := rules.Input{Diff: parsed, Text: texts, Base: base, Head: head, Fork: meta.Fork}
+	in := rules.Input{Diff: parsed, Text: texts, Base: base, Head: head, Fork: meta.Fork, AllowRemoteMCP: allow}
 
 	return replayInput{in: in, failOn: failOn, suppressions: sup, head: meta.Head, base: meta.Base}, nil
 }

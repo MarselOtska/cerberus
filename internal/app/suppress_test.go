@@ -181,6 +181,7 @@ func TestDecodeTraceSuppressions(t *testing.T) {
 			_, diff, commits, reads := validTrace()
 			meta := mustJSON(traceMeta{
 				Format: traceFormat, Cerberus: "test", Base: oid, Head: oid, FailOn: "high", Fork: false, Suppressions: tc.sup,
+				AllowRemoteMCP: traceAllowRemoteMCP(nil),
 			})
 
 			_, err := decodeTrace(meta, diff, commits, reads)
@@ -197,10 +198,13 @@ func TestDecodeTraceSuppressions(t *testing.T) {
 func TestSuppressRuleIDs(t *testing.T) {
 	t.Parallel()
 
-	agt := map[string]bool{rules.AGT001ID: true, rules.AGT002ID: true, rules.AGT003ID: true}
+	agt := map[string]bool{
+		rules.AGT001ID: true, rules.AGT002ID: true, rules.AGT003ID: true,
+		rules.AGT004ID: true, rules.AGT005ID: true,
+	}
 
 	ids := []string{
-		rules.AGT001ID, rules.AGT002ID, rules.AGT003ID, "AGT-999", "AGT-01", "AGT-0001",
+		rules.AGT001ID, rules.AGT002ID, rules.AGT003ID, rules.AGT004ID, rules.AGT005ID, "AGT-999", "AGT-01", "AGT-0001",
 		"deps/no-lockfile", "deps/unsupported", "deps/other",
 		"osv/GHSA-abcd-1234", "osv/" + strings.Repeat("A", 64), "osv/" + strings.Repeat("A", 65), "osv/a_b",
 		"zizmor/unpinned-uses", "actionlint/expression", "gitleaks/aws-access-token",

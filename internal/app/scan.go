@@ -195,7 +195,7 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 		failOn = opt.FailOn
 	}
 
-	in := rules.Input{Diff: parsed, Text: texts, Base: trees.base, Head: trees.head, Fork: opt.Fork}
+	in := rules.Input{Diff: parsed, Text: texts, Base: trees.base, Head: trees.head, Fork: opt.Fork, AllowRemoteMCP: cfg.AllowRemoteMCP}
 
 	var log *readLog
 	if opt.Trace != "" {
@@ -240,7 +240,8 @@ func collect(ctx context.Context, repo *gitrepo.Repo, baseOID, headOID string, o
 			Format: traceFormat, Cerberus: Version(), Base: baseOID, Head: headOID,
 			// The threshold the scan used, flag or config, so replay needs neither.
 			FailOn: failOnName(failOn), Fork: opt.Fork,
-			Suppressions: traceSuppressions(cfg.Suppressions),
+			Suppressions:   traceSuppressions(cfg.Suppressions),
+			AllowRemoteMCP: traceAllowRemoteMCP(cfg.AllowRemoteMCP),
 		},
 		diff:       diff,
 		commits:    commits,
