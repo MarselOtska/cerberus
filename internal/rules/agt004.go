@@ -191,7 +191,12 @@ func agt004(path review.Untrusted, lines, full []textLine) []review.Finding {
 		blocks = hiddenBlocks(lines, full)
 	}
 
-	var out []review.Finding
+	var (
+		out   []review.Finding
+		found []int // lines with a finding, in order
+	)
+
+	cover := newCoverage(blocks)
 
 	for _, l := range lines {
 		cs := cues(l.Text.Raw())
@@ -199,19 +204,21 @@ func agt004(path review.Untrusted, lines, full []textLine) []review.Finding {
 			continue
 		}
 
-		out = append(out, agt004Finding(path, l.N, l.Text, cs, coverOf(blocks, l.N)))
+		out = append(out, agt004Finding(path, l.N, l.Text, cs, cover.at(l.N)))
+		found = append(found, l.N)
 	}
 
+	var joinedAt []int // first lines of block findings, in order
+
 	for _, b := range blocks {
-		if b.line.N == b.last || slices.ContainsFunc(out, func(f review.Finding) bool {
-			return f.Line >= b.line.N && f.Line <= b.last
-		}) {
+		if b.line.N == b.last || anyIn(found, b.line.N, b.last) || anyIn(joinedAt, b.line.N, b.last) {
 			continue
 		}
 
 		joined := strings.ReplaceAll(b.evidence.Raw(), "\n", " ")
 		if cs := cues(joined); len(cs) > 0 {
 			out = append(out, agt004Finding(path, b.line.N, b.evidence, cs, &b))
+			joinedAt = append(joinedAt, b.line.N)
 		}
 	}
 
@@ -297,16 +304,42 @@ func detailsBlocks(doc []textLine) []hit {
 	return out
 }
 
-// coverOf is the block of the lowest category that holds line n, or nil.
-func coverOf(blocks []hit, n int) *hit {
-	var best *hit
+// anyIn reports whether the sorted ns hold a number in [from, to].
+func anyIn(ns []int, from, to int) bool {
+	i, _ := slices.BinarySearch(ns, from)
 
-	for i := range blocks {
-		b := &blocks[i]
-		if n >= b.line.N && n <= b.last && (best == nil || b.cat < best.cat) {
-			best = b
+	return i < len(ns) && ns[i] <= to
+}
+
+// coverage answers, for lines asked in increasing order, which hidden block
+// of the lowest category holds the line. It reads the blocks, sorted by first
+// line, once: per category it keeps the started block that reaches furthest,
+// so a call costs the number of categories, not the number of blocks.
+type coverage struct {
+	blocks []hit
+	next   int
+	reach  [catAlt + 1]*hit
+}
+
+func newCoverage(blocks []hit) *coverage {
+	return &coverage{blocks: blocks, next: 0, reach: [catAlt + 1]*hit{}}
+}
+
+// at is the block of the lowest category that holds line n, or nil; n must
+// not be lower than on the call before.
+func (c *coverage) at(n int) *hit {
+	for ; c.next < len(c.blocks) && c.blocks[c.next].line.N <= n; c.next++ {
+		b := &c.blocks[c.next]
+		if r := c.reach[b.cat]; r == nil || b.last > r.last {
+			c.reach[b.cat] = b
 		}
 	}
 
-	return best
+	for _, r := range c.reach {
+		if r != nil && r.last >= n {
+			return r
+		}
+	}
+
+	return nil
 }

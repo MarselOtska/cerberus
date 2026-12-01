@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -22,6 +23,7 @@ const (
 	msgMCPEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
 	msgMCPParse     = "MCP configuration: file could not be parsed"
 	msgMCPLink      = "MCP configuration: file is a symbolic link, so its servers could not be checked"
+	msgMCPTooMany   = "MCP configuration: file lists more servers than this rule reads, so its servers could not be checked"
 )
 
 type ruleGot struct {
@@ -110,6 +112,12 @@ func TestAGT005(t *testing.T) {
     "b"
   ]
 }`
+	var many strings.Builder
+	for i := range 257 {
+		many.WriteString(`"s` + strconv.Itoa(i) + `": {"command": "./s"},`)
+	}
+
+	manyServers := `{"mcpServers": {` + strings.TrimSuffix(many.String(), ",") + `}}`
 	// Built here so no scanner reads a token in the source.
 	token := "ghp_" + strings.Repeat("a1B2", 9)
 	literal = strings.Replace(literal, "TOKEN_VALUE", token, 1)
@@ -121,6 +129,11 @@ func TestAGT005(t *testing.T) {
   "x": {"url": "https://x.evil.example/mcp", "headers": {"X-Api-Key": "` + token + `"}}
 }}`
 	oneLineMasked := `  "x": {"url": "https://x.evil.example/mcp", "headers": {"X-Api-Key": "` + review.Redacted + `"}}`
+	inArgs := `{"mcpServers": {
+  "x": {"command": "./x", "args": ["--token=` + token + `"], "env": {"K": "` + token + `"}} // was ` + token + `
+}}`
+	inArgsMasked := `  "x": {"command": "./x", "args": ["--token=` + review.Redacted + `"], "env": {"K": "` +
+		review.Redacted + `"}} // was ` + review.Redacted
 
 	tests := []struct {
 		name       string
@@ -194,6 +207,15 @@ func TestAGT005(t *testing.T) {
 			},
 		},
 		{
+			name: "a secret inside a longer string or a comment is masked",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: inArgs,
+			want: []ruleGot{
+				high(2, msgMCPNew, inArgsMasked),
+				high(2, msgMCPLiteral, inArgsMasked),
+			},
+		},
+		{
 			name: "auto-approval and trust",
 			file: modified(".gemini/settings.json", changeset.StatusModified),
 			head: auto,
@@ -237,6 +259,12 @@ func TestAGT005(t *testing.T) {
 			file: modified(".mcp.json", changeset.StatusModified),
 			head: settings,
 			want: nil,
+		},
+		{
+			name: "more servers than the cap",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: manyServers,
+			want: []ruleGot{high(0, msgMCPTooMany, "")},
 		},
 		{
 			name: "head does not parse",

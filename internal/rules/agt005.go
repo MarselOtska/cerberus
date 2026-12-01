@@ -28,6 +28,7 @@ const (
 	mcpAuto      = "MCP configuration: tools approved without a prompt"
 	mcpEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
 	mcpEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
+	mcpTooMany   = "MCP configuration: file lists more servers than this rule reads, so its servers could not be checked"
 	mcpParse     = "MCP configuration: file could not be parsed"
 	mcpLink      = "MCP configuration: file is a symbolic link, so its servers could not be checked"
 )
@@ -36,6 +37,10 @@ const (
 // settings file is a few kilobytes; a larger one is reported as unparsed
 // rather than decoded.
 const maxJSONBytes = 1 << 20
+
+// maxServers caps the servers read from one file; past it the file is one
+// finding instead of a scan.
+const maxServers = 256
 
 // mcpFile is a file that configures MCP servers: the key that holds them, and
 // whether it is a Claude settings file, where enableAllProjectMcpServers
@@ -105,17 +110,16 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 	lines := splitLines(content)
 
 	var out []review.Finding
-
-	if m.claude && doc["enableAllProjectMcpServers"] == true && baseDoc["enableAllProjectMcpServers"] != true {
-		at, _ := findText(lines, 0, 0, `"enableAllProjectMcpServers"`)
-		out = append(out, citeFinding(AGT005ID, mcpEnableAll, f.Path(), lines, at, at))
-	}
-
 	if m.claude {
-		out = append(out, enabledFindings(f.Path(), doc, baseDoc, lines)...)
+		out = claudeFindings(f.Path(), doc, baseDoc, lines)
 	}
 
-	keyAt, keyCol := findText(lines, 0, 0, quoted(m.key))
+	if len(servers) > maxServers {
+		return append(out, unparsed(AGT005ID, mcpTooMany, f))
+	}
+
+	pos := memberPositions(content, m.key)
+	strs := stringLines(lines)
 
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		was, had := baseServers[name]
@@ -123,12 +127,31 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 			continue
 		}
 
-		s := server{name: name, value: servers[name], lines: lines, at: -1, col: 0, secrets: serverSecrets(servers[name])}
-		s.at, s.col = findText(lines, max(keyAt, 0), keyCol, quoted(name))
+		s := server{
+			name: name, value: servers[name], lines: lines, strs: strs,
+			at: -1, col: 0, end: -1, secrets: serverSecrets(servers[name]),
+		}
+		if p, ok := pos[name]; ok {
+			s.at, s.col, s.end = p.at, p.col, p.end
+		}
+
 		out = append(out, s.findings(f.Path(), had, allow)...)
 	}
 
 	return out
+}
+
+// claudeFindings are the Claude Code settings that start project servers
+// without a prompt: enableAllProjectMcpServers and enabledMcpjsonServers.
+func claudeFindings(p review.Untrusted, doc, baseDoc map[string]any, lines []textLine) []review.Finding {
+	var out []review.Finding
+
+	if doc["enableAllProjectMcpServers"] == true && baseDoc["enableAllProjectMcpServers"] != true {
+		at, _ := findText(lines, 0, 0, `"enableAllProjectMcpServers"`)
+		out = append(out, citeFinding(AGT005ID, mcpEnableAll, p, lines, at, at))
+	}
+
+	return append(out, enabledFindings(p, doc, baseDoc, lines)...)
 }
 
 // enabledFindings reports each name enabledMcpjsonServers adds: Claude Code
@@ -166,8 +189,11 @@ type server struct {
 	name  string
 	value any
 	lines []textLine
-	at    int // index of the line holding the name, or -1
-	col   int // byte offset just past the name on that line
+	// strs indexes the lines of each JSON string as written, quotes included.
+	strs map[string][]int
+	at   int // index of the line holding the name, or -1
+	col  int // byte offset just past the name on that line
+	end  int // index of the line the server's value ends on, or -1
 	// secrets are the env and headers values that are literal secrets.
 	secrets map[string]bool
 }
@@ -225,12 +251,14 @@ func (s server) findings(p review.Untrusted, changed bool, allow []string) []rev
 }
 
 // cite builds a finding quoting one line of the server: the first line from
-// its name on that holds needle, or the name's line when needle is empty or
-// not found. Every secret-looking string on that line is masked.
+// its name to the end of its value that holds needle, or the name's line when
+// needle is empty or not found. A quoted needle is looked up in the string
+// index, so citing every key of a large env block stays linear. Every
+// secret-looking string on that line is masked.
 func (s server) cite(p review.Untrusted, msg, needle string) review.Finding {
 	line := s.at
 	if s.at >= 0 && needle != "" {
-		if i, _ := findText(s.lines, s.at, s.col, needle); i >= 0 {
+		if i := s.find(needle); i >= 0 {
 			line = i
 		}
 	}
@@ -241,24 +269,84 @@ func (s server) cite(p review.Untrusted, msg, needle string) review.Finding {
 	return f
 }
 
-// mask hides every JSON string on a cited line whose decoded value is a
-// literal secret of the server or has a token's shape. It reads the text as
-// written, so a secret written with escapes (\u0067hp_...) is hidden too.
-func (s server) mask(ev review.Untrusted) review.Untrusted {
-	var hide []review.Untrusted
+// find is the index of the first line of the server holding needle, past the
+// name on the name's line; -1 when none does.
+func (s server) find(needle string) int {
+	at, ok := s.strs[needle]
+	if !ok || !strings.HasPrefix(needle, `"`) {
+		i, _ := findTextTo(s.lines, s.at, s.col, s.end, needle)
 
-	for _, raw := range jsonStrings(ev.Raw()) {
-		var v string
-		if json.Unmarshal([]byte(`"`+raw+`"`), &v) == nil && (s.secrets[v] || literalSecret("", v)) {
-			hide = append(hide, review.NewUntrusted(raw))
+		return i
+	}
+
+	i := firstFrom(at, s.at)
+	if i == s.at {
+		if j, _ := findTextTo(s.lines, s.at, s.col, s.at, needle); j < 0 {
+			i = firstFrom(at, s.at+1)
 		}
 	}
 
-	for v := range s.secrets {
-		hide = append(hide, review.NewUntrusted(v), review.NewUntrusted(bare(v)))
+	if i < 0 || (s.end >= 0 && i > s.end) {
+		return -1
+	}
+
+	return i
+}
+
+// mask hides every JSON string on a cited line whose decoded value is a
+// literal secret of the server or has a token's shape, and every such secret
+// inside a longer string (--token=...) or bare in a comment. It reads the text as written, so a
+// secret written with escapes (\u0067hp_...) is hidden too. The line is read
+// as written and with comments blanked, so a quote in a comment cannot shift
+// which text is a string. The work is linear in the line, not in the secrets.
+func (s server) mask(ev review.Untrusted) review.Untrusted {
+	text := ev.Raw()
+	hide := s.lineSecrets(text)
+	hide = append(hide, s.lineSecrets(string(stripJSONC([]byte(text))))...)
+
+	for _, part := range strings.FieldsFunc(text, valueSep) {
+		if s.secret(part) {
+			hide = append(hide, review.NewUntrusted(part))
+		}
 	}
 
 	return ev.Mask(hide)
+}
+
+// lineSecrets are the texts to hide in the strings of one line: a whole
+// string, as written, whose value is a secret, or a secret inside a string's
+// value.
+func (s server) lineSecrets(line string) []review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, raw := range jsonStrings(line) {
+		var v string
+		if json.Unmarshal([]byte(`"`+raw+`"`), &v) != nil {
+			continue
+		}
+
+		if s.secret(v) {
+			hide = append(hide, review.NewUntrusted(raw))
+
+			continue
+		}
+
+		for _, part := range strings.FieldsFunc(v, valueSep) {
+			if s.secret(part) {
+				hide = append(hide, review.NewUntrusted(part), review.NewUntrusted(bare(part)))
+			}
+		}
+	}
+
+	return hide
+}
+
+func (s server) secret(v string) bool { return s.secrets[v] || literalSecret("", v) }
+
+// valueSep splits a string into the values it may carry: flag=value,
+// key:value, a query, a list or words; a quote ends a value on a raw line.
+func valueSep(r rune) bool {
+	return strings.ContainsRune("=:,;&? \t\"", r)
 }
 
 // jsonStrings are the contents, as written, of the double-quoted strings in

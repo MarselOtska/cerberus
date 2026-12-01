@@ -293,30 +293,28 @@ func readHooks(src hookSource, content review.Untrusted, lines []textLine) ([]ho
 		return nil, readUnparsed
 	}
 
+	idx := stringLines(lines)
 	for i := range raw {
-		raw[i].at, raw[i].to = jsonSpan(lines, raw[i])
+		raw[i].at, raw[i].to = jsonSpan(idx, raw[i])
 	}
 
 	return raw, readOK
 }
 
-// jsonSpan finds a command in the head lines: its text as a JSON string, or
-// for an array form the lines from its first to its last element.
-func jsonSpan(lines []textLine, c hookCmd) (int, int) {
+// jsonSpan finds a command in the head lines through the file's string
+// index: its text as a JSON string, or for an array form the lines from its
+// first to its last element.
+func jsonSpan(idx map[string][]int, c hookCmd) (int, int) {
 	if len(c.elems) == 0 {
-		at, _ := findText(lines, 0, 0, quoted(c.text))
-
-		return at, -1
+		return firstFrom(idx[quoted(c.text)], 0), -1
 	}
 
-	at, col := findText(lines, 0, 0, quoted(c.elems[0]))
+	at := firstFrom(idx[quoted(c.elems[0])], 0)
 	if at < 0 {
 		return -1, -1
 	}
 
-	to, _ := findText(lines, at, col, quoted(c.elems[len(c.elems)-1]))
-
-	return at, max(to, at)
+	return at, max(firstFrom(idx[quoted(c.elems[len(c.elems)-1])], at), at)
 }
 
 // claudeHooks reads hooks.<event>[].hooks[].command of Claude Code settings,
