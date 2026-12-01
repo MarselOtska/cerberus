@@ -1,6 +1,7 @@
 package rules
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/base64"
 	"encoding/hex"
@@ -143,36 +144,66 @@ func cues(s string) []cue {
 }
 
 // base64Runs are the base64 runs of s, less those that are the payload of an
-// image or font data: URI (data:image/svg+xml;base64,...): an inline icon is
-// common in CSS and markdown, and an SVG decodes to readable text. A data:
-// URI of any other type is still read.
+// image or font data: URI and decode to the file the URI declares: an inline
+// icon is common in CSS and markdown. A payload that does not start with its
+// type's file signature, an SVG (which is text) and a data: URI of any other
+// type are still read.
 func base64Runs(s string) []string {
 	var out []string
 
 	for _, at := range base64Run.FindAllStringIndex(s, -1) {
-		if !inlineMedia(s[:at[0]]) {
-			out = append(out, s[at[0]:at[1]])
+		run := s[at[0]:at[1]]
+		if !inlineMedia(s[:at[0]], run) {
+			out = append(out, run)
 		}
 	}
 
 	return out
 }
 
-// inlineMedia reports whether before ends in an image or font data: URI's
-// header, data:<type>;base64, with a short type.
-func inlineMedia(before string) bool {
-	if !strings.HasSuffix(before, "base64,") {
+// inlineMedia reports whether before ends in a data: URI's header,
+// data:<type>;base64, with a short type, and run decodes to a file of that
+// type.
+func inlineMedia(before, run string) bool {
+	head, ok := strings.CutSuffix(before, "base64,")
+	if !ok {
 		return false
 	}
 
-	i := strings.LastIndex(before, "data:")
-	if i < 0 || len(before)-i > 128 {
+	i := strings.LastIndex(head, "data:")
+	if i < 0 || len(head)-i > 128 {
 		return false
 	}
 
-	media := strings.ToLower(before[i+len("data:"):])
+	media, _, _ := strings.Cut(strings.ToLower(head[i+len("data:"):]), ";")
 
-	return strings.HasPrefix(media, "image/") || strings.HasPrefix(media, "font/")
+	b, ok := decodeBase64(run[:min(len(run), 16)])
+
+	return ok && hasSignature(media, b)
+}
+
+// hasSignature reports whether b starts with the file signature of an image
+// or font media type. SVG is text and has none.
+func hasSignature(media string, b []byte) bool {
+	switch media {
+	case "image/png":
+		return bytes.HasPrefix(b, []byte("\x89PNG\r\n\x1a\n"))
+	case "image/jpeg", "image/jpg":
+		return bytes.HasPrefix(b, []byte("\xff\xd8\xff"))
+	case "image/gif":
+		return bytes.HasPrefix(b, []byte("GIF87a")) || bytes.HasPrefix(b, []byte("GIF89a"))
+	case "image/webp":
+		return len(b) >= 12 && bytes.HasPrefix(b, []byte("RIFF")) && string(b[8:12]) == "WEBP"
+	case "font/woff":
+		return bytes.HasPrefix(b, []byte("wOFF"))
+	case "font/woff2":
+		return bytes.HasPrefix(b, []byte("wOF2"))
+	case "font/ttf", "font/otf", "font/sfnt":
+		return bytes.HasPrefix(b, []byte("\x00\x01\x00\x00")) || bytes.HasPrefix(b, []byte("OTTO")) ||
+			bytes.HasPrefix(b, []byte("true"))
+	default:
+		return false
+	}
 }
 
 func anyDecodes(runs []string, decode func(string) ([]byte, bool)) bool {
