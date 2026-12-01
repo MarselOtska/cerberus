@@ -37,6 +37,8 @@ func Run(in Input) []review.Finding {
 	owners := loadOwners(in.Base)
 	agent := agentLines(in.Diff, in.Head)
 
+	changed := changedPaths(in.Diff)
+
 	var out []review.Finding
 
 	for _, f := range in.Diff.Files {
@@ -50,7 +52,7 @@ func Run(in Input) []review.Finding {
 		out = append(out, imageMetadata(f, in.Head, agent)...)
 		out = append(out, agt004(path, added, markdownHead(in.Head, f))...)
 		out = append(out, agt005(f, in.Base, in.Head, in.AllowRemoteMCP)...)
-		out = append(out, agt006(f, in.Base, in.Head)...)
+		out = append(out, agt006(f, in.Base, in.Head, changed)...)
 	}
 
 	for _, t := range in.Text {

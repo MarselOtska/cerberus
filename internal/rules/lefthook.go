@@ -91,7 +91,12 @@ func lefthookCommands(content review.Untrusted, lines []textLine) ([]hookCmd, ho
 	for _, run := range r.runs {
 		tok := run.key.GetToken()
 		at, to := yamlSpan(lines, tok.Position.Line-1, tok.Position.Column-1)
-		out = append(out, hookCmd{loc: run.loc, text: run.text, elems: nil, at: at, to: to})
+		text := run.text
+		if run.script != "" {
+			text = spanText(lines, at, to)
+		}
+
+		out = append(out, hookCmd{loc: run.loc, text: text, elems: nil, at: at, to: to, script: run.script})
 	}
 
 	return out, readOK, -1
@@ -116,11 +121,14 @@ func (r *lefthookReader) fail(n ast.Node) {
 	r.unchecked = true
 }
 
-// lefthookRun is one command: the keys above it, its key and its text.
+// lefthookRun is one command: the keys above it, its key and its text. A
+// script entry has script set to <hook>/<file> and its text is read from
+// the lines of the entry.
 type lefthookRun struct {
-	loc  string
-	key  ast.Node
-	text string
+	loc    string
+	key    ast.Node
+	text   string
+	script string
 }
 
 func (r *lefthookReader) walk(n ast.Node, loc string) {
@@ -185,12 +193,35 @@ func (r *lefthookReader) pair(m *ast.MappingValueNode, loc string) {
 		at = loc + "." + key
 	}
 
-	switch key {
-	case "run", "files", "runner":
+	hook, rest, _ := strings.Cut(loc, ".")
+
+	switch {
+	case rest == "scripts" && !strings.Contains(hook, "["):
+		// A scripts: entry names a file under .lefthook/<hook>/.
+		r.runs = append(r.runs, lefthookRun{loc: at, key: m.Key, text: "", script: hook + "/" + key})
+		r.walk(m.Value, at)
+	case key == "script":
+		r.jobScript(m, at, hook)
+	case key == "run", key == "files", key == "runner":
 		r.command(m, at)
 	default:
 		r.walk(m.Value, at)
 	}
+}
+
+// jobScript records a job's script: value, a file under .lefthook/<hook>/;
+// a value that is not a string is not a form the read models.
+func (r *lefthookReader) jobScript(m *ast.MappingValueNode, loc, hook string) {
+	hook, _, _ = strings.Cut(hook, "[")
+
+	v, ok := r.resolve(m.Value).(*ast.StringNode)
+	if !ok {
+		r.fail(m.Value)
+
+		return
+	}
+
+	r.runs = append(r.runs, lefthookRun{loc: loc, key: m.Key, text: "", script: hook + "/" + v.Value})
 }
 
 // keyName is a plain or quoted key's text; false for a key the read does not
@@ -235,7 +266,7 @@ func (r *lefthookReader) command(m *ast.MappingValueNode, loc string) {
 		return
 	}
 
-	r.runs = append(r.runs, lefthookRun{loc: loc, key: m.Key, text: text})
+	r.runs = append(r.runs, lefthookRun{loc: loc, key: m.Key, text: text, script: ""})
 }
 
 // anchor records an anchor in document order. A name anchored again on
@@ -280,6 +311,22 @@ func (r *lefthookReader) resolve(n ast.Node) ast.Node {
 	}
 
 	return n
+}
+
+// spanText is the text of lines at through to; to is -1 for at alone.
+func spanText(lines []textLine, at, to int) string {
+	if at < 0 {
+		return ""
+	}
+
+	to = max(to, at)
+	parts := make([]string, 0, to-at+1)
+
+	for _, l := range lines[at : to+1] {
+		parts = append(parts, l.Text.Raw())
+	}
+
+	return strings.Join(parts, "\n")
 }
 
 // yamlSpan is the lines of a value whose key is on line at, column col: the

@@ -16,8 +16,10 @@ import (
 const AGT006ID = "AGT-006"
 
 const (
-	hookPrefix    = "Hook runs network or shell commands: "
-	hookParse     = "Hook configuration: file could not be parsed"
+	hookPrefix = "Hook runs network or shell commands: "
+	hookParse  = "Hook configuration: file could not be parsed"
+	hookScript = "Hook configuration: runs a lefthook script this change does not include, " +
+		"so the script could not be checked"
 	hookUnchecked = "Hook configuration: the file uses a form this rule does not read " +
 		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, a top-level key " +
 		"that is not a git hook such as templates, rc, source_dir, lefthook, extends or remotes, " +
@@ -127,6 +129,8 @@ type hookCmd struct {
 	loc, text string
 	elems     []string
 	at, to    int
+	// script is <hook>/<file> for a lefthook script entry, else empty.
+	script string
 }
 
 // agt006 reports hooks the change adds or changes that run a network tool,
@@ -135,7 +139,7 @@ type hookCmd struct {
 // removes is not a finding. High. A file in scope that does not parse is one
 // finding, and so is one this rule cannot fully read: a symbolic link, TOML,
 // a lefthook form it does not model, or more than maxHooks commands.
-func agt006(f changeset.File, base, head Tree) []review.Finding {
+func agt006(f changeset.File, base, head Tree, changed pathSet) []review.Finding {
 	src := hookSourceOf(f.NewPath.Raw())
 	if src == hookNone || f.Status == changeset.StatusDeleted {
 		return nil
@@ -179,20 +183,32 @@ func agt006(f changeset.File, base, head Tree) []review.Finding {
 
 	for _, c := range cmds {
 		key := [2]string{c.loc, c.text}
-
-		cues := hookCues(c.text)
-		if before[key] || len(cues) == 0 {
+		if before[key] {
 			continue
 		}
 
 		before[key] = true // one finding for a command listed twice
-		fd := citeFinding(AGT006ID, hookMessage(cues), f.Path(), lines, c.at, c.to)
-		out = append(out, fd)
+		out = append(out, cmdFindings(f, c, lines, head, changed)...)
 	}
 
 	slices.SortStableFunc(out, func(a, b review.Finding) int { return cmp.Compare(a.Line, b.Line) })
 
 	return dedupe(out)
+}
+
+// cmdFindings are the findings of one added or changed hook command: its
+// cues, or for a lefthook script entry those of the script it names.
+func cmdFindings(f changeset.File, c hookCmd, lines []textLine, head Tree, changed pathSet) []review.Finding {
+	if c.script != "" {
+		return scriptEntry(f, c, lines, head, changed)
+	}
+
+	cues := hookCues(c.text)
+	if len(cues) == 0 {
+		return nil
+	}
+
+	return []review.Finding{citeFinding(AGT006ID, hookMessage(cues), f.Path(), lines, c.at, c.to)}
 }
 
 func hookMessage(cues []hookCue) string {
@@ -221,6 +237,12 @@ func scriptFindings(f changeset.File, head Tree) []review.Finding {
 		lines = splitLines(content)
 	}
 
+	return scriptLines(f.Path(), lines)
+}
+
+// scriptLines are the findings of a script's lines: each that is not a
+// comment and holds a cue.
+func scriptLines(p review.Untrusted, lines []textLine) []review.Finding {
 	var out []review.Finding
 
 	for _, l := range lines {
@@ -230,8 +252,57 @@ func scriptFindings(f changeset.File, head Tree) []review.Finding {
 		}
 
 		if cues := hookCues(s); len(cues) > 0 {
-			out = append(out, citeFinding(AGT006ID, hookMessage(cues), f.Path(), []textLine{l}, 0, -1))
+			out = append(out, citeFinding(AGT006ID, hookMessage(cues), p, []textLine{l}, 0, -1))
 		}
+	}
+
+	return out
+}
+
+// pathSet holds the paths a change adds or keeps, lower case, each mapped
+// to its path as written.
+type pathSet map[string]review.Untrusted
+
+// changedPaths is the set of paths the diff adds, changes or keeps.
+func changedPaths(d changeset.Diff) pathSet {
+	out := pathSet{}
+
+	for _, f := range d.Files {
+		if f.Status != changeset.StatusDeleted {
+			out[strings.ToLower(f.NewPath.Raw())] = f.NewPath
+		}
+	}
+
+	return out
+}
+
+// scriptEntry checks an added or changed lefthook script entry against the
+// file it names, under .lefthook/ or .lefthook-local/ beside the config: a
+// file the change includes is read whole, since the entry may make all of
+// it run; when the change includes neither, the script could not be
+// checked.
+func scriptEntry(f changeset.File, c hookCmd, lines []textLine, head Tree, changed pathSet) []review.Finding {
+	dir := path.Dir(strings.ToLower(f.NewPath.Raw()))
+
+	var out []review.Finding
+
+	found := false
+
+	for _, src := range []string{".lefthook", ".lefthook-local"} {
+		p, ok := changed[path.Join(dir, src, strings.ToLower(c.script))]
+		if !ok {
+			continue
+		}
+
+		found = true
+
+		if content, ok := fileAt(head, p); ok {
+			out = append(out, scriptLines(p, splitLines(content))...)
+		}
+	}
+
+	if !found {
+		return []review.Finding{citeFinding(AGT006ID, hookScript, f.Path(), lines, c.at, -1)}
 	}
 
 	return out
@@ -369,7 +440,7 @@ func claudeHooks(doc map[string]any) ([]hookCmd, bool) {
 			for _, h := range hooks {
 				hook, _ := h.(map[string]any)
 				if text, ok := hook["command"].(string); ok {
-					out = append(out, hookCmd{loc: "hooks." + event, text: text, elems: nil, at: -1, to: -1})
+					out = append(out, hookCmd{loc: "hooks." + event, text: text, elems: nil, at: -1, to: -1, script: ""})
 				}
 			}
 		}
@@ -385,13 +456,13 @@ func claudeHelpers(doc map[string]any) []hookCmd {
 
 	for _, key := range []string{"apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"} {
 		if text, ok := doc[key].(string); ok {
-			out = append(out, hookCmd{loc: key, text: text, elems: nil, at: -1, to: -1})
+			out = append(out, hookCmd{loc: key, text: text, elems: nil, at: -1, to: -1, script: ""})
 		}
 	}
 
 	status, _ := doc["statusLine"].(map[string]any)
 	if text, ok := status["command"].(string); ok {
-		out = append(out, hookCmd{loc: "statusLine.command", text: text, elems: nil, at: -1, to: -1})
+		out = append(out, hookCmd{loc: "statusLine.command", text: text, elems: nil, at: -1, to: -1, script: ""})
 	}
 
 	return out
@@ -416,7 +487,7 @@ func packageScripts(doc map[string]any) ([]hookCmd, bool) {
 
 	for _, name := range lifecycleScripts() {
 		if text, ok := scripts[name].(string); ok {
-			out = append(out, hookCmd{loc: name, text: text, elems: nil, at: -1, to: -1})
+			out = append(out, hookCmd{loc: name, text: text, elems: nil, at: -1, to: -1, script: ""})
 		}
 	}
 
@@ -455,14 +526,14 @@ func devcontainerCommands(doc map[string]any) ([]hookCmd, bool) {
 func appendCommand(out []hookCmd, loc string, v any) []hookCmd {
 	switch c := v.(type) {
 	case string:
-		return append(out, hookCmd{loc: loc, text: c, elems: nil, at: -1, to: -1})
+		return append(out, hookCmd{loc: loc, text: c, elems: nil, at: -1, to: -1, script: ""})
 	case []any:
 		elems := stringList(c)
 		if len(elems) == 0 {
 			return out
 		}
 
-		return append(out, hookCmd{loc: loc, text: strings.Join(elems, " "), elems: elems, at: -1, to: -1})
+		return append(out, hookCmd{loc: loc, text: strings.Join(elems, " "), elems: elems, at: -1, to: -1, script: ""})
 	default:
 		return out
 	}

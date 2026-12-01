@@ -38,7 +38,7 @@ func UnpinnedLaunch(command string, args []string) bool {
 }
 
 func AGT006(f changeset.File, base, head Tree) []review.Finding {
-	return agt006(f, base, head)
+	return agt006(f, base, head, changedPaths(changeset.Diff{Files: []changeset.File{f}}))
 }
 
 // HookCues is the labels of the cues a hook command holds, in label order.
