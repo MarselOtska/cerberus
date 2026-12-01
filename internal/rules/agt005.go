@@ -24,7 +24,7 @@ const (
 	mcpChanged   = "MCP configuration: changed MCP server"
 	mcpRemote    = "MCP configuration: remote MCP server on a host not in rules.AGT-005.allow_remote_mcp"
 	mcpUnpinned  = "MCP configuration: package launched without an exact version"
-	mcpLiteral   = "MCP configuration: literal secret-looking value in env, headers or a URL query instead of a ${VAR} reference"
+	mcpLiteral   = "MCP configuration: literal secret-looking value in env, headers, a URL query or a URL password instead of a ${VAR} reference"
 	mcpAuto      = "MCP configuration: tools approved without a prompt"
 	mcpEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
 	mcpEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
@@ -239,26 +239,64 @@ func addSecrets(out map[string]bool, values map[string]any) {
 	}
 }
 
-// querySecrets are the values of a URL's query parameters that are literal
-// secrets: one whose name names a credential (api_key, token) or whose value
-// has a token's shape.
+// querySecrets are the literal secrets a URL holds: a password in its
+// userinfo (https://user:pw@host) that is not a $ reference, and the values
+// of its query parameters that are literal secrets for their name, the
+// name read percent-decoded (api%5Fkey is api_key). Each is returned as
+// written, so it can be masked on the line.
 func querySecrets(u string) []string {
+	var out []string
+
+	if pw := userPassword(u); pw != "" && !strings.HasPrefix(pw, "$") && !strings.Contains(pw, "${") {
+		out = append(out, pw)
+	}
+
 	_, query, ok := strings.Cut(u, "?")
 	if !ok {
-		return nil
+		return out
 	}
 
 	query, _, _ = strings.Cut(query, "#")
 
-	var out []string
-
 	for _, pair := range strings.Split(query, "&") {
-		if k, v, ok := strings.Cut(pair, "="); ok && literalSecret(k, v) {
+		if k, v, ok := strings.Cut(pair, "="); ok && literalSecret(unescape(k), v) {
 			out = append(out, v)
 		}
 	}
 
 	return out
+}
+
+// userPassword is the password in a URL's userinfo as written, "" when it
+// has none.
+func userPassword(u string) string {
+	_, rest, ok := strings.Cut(u, "://")
+	if !ok {
+		return ""
+	}
+
+	if i := strings.IndexAny(rest, "/?#"); i >= 0 {
+		rest = rest[:i]
+	}
+
+	i := strings.LastIndex(rest, "@")
+	if i < 0 {
+		return ""
+	}
+
+	_, pw, _ := strings.Cut(rest[:i], ":")
+
+	return pw
+}
+
+// unescape is s percent-decoded as in a URL query, s itself when it does
+// not decode.
+func unescape(s string) string {
+	if d, err := url.QueryUnescape(s); err == nil {
+		return d
+	}
+
+	return s
 }
 
 func (s server) findings(p review.Untrusted, changed bool, allow []string) []review.Finding {
@@ -372,7 +410,7 @@ func pairSecrets(line string) []review.Untrusted {
 
 	for _, piece := range strings.FieldsFunc(line, pairSep) {
 		k, v, ok := strings.Cut(piece, "=")
-		if ok && literalSecret(strings.TrimLeft(k, "-"), v) {
+		if ok && literalSecret(unescape(strings.TrimLeft(k, "-")), v) {
 			hide = append(hide, review.NewUntrusted(v))
 		}
 	}
@@ -416,9 +454,10 @@ func (s server) lineSecrets(line string) []review.Untrusted {
 func (s server) secret(v string) bool { return s.secrets[v] || literalSecret("", v) }
 
 // valueSep splits a string into the values it may carry: flag=value,
-// key:value, a query, a list or words; a quote ends a value on a raw line.
+// key:value, a query, a URL's user:password@, a list or words; a quote ends
+// a value on a raw line.
 func valueSep(r rune) bool {
-	return strings.ContainsRune("=:,;&? \t\"", r)
+	return strings.ContainsRune("=:@,;&? \t\"", r)
 }
 
 // jsonStrings are the contents, as written, of the double-quoted strings in

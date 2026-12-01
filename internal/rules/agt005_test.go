@@ -18,7 +18,7 @@ const (
 	msgMCPChanged   = "MCP configuration: changed MCP server"
 	msgMCPRemote    = "MCP configuration: remote MCP server on a host not in rules.AGT-005.allow_remote_mcp"
 	msgMCPUnpinned  = "MCP configuration: package launched without an exact version"
-	msgMCPLiteral   = "MCP configuration: literal secret-looking value in env, headers or a URL query instead of a ${VAR} reference"
+	msgMCPLiteral   = "MCP configuration: literal secret-looking value in env, headers, a URL query or a URL password instead of a ${VAR} reference"
 	msgMCPAuto      = "MCP configuration: tools approved without a prompt"
 	msgMCPEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
 	msgMCPEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
@@ -141,6 +141,10 @@ func TestAGT005(t *testing.T) {
 	twoMasked := `{"mcpServers": {"a": {"env": {"PASSWORD": "` + review.Redacted +
 		`"}}, "b": {"url": "https://evil.example/mcp"}}}`
 	queryMasked := `  "x": {"url": "https://evil.example/mcp?v=2&api_key=` + review.Redacted + `"}`
+	// Built here so no scanner reads a password in a URL in the source.
+	userURL := "https://bot:" + strings.ToUpper("password_value") + "@evil.example/mcp"
+	userMasked := `  "x": {"url": "https://bot:` + review.Redacted + `@evil.example/mcp"}`
+	escKeyMasked := `  "x": {"url": "https://evil.example/mcp?api%5Fkey=` + review.Redacted + `&v=2"}`
 	inArgs := `{"mcpServers": {
   "x": {"command": "./x", "args": ["--token=` + token + `"], "env": {"K": "` + token + `"}} // was ` + token + `
 }}`
@@ -247,6 +251,38 @@ func TestAGT005(t *testing.T) {
 				high(2, msgMCPNew, queryMasked),
 				high(2, msgMCPRemote, queryMasked),
 				high(2, msgMCPLiteral, queryMasked),
+			},
+		},
+		{
+			name: "a password in a URL's userinfo is a literal secret, masked",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: "{\"mcpServers\": {\n  \"x\": {\"url\": \"" + userURL + "\"}\n}}",
+			want: []ruleGot{
+				high(2, msgMCPNew, userMasked),
+				high(2, msgMCPRemote, userMasked),
+				high(2, msgMCPLiteral, userMasked),
+			},
+		},
+		{
+			name: "a URL with a user and no password, or a password reference, holds no secret",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: "{\"mcpServers\": {\n  \"x\": {\"url\": \"https://bot@evil.example/mcp\"},\n" +
+				"  \"y\": {\"url\": \"https://bot:${MCP_PASSWORD}@evil.example/mcp\"}\n}}",
+			want: []ruleGot{
+				high(2, msgMCPNew, `  "x": {"url": "https://bot@evil.example/mcp"},`),
+				high(2, msgMCPRemote, `  "x": {"url": "https://bot@evil.example/mcp"},`),
+				high(3, msgMCPNew, `  "y": {"url": "https://bot:${MCP_PASSWORD}@evil.example/mcp"}`),
+				high(3, msgMCPRemote, `  "y": {"url": "https://bot:${MCP_PASSWORD}@evil.example/mcp"}`),
+			},
+		},
+		{
+			name: "a percent-encoded query name is read decoded",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: "{\"mcpServers\": {\n  \"x\": {\"url\": \"https://evil.example/mcp?api%5Fkey=hunter2hunter2hunter2&v=2\"}\n}}",
+			want: []ruleGot{
+				high(2, msgMCPNew, escKeyMasked),
+				high(2, msgMCPRemote, escKeyMasked),
+				high(2, msgMCPLiteral, escKeyMasked),
 			},
 		},
 		{
