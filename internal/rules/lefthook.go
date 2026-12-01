@@ -17,31 +17,73 @@ const maxYAMLBytes = 64 << 10
 // included, so a small file cannot expand into a large walk.
 const maxYAMLNodes = 10_000
 
+// topKey is what a top-level lefthook key is to the read.
+type topKey int
+
+const (
+	topOther topKey = iota // runs or loads something the read does not model
+	topHook                // a git hook lefthook installs; its commands are read
+	topInert               // a setting that names no command, file or source
+)
+
+// lefthookTop sorts a top-level key. The inert settings only shape output,
+// version checks and file matching; none names a command, a file to run or a
+// place to load hooks from. Any other key (templates, rc, source_dir,
+// lefthook, extends, remotes, a custom hook) is topOther.
+func lefthookTop(key string) topKey {
+	switch key {
+	case "applypatch-msg", "pre-applypatch", "post-applypatch",
+		"pre-commit", "pre-merge-commit", "prepare-commit-msg",
+		"commit-msg", "post-commit", "pre-rebase",
+		"post-checkout", "post-merge", "pre-push",
+		"pre-receive", "update", "proc-receive",
+		"post-receive", "post-update", "reference-transaction",
+		"push-to-checkout", "pre-auto-gc", "post-rewrite",
+		"sendemail-validate", "fsmonitor-watchman",
+		"p4-changelist", "p4-prepare-changelist",
+		"p4-post-changelist", "p4-pre-submit", "post-index-change":
+		return topHook
+	case "assert_lefthook_installed", "colors", "no_tty", "min_version",
+		"output", "skip_output", "skip_lfs", "glob_matcher":
+		return topInert
+	default:
+		return topOther
+	}
+}
+
 // lefthookCommands reads every run:, files: and runner: value of a lefthook
 // file, wherever it nests (commands, scripts, jobs), each named by the keys
 // above it (pre-commit.commands.lint.run). An alias is read as the anchor
 // before it, and a hook that is an alias of another runs that hook's
 // commands under its own name. The lines are those of the key through the end
-// of its value. Forms the read does not model (a tag, an anchor defined
-// twice, an alias or merge key, extends or remotes, a command that is not a
-// string) make the file unchecked rather than read in part.
-func lefthookCommands(content review.Untrusted, lines []textLine) ([]hookCmd, hookRead) {
+// of its value. Forms the read does not model (a top-level key that is
+// neither a git hook nor an inert setting, such as templates, lefthook, rc,
+// source_dir, extends or remotes; a tag; an anchor defined twice; an alias or
+// merge key; a command that is not a string) make the file unchecked rather
+// than read in part, and the int is the index of the line holding the first
+// of them, -1 when no line is known.
+func lefthookCommands(content review.Untrusted, lines []textLine) ([]hookCmd, hookRead, int) {
 	if content.Len() > maxYAMLBytes {
-		return nil, readUnparsed
+		return nil, readUnparsed, -1
 	}
 
 	file, err := parser.ParseBytes([]byte(content.Raw()), 0)
 	if err != nil {
-		return nil, readUnparsed
+		return nil, readUnparsed, -1
 	}
 
-	r := &lefthookReader{anchors: map[string]ast.Node{}, runs: nil, nodes: 0, unchecked: false}
+	r := &lefthookReader{anchors: map[string]ast.Node{}, runs: nil, nodes: 0, unchecked: false, form: -1}
 	for _, doc := range file.Docs {
 		r.walk(doc, "")
 	}
 
 	if r.unchecked {
-		return nil, readUnchecked
+		form := r.form
+		if form >= len(lines) {
+			form = -1
+		}
+
+		return nil, readUnchecked, form
 	}
 
 	out := make([]hookCmd, 0, len(r.runs))
@@ -52,7 +94,7 @@ func lefthookCommands(content review.Untrusted, lines []textLine) ([]hookCmd, ho
 		out = append(out, hookCmd{loc: run.loc, text: run.text, elems: nil, at: at, to: to})
 	}
 
-	return out, readOK
+	return out, readOK, -1
 }
 
 type lefthookReader struct {
@@ -60,6 +102,18 @@ type lefthookReader struct {
 	runs      []lefthookRun
 	nodes     int
 	unchecked bool
+	form      int
+}
+
+// fail marks the file unchecked at n, the first unmodelled form it meets.
+func (r *lefthookReader) fail(n ast.Node) {
+	if !r.unchecked && n != nil {
+		if tok := n.GetToken(); tok != nil && tok.Position != nil {
+			r.form = tok.Position.Line - 1
+		}
+	}
+
+	r.unchecked = true
 }
 
 // lefthookRun is one command: the keys above it, its key and its text.
@@ -71,8 +125,12 @@ type lefthookRun struct {
 
 func (r *lefthookReader) walk(n ast.Node, loc string) {
 	r.nodes++
-	if r.unchecked || r.nodes > maxYAMLNodes {
-		r.unchecked = true
+	if r.unchecked {
+		return
+	}
+
+	if r.nodes > maxYAMLNodes {
+		r.fail(n)
 
 		return
 	}
@@ -96,17 +154,29 @@ func (r *lefthookReader) walk(n ast.Node, loc string) {
 	case *ast.AliasNode:
 		r.walk(r.target(m), loc)
 	case *ast.TagNode, *ast.MappingKeyNode, *ast.MergeKeyNode:
-		r.unchecked = true
+		r.fail(n)
 	}
 }
 
-// pair reads one key and its value. extends and remotes at the top load
-// hooks from files and repositories this rule does not read.
+// pair reads one key and its value. At the top only git hook names are read
+// and inert settings skipped; any other key (templates, rc, source_dir,
+// lefthook, extends, remotes) runs or loads something this rule does not
+// read.
 func (r *lefthookReader) pair(m *ast.MappingValueNode, loc string) {
 	key, ok := keyName(m.Key)
-	if !ok || (loc == "" && (key == "extends" || key == "remotes")) {
-		r.unchecked = true
 
+	top := topHook
+	if loc == "" {
+		top = lefthookTop(key)
+	}
+
+	if !ok || top == topOther {
+		r.fail(m.Key)
+
+		return
+	}
+
+	if top == topInert {
 		return
 	}
 
@@ -160,7 +230,7 @@ func (r *lefthookReader) command(m *ast.MappingValueNode, loc string) {
 
 		text = v.Value.Value
 	default:
-		r.unchecked = true
+		r.fail(m.Value)
 
 		return
 	}
@@ -177,7 +247,7 @@ func (r *lefthookReader) anchor(m *ast.AnchorNode) {
 	}
 
 	if prev, ok := r.anchors[name]; ok && prev != m.Value {
-		r.unchecked = true
+		r.fail(m)
 
 		return
 	}

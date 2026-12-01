@@ -19,7 +19,8 @@ const (
 	hookPrefix    = "Hook runs network or shell commands: "
 	hookParse     = "Hook configuration: file could not be parsed"
 	hookUnchecked = "Hook configuration: the file uses a form this rule does not read " +
-		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, extends, remotes, " +
+		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, a top-level key " +
+		"that is not a git hook such as templates, rc, source_dir, lefthook, extends or remotes, " +
 		"or too many hooks), so its hooks could not be fully checked"
 )
 
@@ -138,12 +139,16 @@ func agt006(f changeset.File, base, head Tree) []review.Finding {
 
 	lines := splitLines(content)
 
-	cmds, read := hookCommands(src, content, lines)
+	cmds, read, form := hookCommands(src, content, lines)
 
 	switch read {
 	case readUnparsed:
 		return []review.Finding{unparsed(AGT006ID, hookParse, f)}
 	case readUnchecked:
+		if form >= 0 {
+			return []review.Finding{citeFinding(AGT006ID, hookUnchecked, f.Path(), lines, form, -1)}
+		}
+
 		return []review.Finding{unparsed(AGT006ID, hookUnchecked, f)}
 	case readOK:
 	}
@@ -236,7 +241,7 @@ func baseHooks(src hookSource, f changeset.File, base Tree) []hookCmd {
 		return nil
 	}
 
-	cmds, _ := hookCommands(src, content, splitLines(content))
+	cmds, _, _ := hookCommands(src, content, splitLines(content))
 
 	return cmds
 }
@@ -244,30 +249,39 @@ func baseHooks(src hookSource, f changeset.File, base Tree) []hookCmd {
 // hookCommands reads the commands of a hook file: unparsed when it does not
 // parse or the key that holds its hooks is not what the tool reads,
 // unchecked when it is a form the rule does not read in full or holds more
-// than maxHooks commands.
-func hookCommands(src hookSource, content review.Untrusted, lines []textLine) ([]hookCmd, hookRead) {
-	cmds, read := readHooks(src, content, lines)
-	if read == readOK && len(cmds) > maxHooks {
-		return nil, readUnchecked
-	}
-
-	return cmds, read
-}
-
-func readHooks(src hookSource, content review.Untrusted, lines []textLine) ([]hookCmd, hookRead) {
+// than maxHooks commands. For an unchecked lefthook file the int is the
+// index of the line holding the first form it does not read, else -1.
+func hookCommands(src hookSource, content review.Untrusted, lines []textLine) ([]hookCmd, hookRead, int) {
 	switch src {
 	case hookLefthook:
-		return lefthookCommands(content, lines)
+		return capHooks(lefthookCommands(content, lines))
 	case hookLefthookJSON:
 		// JSON is YAML; comments and trailing commas become spaces first.
 		if content.Len() > maxYAMLBytes {
-			return nil, readUnparsed
+			return nil, readUnparsed, -1
 		}
 
-		return lefthookCommands(review.NewUntrusted(string(stripJSONC([]byte(content.Raw())))), lines)
-	case hookLefthookTOML:
+		return capHooks(lefthookCommands(review.NewUntrusted(string(stripJSONC([]byte(content.Raw())))), lines))
+	case hookNone, hookHusky, hookClaude, hookPackage, hookDevcontainer, hookLefthookTOML:
+	}
+
+	cmds, read := readHooks(src, content, lines)
+
+	return capHooks(cmds, read, -1)
+}
+
+// capHooks makes a read of more than maxHooks commands unchecked.
+func capHooks(cmds []hookCmd, read hookRead, form int) ([]hookCmd, hookRead, int) {
+	if read == readOK && len(cmds) > maxHooks {
+		return nil, readUnchecked, -1
+	}
+
+	return cmds, read, form
+}
+
+func readHooks(src hookSource, content review.Untrusted, lines []textLine) ([]hookCmd, hookRead) {
+	if src == hookLefthookTOML {
 		return nil, readUnchecked
-	case hookNone, hookHusky, hookClaude, hookPackage, hookDevcontainer:
 	}
 
 	doc, ok := decodeJSONC(content)
