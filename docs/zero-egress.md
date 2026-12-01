@@ -55,7 +55,7 @@ Nothing from the change, as long as you do not pass `--post`.
 | Step | Network use |
 |---|---|
 | `scan` | None. It reads the repository through the local `git` binary. zizmor runs with `--offline`. osv-scanner runs with `--offline` and checks dependencies only against a local `--osv-db DIR`; without one, dependencies are not checked and the report says so. gitleaks and actionlint work on local files. |
-| `reason` | One request, to the `--base-url` it was given and nowhere else. The client ignores `HTTP_PROXY` and `HTTPS_PROXY`, follows no redirect and keeps no cookies, so a proxy setting or a redirect from the server cannot send the pack elsewhere. With an `http` `base_url` the client connects only to a loopback address, so the request does not leave the host. |
+| `reason` | One request, sent at most three times (on 429, 500 or 503), all to the `--base-url` it was given and nowhere else. The client ignores `HTTP_PROXY` and `HTTPS_PROXY`, follows no redirect and keeps no cookies, so a proxy setting or a redirect from the server cannot send the pack elsewhere. With an `http` `base_url` the client connects only to a loopback address, so the request does not leave the host. |
 | `report` | None without `--post`. With `--post` it writes findings to the GitHub API with `GITHUB_TOKEN`: the summary, inline comments and a check run. These hold rule IDs, paths, lines, fixed messages and masked evidence, for a repository GitHub already hosts. |
 | `doctor`, `replay` | None. |
 

@@ -49,7 +49,7 @@ The model URL becomes a setting. If a pull request could set it, the pull reques
 ## Consequences
 
 - A team can review with a local model, and then the diff does not leave the machine (`docs/zero-egress.md`). Secret masking runs as before, because masking happens in Analyze, before the provider is known.
-- A compromised Analyze job could rewrite `provider` or `base_url` in `pack.json`. Reason then refuses the pack before it reads a key, because the pack no longer names the endpoint of the invocation. The worst it can do is leave the review partial, which it could already do by writing a bad pack.
+- A compromised Analyze job could rewrite `provider` or `base_url` in `pack.json`. Reason then refuses the pack before it reads a key, because the pack no longer names the endpoint of the invocation. It cannot send a key elsewhere. It still picks the model on the endpoint the invocation allows: on a hosted router that can mean the most expensive model (T8) or a weak one that finds nothing (T1), which is not visible as a partial review. A `--model` flag that must match, like `--base-url`, is a follow-up.
 - Reason now reads the key after it has decoded the pack and matched it against the flags. A run with both a bad pack and no key now reports the pack error. Both cases still exit 2 and write no `model.json`.
 - Running Reason by hand against a local model now takes the endpoint twice: in the base branch's `.cerberus.yaml`, and as `--provider openai --base-url URL` (`docs/zero-egress.md`).
 - Local models are slower and have smaller contexts. The 80,000-token pack and the 5-minute attempt timeout are unchanged, so a slow model can time out and leave the review partial. The server's context length must hold the pack, and Ollama's default does not.

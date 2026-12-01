@@ -52,6 +52,7 @@ stderr '^cerberus: reason: --provider must be'
 # is read. The Action passes no flags, so it allows Anthropic only: an openai
 # pack fails the Reason job, and Report runs with --model-skipped not-run.
 env OPENAI_API_KEY=test-openai-key-not-real
+env ANTHROPIC_API_KEY=
 exits 2 cerberus reason --pack openai.json --out model.json
 ! stdout .
 stderr '^cerberus: reason: the pack names another model endpoint than --provider and --base-url$'
@@ -62,6 +63,8 @@ stderr '^cerberus: reason: the pack names another model endpoint than --provider
 exits 2 cerberus reason --provider openai --base-url https://api.openai.invalid/v1 --pack pack.json --out model.json
 stderr '^cerberus: reason: the pack names another model endpoint than --provider and --base-url$'
 ! exists model.json
+
+env ANTHROPIC_API_KEY=test-key-not-real
 
 # A server off this machine needs OPENAI_API_KEY; the Anthropic key is never
 # sent there.
