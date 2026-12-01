@@ -80,6 +80,7 @@ func TestAGT005(t *testing.T) {
 		"evil": {"type": "http", "url": "https://MCP.evil.example/mcp",},
 	},
 }`
+	plainHTTP := strings.Replace(vscode, "https://", "http://", 1)
 	literal := `{
   "mcpServers": {
     "gh": {
@@ -170,6 +171,15 @@ func TestAGT005(t *testing.T) {
 			want: []ruleGot{
 				high(4, msgMCPNew, lines(vscode, 4, 4)),
 				high(4, msgMCPRemote, lines(vscode, 4, 4)),
+			},
+		},
+		{
+			name: "plain http to an allowed host is still remote",
+			file: modified(".vscode/mcp.json", changeset.StatusModified),
+			head: plainHTTP, allow: []string{"mcp.evil.example"},
+			want: []ruleGot{
+				high(4, msgMCPNew, lines(plainHTTP, 4, 4)),
+				high(4, msgMCPRemote, lines(plainHTTP, 4, 4)),
 			},
 		},
 		{

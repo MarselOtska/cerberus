@@ -564,11 +564,12 @@ func remoteURL(cfg map[string]any) (string, bool) {
 	}
 }
 
-// allowedHost reports whether raw's host, lowercase and without port or a
-// trailing dot, is one of allow exactly.
+// allowedHost reports whether raw is an https URL whose host, lowercase and
+// without port or a trailing dot, is one of allow exactly. Plain http to an
+// allowed host is still remote: anyone on the path can answer for it.
 func allowedHost(raw string, allow []string) bool {
 	u, err := url.Parse(raw)
-	if err != nil {
+	if err != nil || !strings.EqualFold(u.Scheme, "https") {
 		return false
 	}
 
