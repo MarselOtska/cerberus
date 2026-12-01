@@ -30,7 +30,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/changeset/` | Collect: the PR diff and changed files |
 | `internal/gitrepo/` | Local repository reads through the git binary: diff, commits, trees by object ID |
 | `internal/classify/` | Classify changed files (agent instructions, workflows, manifests) |
-| `internal/rules/` | Deterministic rules, including AGT-001..008 |
+| `internal/rules/` | Deterministic rules, including AGT-001..008; also parses MCP configuration (AGT-005, `jsonc.go`, `jsonspan.go`) and hook files (AGT-006), so no separate `internal/mcp/` is planned |
 | `internal/imagetext/` | Text from PNG and JPEG metadata (tEXt, zTXt, iTXt, EXIF, XMP, comments); pure and fuzzed |
 | `internal/render/` | Terminal output of findings, with T10 escaping of every string |
 | `internal/scanners/` | Wrappers for zizmor, actionlint, gitleaks and osv-scanner; reports only what the change adds and masks every secret gitleaks finds |
@@ -47,7 +47,6 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/config/` | `.cerberus.yaml` parsing, read from the base branch only (ADR 0004); will be the only place `os.Getenv` is allowed (exists) |
 | `internal/app/` | Wiring of the pipeline |
 | `internal/platform/` | Layer 0: logging, clock, errors |
-| `internal/mcp/` | MCP config parsing |
 | `bench/` | CerberusBench |
 | `site/` | Docs site (Next.js + Fumadocs) |
 | `testdata/` | Fixtures |

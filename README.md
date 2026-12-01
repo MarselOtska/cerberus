@@ -119,7 +119,11 @@ rules:
       - api.githubcopilot.com
 ```
 
-Each entry is a lowercase host name, matched exactly: no scheme, port, wildcard or trailing dot, each listed once, at most 100.
+Each entry is a lowercase host name, matched exactly: no scheme, port, wildcard or trailing dot, each listed once, at most 100. A listed host is allowed over `https` only; plain `http` to it is still reported.
+
+AGT-005 also reports, in Claude settings, `enableAllProjectMcpServers: true` and each server name `enabledMcpjsonServers` adds, since Claude Code starts those servers without a prompt. A file with more than 256 servers is reported as unchecked. Each finding quotes one line, with literal secrets replaced by `[REDACTED]`.
+
+The phrase list of AGT-004 and the command cues of AGT-006 are heuristics. AGT-004 reads whole added lines, test fixtures and string literals included. AGT-006 reports a hook file it cannot read in full (a symbolic link, a TOML lefthook file, YAML tags, aliases or merge keys, `extends`, `remotes`, or more than 256 commands) as one unchecked finding, and reads a hook script renamed or copied in from another path as wholly new.
 
 ## Code owner approvals
 
