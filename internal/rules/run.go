@@ -50,6 +50,7 @@ func Run(in Input) []review.Finding {
 		out = append(out, imageMetadata(f, in.Head, agent)...)
 		out = append(out, agt004(path, added, markdownHead(in.Head, f))...)
 		out = append(out, agt005(f, in.Base, in.Head, in.AllowRemoteMCP)...)
+		out = append(out, agt006(f, in.Base, in.Head)...)
 	}
 
 	for _, t := range in.Text {

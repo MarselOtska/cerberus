@@ -36,3 +36,17 @@ func UnpinnedLaunch(command string, args []string) bool {
 
 	return unpinned
 }
+
+func AGT006(f changeset.File, base, head Tree) []review.Finding {
+	return agt006(f, base, head)
+}
+
+// HookCues is the labels of the cues a hook command holds, in label order.
+func HookCues(cmd string) []string {
+	var out []string
+	for _, c := range hookCues(cmd) {
+		out = append(out, c.label())
+	}
+
+	return out
+}

@@ -200,11 +200,11 @@ func TestSuppressRuleIDs(t *testing.T) {
 
 	agt := map[string]bool{
 		rules.AGT001ID: true, rules.AGT002ID: true, rules.AGT003ID: true,
-		rules.AGT004ID: true, rules.AGT005ID: true,
+		rules.AGT004ID: true, rules.AGT005ID: true, rules.AGT006ID: true,
 	}
 
 	ids := []string{
-		rules.AGT001ID, rules.AGT002ID, rules.AGT003ID, rules.AGT004ID, rules.AGT005ID, "AGT-999", "AGT-01", "AGT-0001",
+		rules.AGT001ID, rules.AGT002ID, rules.AGT003ID, rules.AGT004ID, rules.AGT005ID, rules.AGT006ID, "AGT-999", "AGT-01", "AGT-0001",
 		"deps/no-lockfile", "deps/unsupported", "deps/other",
 		"osv/GHSA-abcd-1234", "osv/" + strings.Repeat("A", 64), "osv/" + strings.Repeat("A", 65), "osv/a_b",
 		"zizmor/unpinned-uses", "actionlint/expression", "gitleaks/aws-access-token",
