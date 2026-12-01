@@ -24,6 +24,9 @@ func FuzzParse(f *testing.F) {
 		"version: 1\nreason:\n  model: claude-a\n", "version: 1\nreason: {model: x}\n",
 		"version: 1\nsuppressions:\n  - rule: AGT-006\n    path: docs/\n    reason: kept\n",
 		"version: 1\nsuppressions: [{rule: AGT-001, path: a, reason: r}]\n", "version: 1\nsuppressions: []\n",
+		"version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n  model: llama3.1:8b\n",
+		"version: 1\nreason: {provider: openai, base_url: \"https://api.openai.com/v1\", model: gpt-5}\n",
+		"version: 1\nreason: {provider: anthropic, model: claude-a}\n", "version: 1\nreason: {base_url: \"http://[::1]/\"}\n",
 	} {
 		f.Add([]byte(seed))
 	}
@@ -48,7 +51,7 @@ func FuzzParse(f *testing.F) {
 		}
 
 		name, ok := names[cfg.FailOn]
-		if !ok || !modelPattern.MatchString(cfg.Model) || suppress.Validate(cfg.Suppressions) != nil {
+		if !ok || !validReason(cfg) || suppress.Validate(cfg.Suppressions) != nil {
 			t.Fatalf("Parse() = %+v, not a threshold, a model and suppressions the file can set", cfg)
 		}
 
@@ -63,7 +66,11 @@ func FuzzParse(f *testing.F) {
 func render(failOn string, cfg Config) string {
 	var b strings.Builder
 
-	b.WriteString("version: 1\nfail_on: " + failOn + "\nreason:\n  model: " + cfg.Model + "\n")
+	b.WriteString("version: 1\nfail_on: " + failOn + "\nreason:\n  model: " + strconv.Quote(cfg.Model) + "\n  provider: " + cfg.Provider + "\n")
+
+	if cfg.BaseURL != "" {
+		b.WriteString("  base_url: " + strconv.Quote(cfg.BaseURL) + "\n")
+	}
 
 	switch {
 	case cfg.Suppressions == nil:
@@ -79,6 +86,20 @@ func render(failOn string, cfg Config) string {
 	}
 
 	return b.String()
+}
+
+// validReason reports whether cfg's reason settings are ones the file can
+// set: a Claude model and no base URL for anthropic, or a model of the wider
+// alphabet and a valid base URL for openai.
+func validReason(cfg Config) bool {
+	switch cfg.Provider {
+	case ProviderAnthropic:
+		return cfg.BaseURL == "" && modelPattern.MatchString(cfg.Model)
+	case ProviderOpenAI:
+		return ValidBaseURL(cfg.BaseURL) && openAIModelPattern.MatchString(cfg.Model)
+	default:
+		return false
+	}
 }
 
 // sameEntries treats a nil and an empty list alike.
@@ -100,7 +121,7 @@ func sameEntries(a, b []suppress.Entry) bool {
 func isSentinel(err error) bool {
 	for _, s := range []error{
 		ErrTooLarge, ErrSyntax, ErrDocuments, ErrAnchor, ErrTag, ErrNotMapping,
-		ErrUnknownKey, ErrDuplicateKey, ErrMissingVersion, ErrVersion, ErrFailOn, ErrModel,
+		ErrUnknownKey, ErrDuplicateKey, ErrMissingVersion, ErrVersion, ErrFailOn, ErrModel, ErrProvider, ErrBaseURL, ErrEndpoint,
 		ErrSuppressions, ErrSuppression, suppress.ErrRule, suppress.ErrPath, suppress.ErrReason,
 	} {
 		if errors.Is(err, s) {

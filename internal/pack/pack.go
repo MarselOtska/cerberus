@@ -74,6 +74,10 @@ type Input struct {
 	Withheld         []review.Untrusted
 	BaseSHA, HeadSHA string
 	Model            string
+	// Provider and BaseURL are where Reason sends the pack: empty for
+	// Anthropic, or ProviderOpenAI and its base URL, from the base branch's
+	// config (ADR 0010).
+	Provider, BaseURL string
 	// BudgetTokens is the token budget; zero means DefaultBudgetTokens.
 	BudgetTokens int
 }
@@ -84,6 +88,9 @@ type Pack struct {
 	Format           int
 	BaseSHA, HeadSHA string
 	Model            string
+	// Provider is empty for Anthropic, or ProviderOpenAI; BaseURL is set
+	// only with ProviderOpenAI. Decode holds them to ValidEndpoint.
+	Provider, BaseURL string
 	// Partial is true when anything was cut or left out: a capped title or
 	// body, an omitted file or a truncated findings summary.
 	Partial bool
@@ -146,7 +153,7 @@ func Build(in Input) Pack {
 
 	p := Pack{
 		Format: Format, BaseSHA: in.BaseSHA, HeadSHA: in.HeadSHA, Model: in.Model,
-		Partial: false, Omitted: []review.Untrusted{}, Files: []File{}, Findings: []Finding{},
+		Provider: in.Provider, BaseURL: in.BaseURL, Partial: false, Omitted: []review.Untrusted{}, Files: []File{}, Findings: []Finding{},
 	}
 
 	p.Title, p.Partial = b.text(in.Title, MaxTitle)
@@ -370,10 +377,13 @@ func encodedCost(s string) int {
 // The wire types of pack.json. The content travels as plain fields; Decode
 // wraps each one in Untrusted again.
 type wirePack struct {
-	Format   *int          `json:"format"`
-	BaseSHA  string        `json:"base_sha"`
-	HeadSHA  string        `json:"head_sha"`
-	Model    string        `json:"model"`
+	Format  *int   `json:"format"`
+	BaseSHA string `json:"base_sha"`
+	HeadSHA string `json:"head_sha"`
+	Model   string `json:"model"`
+	// Absent for Anthropic, so an Anthropic pack is the bytes it always was.
+	Provider string        `json:"provider,omitempty"`
+	BaseURL  string        `json:"base_url,omitempty"`
 	Partial  bool          `json:"partial"`
 	Omitted  []string      `json:"omitted_files"`
 	PR       *wirePR       `json:"pr"`
@@ -405,7 +415,8 @@ type wireFinding struct {
 func (p Pack) Encode() ([]byte, error) {
 	format := p.Format
 	w := wirePack{
-		Format: &format, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Model: p.Model, Partial: p.Partial,
+		Format: &format, BaseSHA: p.BaseSHA, HeadSHA: p.HeadSHA, Model: p.Model,
+		Provider: p.Provider, BaseURL: p.BaseURL, Partial: p.Partial,
 		Omitted:  make([]string, 0, len(p.Omitted)),
 		PR:       &wirePR{Title: p.Title.Raw(), Body: p.Body.Raw()},
 		Files:    make([]wireFile, 0, len(p.Files)),

@@ -25,29 +25,29 @@ func TestParse(t *testing.T) {
 		want    Config
 		wantErr error
 	}{
-		{name: "version only", in: "version: 1\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
-		{name: "fail_on high", in: "version: 1\nfail_on: high\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
-		{name: "fail_on medium", in: "version: 1\nfail_on: medium\n", want: Config{FailOn: review.SeverityMedium, Model: DefaultModel}, wantErr: nil},
-		{name: "fail_on low", in: "version: 1\nfail_on: low\n", want: Config{FailOn: review.SeverityLow, Model: DefaultModel}, wantErr: nil},
-		{name: "fail_on none", in: "fail_on: none\nversion: 1\n", want: Config{FailOn: 0, Model: DefaultModel}, wantErr: nil},
-		{name: "quoted fail_on", in: "version: 1\nfail_on: \"low\"\n", want: Config{FailOn: review.SeverityLow, Model: DefaultModel}, wantErr: nil},
-		{name: "comments", in: "# settings\nversion: 1 # v1\n# end\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
-		{name: "flow mapping", in: "{version: 1, fail_on: none}\n", want: Config{FailOn: 0, Model: DefaultModel}, wantErr: nil},
-		{name: "document marker", in: "---\nversion: 1\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
-		{name: "no trailing newline", in: "version: 1", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+		{name: "version only", in: "version: 1\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "fail_on high", in: "version: 1\nfail_on: high\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "fail_on medium", in: "version: 1\nfail_on: medium\n", want: Config{FailOn: review.SeverityMedium, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "fail_on low", in: "version: 1\nfail_on: low\n", want: Config{FailOn: review.SeverityLow, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "fail_on none", in: "fail_on: none\nversion: 1\n", want: Config{FailOn: 0, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "quoted fail_on", in: "version: 1\nfail_on: \"low\"\n", want: Config{FailOn: review.SeverityLow, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "comments", in: "# settings\nversion: 1 # v1\n# end\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "flow mapping", in: "{version: 1, fail_on: none}\n", want: Config{FailOn: 0, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "document marker", in: "---\nversion: 1\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "no trailing newline", in: "version: 1", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
 
 		{
 			name: "suppressions",
 			in: "version: 1\nsuppressions:\n  - rule: AGT-006\n    path: docs/examples/\n    reason: \"  Examples, kept on purpose.  \"\n" +
 				"  - {rule: gitleaks/not-scanned, path: fixtures/key.pem, reason: a fixture}\n",
-			want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Suppressions: []suppress.Entry{
+			want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, Suppressions: []suppress.Entry{
 				{Rule: "AGT-006", Path: "docs/examples/", Reason: "Examples, kept on purpose."},
 				{Rule: "gitleaks/not-scanned", Path: "fixtures/key.pem", Reason: "a fixture"},
 			}},
 			wantErr: nil,
 		},
-		{name: "no suppressions", in: "version: 1\nsuppressions: []\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Suppressions: []suppress.Entry{}}, wantErr: nil},
-		{name: "at the entry cap", in: "version: 1\nsuppressions:\n" + entries(suppress.MaxEntries), want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Suppressions: repeated(suppress.MaxEntries)}, wantErr: nil},
+		{name: "no suppressions", in: "version: 1\nsuppressions: []\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, Suppressions: []suppress.Entry{}}, wantErr: nil},
+		{name: "at the entry cap", in: "version: 1\nsuppressions:\n" + entries(suppress.MaxEntries), want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, Suppressions: repeated(suppress.MaxEntries)}, wantErr: nil},
 		{name: "over the entry cap", in: "version: 1\nsuppressions:\n" + entries(suppress.MaxEntries+1), want: Default(), wantErr: ErrSuppressions},
 		{name: "suppressions null", in: "version: 1\nsuppressions:\n", want: Default(), wantErr: ErrSuppressions},
 		{name: "suppressions mapping", in: "version: 1\nsuppressions:\n  rule: AGT-001\n", want: Default(), wantErr: ErrSuppressions},
@@ -113,9 +113,9 @@ func TestParse(t *testing.T) {
 		{name: "number", in: "1\n", want: Default(), wantErr: ErrNotMapping},
 		{name: "syntax", in: "version: 1\nfail_on: [high\n", want: Default(), wantErr: ErrSyntax},
 		{name: "tab indent", in: "version: 1\n\tfail_on: high\n", want: Default(), wantErr: ErrSyntax},
-		{name: "reason model", in: "version: 1\nreason:\n  model: claude-sonnet-5-5\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-sonnet-5-5"}, wantErr: nil},
-		{name: "reason flow", in: "version: 1\nreason: {model: claude-opus-5-5-20261101}\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-opus-5-5-20261101"}, wantErr: nil},
-		{name: "reason empty mapping", in: "version: 1\nreason: {}\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel}, wantErr: nil},
+		{name: "reason model", in: "version: 1\nreason:\n  model: claude-sonnet-5-5\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-sonnet-5-5", Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "reason flow", in: "version: 1\nreason: {model: claude-opus-5-5-20261101}\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-opus-5-5-20261101", Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "reason empty mapping", in: "version: 1\nreason: {}\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
 		{name: "reason null", in: "version: 1\nreason:\n", want: Default(), wantErr: ErrNotMapping},
 		{name: "reason scalar", in: "version: 1\nreason: claude-opus-5-5\n", want: Default(), wantErr: ErrNotMapping},
 		{name: "reason unknown key", in: "version: 1\nreason:\n  temperature: 0\n", want: Default(), wantErr: ErrUnknownKey},
@@ -127,6 +127,36 @@ func TestParse(t *testing.T) {
 		{name: "model number", in: "version: 1\nreason:\n  model: 5\n", want: Default(), wantErr: ErrModel},
 		{name: "model too long", in: "version: 1\nreason:\n  model: claude-" + strings.Repeat("a", 61) + "\n", want: Default(), wantErr: ErrModel},
 		{name: "oversize", in: "version: 1\n" + strings.Repeat("#", MaxBytes), want: Default(), wantErr: ErrTooLarge},
+		{
+			name: "local ollama", in: "version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n  model: llama3.1:8b\n",
+			want: Config{FailOn: review.SeverityHigh, Model: "llama3.1:8b", Provider: ProviderOpenAI, BaseURL: "http://localhost:11434/v1"}, wantErr: nil,
+		},
+		{
+			name: "openai keys in any order", in: "version: 1\nreason: {model: gpt-5-mini, base_url: \"https://api.openai.com/v1\", provider: openai}\n",
+			want: Config{FailOn: review.SeverityHigh, Model: "gpt-5-mini", Provider: ProviderOpenAI, BaseURL: "https://api.openai.com/v1"}, wantErr: nil,
+		},
+		{
+			name: "vllm model with a slash", in: "version: 1\nreason:\n  provider: openai\n  base_url: https://vllm.example:8443/v1\n  model: meta-llama/Llama-3.1-8B-Instruct\n",
+			want: Config{FailOn: review.SeverityHigh, Model: "meta-llama/Llama-3.1-8B-Instruct", Provider: ProviderOpenAI, BaseURL: "https://vllm.example:8443/v1"}, wantErr: nil,
+		},
+		{name: "anthropic named", in: "version: 1\nreason:\n  provider: anthropic\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic}, wantErr: nil},
+		{name: "unknown provider", in: "version: 1\nreason:\n  provider: gemini\n", want: Default(), wantErr: ErrProvider},
+		{name: "provider upper case", in: "version: 1\nreason:\n  provider: OpenAI\n", want: Default(), wantErr: ErrProvider},
+		{name: "provider number", in: "version: 1\nreason:\n  provider: 1\n", want: Default(), wantErr: ErrProvider},
+		{name: "duplicate provider", in: "version: 1\nreason:\n  provider: openai\n  provider: anthropic\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "duplicate base_url", in: "version: 1\nreason:\n  base_url: https://a.example\n  base_url: https://b.example\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "openai without base_url", in: "version: 1\nreason:\n  provider: openai\n  model: gpt-5\n", want: Default(), wantErr: ErrEndpoint},
+		{name: "openai without model", in: "version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n", want: Default(), wantErr: ErrEndpoint},
+		{name: "base_url without provider", in: "version: 1\nreason:\n  base_url: https://api.openai.com/v1\n", want: Default(), wantErr: ErrEndpoint},
+		{name: "base_url with anthropic", in: "version: 1\nreason:\n  provider: anthropic\n  base_url: https://api.anthropic.com\n", want: Default(), wantErr: ErrEndpoint},
+		{name: "plain http off the machine", in: "version: 1\nreason:\n  provider: openai\n  base_url: http://ollama.lan:11434/v1\n  model: m\n", want: Default(), wantErr: ErrBaseURL},
+		{name: "base_url with user", in: "version: 1\nreason:\n  provider: openai\n  base_url: https://u:p@api.openai.com/v1\n  model: m\n", want: Default(), wantErr: ErrBaseURL},
+		{name: "base_url with query", in: "version: 1\nreason:\n  provider: openai\n  base_url: https://api.openai.com/v1?k=v\n  model: m\n", want: Default(), wantErr: ErrBaseURL},
+		{name: "base_url number", in: "version: 1\nreason:\n  provider: openai\n  base_url: 1\n  model: m\n", want: Default(), wantErr: ErrBaseURL},
+		{name: "base_url too long", in: "version: 1\nreason:\n  provider: openai\n  base_url: https://" + strings.Repeat("a", MaxBaseURL) + "\n  model: m\n", want: Default(), wantErr: ErrBaseURL},
+		{name: "openai model with space", in: "version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n  model: \"llama 3\"\n", want: Default(), wantErr: ErrModel},
+		{name: "openai model too long", in: "version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n  model: " + strings.Repeat("a", 129) + "\n", want: Default(), wantErr: ErrModel},
+		{name: "anthropic keeps the claude check", in: "version: 1\nreason:\n  provider: anthropic\n  model: llama3.1:8b\n", want: Default(), wantErr: ErrModel},
 	}
 
 	for _, tc := range tests {
@@ -162,28 +192,31 @@ func TestParseErrorsDoNotQuote(t *testing.T) {
 	t.Parallel()
 
 	inputs := map[string]string{
-		"unknown key":        "version: 1\n" + planted + ": high\n",
-		"bad fail_on":        "version: 1\nfail_on: " + planted + "\n",
-		"bad version":        "version: " + planted + "\n",
-		"anchor name":        "version: 1\nfail_on: &" + planted + " high\n",
-		"alias name":         "version: 1\nfail_on: *" + planted + "\n",
-		"tag":                "version: !" + planted + " 1\n",
-		"syntax":             "version: 1\nfail_on: [" + planted + "\n",
-		"syntax quote":       "version: 1\nfail_on: \"" + planted + "\n",
-		"scalar":             planted + "\n",
-		"two documents":      "version: 1\n---\n" + planted + "\n",
-		"duplicate":          "version: 1\nfail_on: high\nfail_on: " + planted + "\n",
-		"list":               "- " + planted + "\n",
-		"bad indent":         "version: 1\n  " + planted + ": x\n",
-		"oversize":           "version: 1\n# " + strings.Repeat(planted, MaxBytes/len(planted)+1) + "\n",
-		"reason key":         "version: 1\nreason:\n  " + planted + ": x\n",
-		"reason model":       "version: 1\nreason:\n  model: " + planted + "\n",
-		"reason scalar":      "version: 1\nreason: " + planted + "\n",
-		"suppression rule":   "version: 1\nsuppressions:\n  - {rule: " + planted + ", path: a, reason: r}\n",
-		"suppression path":   "version: 1\nsuppressions:\n  - {rule: AGT-001, path: /" + planted + ", reason: r}\n",
-		"suppression reason": "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, reason: \"" + planted + "\\nx\"}\n",
-		"suppression key":    "version: 1\nsuppressions:\n  - {" + planted + ": x}\n",
-		"suppression scalar": "version: 1\nsuppressions:\n  - " + planted + "\n",
+		"unknown key":         "version: 1\n" + planted + ": high\n",
+		"bad fail_on":         "version: 1\nfail_on: " + planted + "\n",
+		"bad version":         "version: " + planted + "\n",
+		"anchor name":         "version: 1\nfail_on: &" + planted + " high\n",
+		"alias name":          "version: 1\nfail_on: *" + planted + "\n",
+		"tag":                 "version: !" + planted + " 1\n",
+		"syntax":              "version: 1\nfail_on: [" + planted + "\n",
+		"syntax quote":        "version: 1\nfail_on: \"" + planted + "\n",
+		"scalar":              planted + "\n",
+		"two documents":       "version: 1\n---\n" + planted + "\n",
+		"duplicate":           "version: 1\nfail_on: high\nfail_on: " + planted + "\n",
+		"list":                "- " + planted + "\n",
+		"bad indent":          "version: 1\n  " + planted + ": x\n",
+		"oversize":            "version: 1\n# " + strings.Repeat(planted, MaxBytes/len(planted)+1) + "\n",
+		"reason key":          "version: 1\nreason:\n  " + planted + ": x\n",
+		"reason model":        "version: 1\nreason:\n  model: " + planted + "\n",
+		"reason scalar":       "version: 1\nreason: " + planted + "\n",
+		"reason provider":     "version: 1\nreason:\n  provider: " + planted + "\n",
+		"reason base_url":     "version: 1\nreason:\n  provider: openai\n  model: m\n  base_url: https://x.example/" + planted + "?q\n",
+		"reason openai model": "version: 1\nreason:\n  provider: openai\n  base_url: http://localhost/v1\n  model: \"" + planted + " x\"\n",
+		"suppression rule":    "version: 1\nsuppressions:\n  - {rule: " + planted + ", path: a, reason: r}\n",
+		"suppression path":    "version: 1\nsuppressions:\n  - {rule: AGT-001, path: /" + planted + ", reason: r}\n",
+		"suppression reason":  "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, reason: \"" + planted + "\\nx\"}\n",
+		"suppression key":     "version: 1\nsuppressions:\n  - {" + planted + ": x}\n",
+		"suppression scalar":  "version: 1\nsuppressions:\n  - " + planted + "\n",
 	}
 
 	for name, in := range inputs {
@@ -242,22 +275,57 @@ func TestParseFailOn(t *testing.T) {
 	}
 }
 
-// reason.model is held to the pattern pack.Decode checks, or a config could
-// name a model that every pack then fails on.
-func TestModelPatternIsPacks(t *testing.T) {
+// reason.model and reason.base_url are held to the checks pack.Decode
+// makes, or a config could name a model or a server that every pack then
+// fails on.
+func TestEndpointChecksArePacks(t *testing.T) {
 	t.Parallel()
 
 	for _, m := range []string{
 		"claude-opus-5-5", "claude-a", "claude-opus-5-5-20261101", "claude-3.5", "claude-", "claude-A",
 		"claude-opus 5", "gpt-5", "xclaude-a", "claude-a\n", "claude-" + strings.Repeat("a", 60), "claude-" + strings.Repeat("a", 61),
+		"llama3.1:8b", "meta-llama/Llama-3.1-8B-Instruct", "qwen2.5-coder:32b-instruct-q4_K_M", "-a", "/a", "a b", "a@b",
+		strings.Repeat("a", 128), strings.Repeat("a", 129), "",
 	} {
-		if got, want := modelPattern.MatchString(m), pack.ValidModel(m); got != want {
+		got := [2]bool{modelPattern.MatchString(m), openAIModelPattern.MatchString(m)}
+		want := [2]bool{pack.ValidModelFor("", m), pack.ValidModelFor(pack.ProviderOpenAI, m)}
+
+		if got != want {
 			t.Errorf("%q: config accepts %v, pack accepts %v", m, got, want)
 		}
 	}
 
-	if !pack.ValidModel(DefaultModel) {
-		t.Errorf("DefaultModel %q fails pack.ValidModel", DefaultModel)
+	for _, u := range []string{
+		"https://api.openai.com/v1", "https://generativelanguage.googleapis.com/v1beta/openai", "http://localhost:11434/v1",
+		"http://127.0.0.1:11434/v1", "http://[::1]:11434/v1", "http://localhost.:11434/v1", "http://127.0.0.2/v1",
+		"http://ollama.lan/v1", "https://u:p@h.example/v1", "https://h.example/v1?x", "https://h.example/v1#x",
+		"https://h.example/v1?", "HTTPS://h.example", "https:///v1", "ftp://localhost", "", "https://" + strings.Repeat("a", MaxBaseURL-8),
+		"https://" + strings.Repeat("a", MaxBaseURL-7), "https://h.example/v1\n", "https://h.ex%61mple/v1",
+		"http://localhost:1/v1", "http://localhost:65535/v1", "http://localhost:0/v1", "http://localhost:65536/v1",
+		"https://h.example:99999/v1", "https://h.example/v1//", "https://h.example//", "https://h.example/v1/",
+	} {
+		if got, want := ValidBaseURL(u), pack.ValidBaseURL(u); got != want {
+			t.Errorf("%q: config accepts %v, pack accepts %v", u, got, want)
+		}
+	}
+
+	if MaxBaseURL != pack.MaxBaseURL || !pack.ValidModelFor("", DefaultModel) {
+		t.Errorf("MaxBaseURL %d, pack.MaxBaseURL %d; DefaultModel %q must pass pack's Claude check", MaxBaseURL, pack.MaxBaseURL, DefaultModel)
+	}
+}
+
+func TestIsLoopbackURL(t *testing.T) {
+	t.Parallel()
+
+	for u, want := range map[string]bool{
+		"http://localhost:11434/v1": true, "http://127.0.0.1:11434/v1": true, "http://[::1]:11434/v1": true,
+		"https://localhost/v1": true, "https://api.openai.com/v1": false, "http://localhost.:11434/v1": false,
+		"http://127.0.0.2/v1": false, "http://localhost/v1?x": false, "": false,
+		"http://localhost:0/v1": false, "http://localhost:65536/v1": false, "http://localhost:11434/v1//": false,
+	} {
+		if got := IsLoopbackURL(u); got != want {
+			t.Errorf("IsLoopbackURL(%q) = %v, want %v", u, got, want)
+		}
 	}
 }
 

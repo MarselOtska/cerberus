@@ -27,6 +27,9 @@ const (
 	keyReason  = "reason"
 	keyModel   = "model"
 
+	keyProvider = "provider"
+	keyBaseURL  = "base_url"
+
 	keySuppressions = "suppressions"
 	keyRule         = "rule"
 	keyPath         = "path"
@@ -35,10 +38,26 @@ const (
 // DefaultModel is the model Reason asks when the file names none.
 const DefaultModel = "claude-opus-5-5"
 
-// modelPattern is pack.Decode's: a model name is sent to the API and written
-// to model.json, so it is held to a small alphabet. A test keeps the two
-// equal; config does not import pack, which would bring the diff parser in.
-var modelPattern = regexp.MustCompile(`^claude-[a-z0-9.-]{1,60}$`) //nolint:gochecknoglobals // compiled once, never written.
+// The providers reason.provider names (ADR 0010).
+const (
+	// ProviderAnthropic is the Claude Messages API, the default.
+	ProviderAnthropic = "anthropic"
+	// ProviderOpenAI is any server of the OpenAI Chat Completions API:
+	// OpenAI, Gemini's compatible endpoint, Ollama, vLLM.
+	ProviderOpenAI = "openai"
+)
+
+// MaxBaseURL bounds reason.base_url, as pack.MaxBaseURL does.
+const MaxBaseURL = 256
+
+// modelPattern and openAIModelPattern are pack.ValidModelFor's: a model name
+// is sent to the API and written to model.json, so it is held to a small
+// alphabet. A test keeps them equal; config does not import pack, which would
+// bring the diff parser in.
+var (
+	modelPattern       = regexp.MustCompile(`^claude-[a-z0-9.-]{1,60}$`)            //nolint:gochecknoglobals // compiled once, never written.
+	openAIModelPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$`) //nolint:gochecknoglobals // compiled once, never written.
+)
 
 // The errors Parse wraps. None of their messages, nor the line and key Parse
 // adds, quote the file.
@@ -68,9 +87,19 @@ var (
 	ErrVersion = errors.New("must be 1")
 	// ErrFailOn means a fail_on or --fail-on value is not a known severity.
 	ErrFailOn = errors.New("must be high, medium, low or none")
-	// ErrModel means reason.model is not a Claude model name: "claude-"
-	// then 1 to 60 of a-z, 0-9, "." and "-".
-	ErrModel = errors.New("must be a model name such as claude-opus-5-5")
+	// ErrModel means reason.model is not a model name for the provider: for
+	// anthropic "claude-" then 1 to 60 of a-z, 0-9, "." and "-"; for openai
+	// a letter or digit then up to 127 of letters, digits, ".", "_", ":", "/"
+	// and "-".
+	ErrModel = errors.New("must be a model name such as claude-opus-5-5, or with provider openai one such as llama3.1:8b")
+	// ErrProvider means reason.provider is not anthropic or openai.
+	ErrProvider = errors.New("must be anthropic or openai")
+	// ErrBaseURL means reason.base_url is not a URL the model key may be sent
+	// to; see ValidBaseURL.
+	ErrBaseURL = errors.New("must be an https URL, or http to localhost, 127.0.0.1 or [::1], with no user, query or fragment, at most 256 bytes")
+	// ErrEndpoint means the reason keys do not fit together: provider openai
+	// needs base_url and model, and base_url is for provider openai only.
+	ErrEndpoint = errors.New("provider openai needs base_url and model, and base_url is for provider openai only")
 	// ErrSuppressions means suppressions is not a list of mappings, or holds
 	// more than suppress.MaxEntries of them.
 	ErrSuppressions = errors.New("must be a list of at most 100 mappings")
@@ -86,8 +115,14 @@ type Config struct {
 	// It is SeverityHigh when the file does not set fail_on.
 	FailOn review.Severity
 	// Model is the model Reason asks, from reason.model. It is DefaultModel
-	// when the file does not set it.
+	// when the file does not set it, which only provider anthropic allows.
 	Model string
+	// Provider is reason.provider: ProviderAnthropic, the default, or
+	// ProviderOpenAI.
+	Provider string
+	// BaseURL is reason.base_url, the API root of an OpenAI-compatible
+	// server; set with ProviderOpenAI only, and then always.
+	BaseURL string
 	// Suppressions are the entries of suppressions, in file order, each
 	// reason trimmed. They come from the base branch only (ADR 0004, 0009).
 	Suppressions []suppress.Entry
@@ -95,7 +130,7 @@ type Config struct {
 
 // Default is the config of a repository without .cerberus.yaml.
 func Default() Config {
-	return Config{FailOn: review.SeverityHigh, Model: DefaultModel}
+	return Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, BaseURL: "", Suppressions: nil}
 }
 
 // ParseFailOn reads a severity threshold, as fail_on and --fail-on give it.
@@ -213,7 +248,7 @@ func field(cfg *Config, key string, n ast.Node) error {
 		cfg.FailOn, err = failOn(n)
 	case keyReason:
 		// The sections' errors carry their own line and key.
-		cfg.Model, err = reasonSection(n)
+		cfg.Model, cfg.Provider, cfg.BaseURL, err = reasonSection(n)
 
 		return err
 	case keySuppressions:
@@ -337,8 +372,11 @@ func failOn(n ast.Node) (review.Severity, error) {
 	return ParseFailOn(s.Value)
 }
 
-// reasonSection reads the reason mapping, whose one key is model.
-func reasonSection(n ast.Node) (string, error) {
+// reasonSection reads the reason mapping: model, provider and base_url,
+// each at most once and each a string. Which model names are allowed depends
+// on the provider, which can come after the model, so the values are checked
+// once all are read. It returns the model, the provider and the base URL.
+func reasonSection(n ast.Node) (string, string, string, error) {
 	var pairs []*ast.MappingValueNode
 
 	switch m := n.(type) {
@@ -347,33 +385,85 @@ func reasonSection(n ast.Node) (string, error) {
 	case *ast.MappingValueNode:
 		pairs = []*ast.MappingValueNode{m}
 	default:
-		return "", fmt.Errorf("line %d: %s %w", line(n), keyReason, ErrNotMapping)
+		return "", "", "", fmt.Errorf("line %d: %s %w", line(n), keyReason, ErrNotMapping)
 	}
 
-	model, seen := DefaultModel, false
+	values := map[string]*ast.StringNode{}
 
 	for _, pair := range pairs {
 		key, ok := pair.Key.(*ast.StringNode)
-		if !ok || key.Value != keyModel {
-			return "", fmt.Errorf("line %d: %s: %w", line(pair.Key), keyReason, ErrUnknownKey)
+		if !ok || !reasonKey(key.Value) {
+			return "", "", "", fmt.Errorf("line %d: %s: %w", line(pair.Key), keyReason, ErrUnknownKey)
 		}
 
-		if seen {
-			return "", fmt.Errorf("line %d: %s.%s: %w", line(pair.Key), keyReason, keyModel, ErrDuplicateKey)
+		// key.Value is one of the constants here, so naming it quotes
+		// nothing the file chose.
+		if _, dup := values[key.Value]; dup {
+			return "", "", "", fmt.Errorf("line %d: %s.%s: %w", line(pair.Key), keyReason, key.Value, ErrDuplicateKey)
 		}
-
-		seen = true
 
 		v, ok := pair.Value.(*ast.StringNode)
-		if !ok || !modelPattern.MatchString(v.Value) {
-			return "", fmt.Errorf("line %d: %s.%s %w", line(pair.Value), keyReason, keyModel, ErrModel)
+		if !ok {
+			return "", "", "", fmt.Errorf("line %d: %s.%s %w", line(pair.Value), keyReason, key.Value, reasonErrs[key.Value])
+		}
+
+		values[key.Value] = v
+	}
+
+	return reasonValues(n, values)
+}
+
+// reasonValues checks the values of the reason mapping against each other.
+func reasonValues(n ast.Node, values map[string]*ast.StringNode) (string, string, string, error) {
+	model, provider, baseURL := DefaultModel, ProviderAnthropic, ""
+
+	if v := values[keyProvider]; v != nil {
+		if v.Value != ProviderAnthropic && v.Value != ProviderOpenAI {
+			return "", "", "", fmt.Errorf("line %d: %s.%s %w", line(v), keyReason, keyProvider, ErrProvider)
+		}
+
+		provider = v.Value
+	}
+
+	if v := values[keyBaseURL]; v != nil {
+		if !ValidBaseURL(v.Value) {
+			return "", "", "", fmt.Errorf("line %d: %s.%s %w", line(v), keyReason, keyBaseURL, ErrBaseURL)
+		}
+
+		baseURL = v.Value
+	}
+
+	pattern := modelPattern
+	if provider == ProviderOpenAI {
+		pattern = openAIModelPattern
+	}
+
+	if v := values[keyModel]; v != nil {
+		if !pattern.MatchString(v.Value) {
+			return "", "", "", fmt.Errorf("line %d: %s.%s %w", line(v), keyReason, keyModel, ErrModel)
 		}
 
 		model = v.Value
 	}
 
-	return model, nil
+	// The default model is a Claude name, so provider openai must name its
+	// own, and an Anthropic config has no base URL to send the key to.
+	if (provider == ProviderOpenAI) != (baseURL != "") || (provider == ProviderOpenAI && values[keyModel] == nil) {
+		return "", "", "", fmt.Errorf("line %d: %s %w", line(n), keyReason, ErrEndpoint)
+	}
+
+	return model, provider, baseURL, nil
 }
+
+// reasonKey reports whether k is a key of the reason mapping.
+func reasonKey(k string) bool {
+	return k == keyModel || k == keyProvider || k == keyBaseURL
+}
+
+// reasonErrs is the error for a reason value that is not a string.
+//
+//nolint:gochecknoglobals // a fixed table, never written.
+var reasonErrs = map[string]error{keyModel: ErrModel, keyProvider: ErrProvider, keyBaseURL: ErrBaseURL}
 
 // mapping returns the pairs of the top-level mapping.
 func mapping(body ast.Node) ([]*ast.MappingValueNode, error) {

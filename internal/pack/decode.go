@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"regexp"
 
 	"github.com/MarselOtska/cerberus/internal/classify"
 	"github.com/MarselOtska/cerberus/internal/review"
@@ -25,17 +24,9 @@ const maxRuleLen = 64
 // fixed text: a pack holds pull request content, so no error quotes it.
 var ErrMalformed = errors.New("pack: malformed pack.json")
 
-// modelPattern is what a model name may be: it is sent to the API and
-// written to model.json, so it is held to a small alphabet.
-var modelPattern = regexp.MustCompile(`^claude-[a-z0-9.-]{1,60}$`)
-
-// ValidModel reports whether s is a model name Cerberus sends.
-func ValidModel(s string) bool {
-	return modelPattern.MatchString(s)
-}
-
 // Decode reads pack.json strictly: one object, no unknown field, no trailing
-// data, format 1, full SHAs, a valid model and every field in range. Anything
+// data, format 1, full SHAs, a provider, base URL and model that fit together
+// (ValidEndpoint) and every field in range. Anything
 // else is ErrMalformed. The pull request's strings come back Untrusted.
 func Decode(r io.Reader) (Pack, error) {
 	data, err := io.ReadAll(io.LimitReader(r, MaxInput+1))
@@ -64,13 +55,14 @@ func Decode(r io.Reader) (Pack, error) {
 
 func validHeader(w wirePack) bool {
 	return w.Format != nil && *w.Format == Format && w.PR != nil &&
-		IsSHA(w.BaseSHA) && IsSHA(w.HeadSHA) && ValidModel(w.Model) &&
+		IsSHA(w.BaseSHA) && IsSHA(w.HeadSHA) && ValidEndpoint(w.Provider, w.BaseURL, w.Model) &&
 		len(w.PR.Title) <= MaxTitle && len(w.PR.Body) <= MaxBody
 }
 
 func unwire(w wirePack) (Pack, error) {
 	p := Pack{
-		Format: Format, BaseSHA: w.BaseSHA, HeadSHA: w.HeadSHA, Model: w.Model, Partial: w.Partial,
+		Format: Format, BaseSHA: w.BaseSHA, HeadSHA: w.HeadSHA, Model: w.Model,
+		Provider: w.Provider, BaseURL: w.BaseURL, Partial: w.Partial,
 		Omitted: make([]review.Untrusted, 0, len(w.Omitted)),
 		Title:   review.NewUntrusted(w.PR.Title), Body: review.NewUntrusted(w.PR.Body),
 		Files:    make([]File, 0, len(w.Files)),

@@ -214,7 +214,7 @@ func TestDecodeResultRejects(t *testing.T) {
 		}())},
 		{"short head", encode(t, with(func(m map[string]any) { m["head_sha"] = head[:39] }))},
 		{"upper-case head", encode(t, with(func(m map[string]any) { m["head_sha"] = strings.ToUpper(head) }))},
-		{"bad model", encode(t, with(func(m map[string]any) { m["model"] = "gpt-4" }))},
+		{"bad model", encode(t, with(func(m map[string]any) { m["model"] = "gpt 4" }))},
 		{"bad request id", encode(t, with(func(m map[string]any) { m["request_id"] = "req 01" }))},
 		{"bad prompt version", encode(t, with(func(m map[string]any) { m["prompt_version"] = "Reason V1" }))},
 		{"bad prompt sha", encode(t, with(func(m map[string]any) { m["prompt_sha256"] = promptSum[:63] + "G" }))},

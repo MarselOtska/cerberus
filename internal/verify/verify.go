@@ -15,6 +15,11 @@ var ErrHeadMismatch = errors.New("verify: the model result, the pack and the tra
 // the pack's diffs are not the trace's diff.
 var ErrBaseMismatch = errors.New("verify: the pack and the trace name different base commits")
 
+// ErrModel means model.json names a model the pack's provider would not
+// have been sent: model.json does not name its provider, so DecodeResult
+// accepts every provider's alphabet, and the pack decides here.
+var ErrModel = errors.New("verify: the model result names a model the pack's provider does not use")
+
 // DropReason is why Verify dropped a model finding. The set is closed.
 type DropReason int
 
@@ -122,6 +127,10 @@ func Verify(in Input) (Outcome, error) {
 
 	if in.Base != "" && in.Pack.BaseSHA != "" && in.Pack.BaseSHA != in.Base {
 		return Outcome{}, ErrBaseMismatch
+	}
+
+	if !pack.ValidModelFor(in.Pack.Provider, in.Result.Model) {
+		return Outcome{}, ErrModel
 	}
 
 	out := Outcome{

@@ -170,7 +170,7 @@ func reviewWith(ctx context.Context, prov Provider, p pack.Pack, rnd io.Reader) 
 	res.RequestID, res.Usage = resp.RequestID, resp.Usage
 	// The API names the model snapshot that answered; it is kept only if it
 	// has the form of a model name.
-	if pack.ValidModel(resp.Model) {
+	if pack.ValidModelFor(p.Provider, resp.Model) {
 		res.Model = resp.Model
 	}
 

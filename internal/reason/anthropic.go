@@ -1,17 +1,10 @@
 package reason
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -25,36 +18,13 @@ const (
 	// effort is sent explicitly: the API's default is medium, and a security
 	// review should spend the reasoning a careful reviewer would.
 	effort = "high"
-
-	attemptTimeout = 5 * time.Minute
-	maxResponse    = 4 << 20
-	maxAttempts    = 3
-
-	defaultRetryAfter = 5 * time.Second
-	maxRetryAfter     = 60 * time.Second
 )
-
-// backoff is the wait before the second and the third attempt after a 500
-// or a 529.
-var backoff = [...]time.Duration{2 * time.Second, 8 * time.Second} //nolint:gochecknoglobals // fixed table, never written.
-
-// tokenPattern bounds what the API's error type and request ID may be before
-// they go into an error or a log line.
-var tokenPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,128}$`) //nolint:gochecknoglobals // compiled once, never written.
-
-// errRedirect refuses every redirect, so the key goes nowhere a response
-// points to.
-var errRedirect = errors.New("redirect refused")
 
 // Anthropic is the Provider for the Claude Messages API.
 type Anthropic struct {
-	key   string
-	model string
-	url   string
-	http  *http.Client
-	log   *slog.Logger
-	sleep func(context.Context, time.Duration) error
-	now   func() time.Time
+	client
+
+	key string
 }
 
 type option func(*Anthropic)
@@ -66,37 +36,13 @@ func NewAnthropic(key, model string, log *slog.Logger) *Anthropic {
 }
 
 func newAnthropic(key, model string, log *slog.Logger, opts ...option) *Anthropic {
-	a := &Anthropic{
-		key: key, model: model, url: messagesURL, log: log,
-		http: &http.Client{
-			Transport:     directTransport(),
-			CheckRedirect: func(*http.Request, []*http.Request) error { return errRedirect },
-			Jar:           nil,
-			Timeout:       attemptTimeout,
-		},
-		sleep: sleepContext,
-		now:   time.Now,
-	}
+	a := &Anthropic{client: newClient(model, messagesURL, log), key: key}
 
 	for _, o := range opts {
 		o(a)
 	}
 
 	return a
-}
-
-// directTransport is the default transport without a proxy: HTTPS_PROXY on a
-// runner would otherwise route the key through that proxy.
-func directTransport() *http.Transport {
-	t, ok := http.DefaultTransport.(*http.Transport)
-	if !ok {
-		return &http.Transport{Proxy: nil, ForceAttemptHTTP2: true}
-	}
-
-	c := t.Clone()
-	c.Proxy = nil
-
-	return c
 }
 
 type (
@@ -160,63 +106,12 @@ func (a *Anthropic) Review(ctx context.Context, req Request) (Response, error) {
 		return Response{}, &Error{Class: ClassBadRequest, Status: 0, Type: "", RequestID: ""}
 	}
 
-	start := a.now()
-
-	resp, attempts, err := a.retry(ctx, body)
-
-	a.logCall(resp, err, attempts, a.now().Sub(start))
-
-	return resp, err
+	return a.call(ctx, wire{header: a.header, idHeader: "request-id", status: statusError, success: success}, body)
 }
 
-func (a *Anthropic) retry(ctx context.Context, body []byte) (Response, int, error) {
-	for attempt := 1; ; attempt++ {
-		resp, wait, err := a.attempt(ctx, body)
-		if err == nil || wait < 0 || attempt == maxAttempts {
-			return resp, attempt, err
-		}
-
-		if wait == 0 {
-			wait = backoff[attempt-1]
-		}
-
-		if err := a.sleep(ctx, wait); err != nil {
-			return Response{}, attempt, &Error{Class: ClassTimeout, Status: 0, Type: "", RequestID: ""}
-		}
-	}
-}
-
-// attempt sends one request. wait says what to do on failure: below zero do
-// not retry, zero back off, above zero wait that long.
-func (a *Anthropic) attempt(ctx context.Context, body []byte) (Response, time.Duration, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.url, bytes.NewReader(body))
-	if err != nil {
-		return Response{}, -1, &Error{Class: ClassBadRequest, Status: 0, Type: "", RequestID: ""}
-	}
-
-	req.Header.Set("x-api-key", a.key)
-	req.Header.Set("anthropic-version", apiVersion)
-	req.Header.Set("content-type", "application/json")
-
-	resp, err := a.http.Do(req)
-	if err != nil {
-		return Response{}, -1, transportError(ctx, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse+1))
-	id := token(resp.Header.Get("request-id"))
-
-	switch {
-	case err != nil:
-		return Response{}, -1, &Error{Class: classOfReadError(ctx), Status: resp.StatusCode, Type: "", RequestID: id}
-	case len(data) > maxResponse:
-		return Response{}, -1, &Error{Class: ClassInvalidOutput, Status: resp.StatusCode, Type: "", RequestID: id}
-	case resp.StatusCode != http.StatusOK:
-		return statusError(resp, data, id, a.now())
-	}
-
-	return success(data, id)
+func (a *Anthropic) header(h http.Header) {
+	h.Set("x-api-key", a.key)
+	h.Set("anthropic-version", apiVersion)
 }
 
 func success(data []byte, id string) (Response, time.Duration, error) {
@@ -229,7 +124,10 @@ func success(data []byte, id string) (Response, time.Duration, error) {
 		id = token(r.ID)
 	}
 
-	out := Response{Text: "", RequestID: id, Model: r.Model, StopReason: token(r.StopReason), Usage: r.Usage}
+	out := Response{Text: "", RequestID: id, Model: r.Model, StopReason: token(r.StopReason), Usage: Usage{
+		InputTokens: count(r.Usage.InputTokens), OutputTokens: count(r.Usage.OutputTokens),
+		CacheCreationTokens: count(r.Usage.CacheCreationTokens), CacheReadTokens: count(r.Usage.CacheReadTokens),
+	}}
 
 	// A refusal or a cut answer need not match the schema; neither is parsed.
 	switch r.StopReason {
@@ -293,104 +191,4 @@ func statusError(resp *http.Response, data []byte, id string, now time.Time) (Re
 	}
 
 	return Response{}, wait, err
-}
-
-// retryAfter reads retry-after as seconds or as an HTTP date, capped at a
-// minute; a missing or unreadable value waits five seconds.
-func retryAfter(v string, now time.Time) time.Duration {
-	v = strings.TrimSpace(v)
-
-	var d time.Duration
-
-	if n, err := strconv.Atoi(v); err == nil && n >= 0 {
-		d = time.Duration(n) * time.Second
-	} else if t, err := http.ParseTime(v); err == nil {
-		d = max(t.Sub(now), 0)
-	} else {
-		return defaultRetryAfter
-	}
-
-	if d > maxRetryAfter {
-		return maxRetryAfter
-	}
-
-	if d < time.Millisecond {
-		return time.Millisecond
-	}
-
-	return d
-}
-
-func transportError(ctx context.Context, err error) error {
-	if ctx.Err() != nil || isTimeout(err) {
-		return &Error{Class: ClassTimeout, Status: 0, Type: "", RequestID: ""}
-	}
-
-	return &Error{Class: ClassNetwork, Status: 0, Type: "", RequestID: ""}
-}
-
-func classOfReadError(ctx context.Context) Class {
-	if ctx.Err() != nil {
-		return ClassTimeout
-	}
-
-	return ClassNetwork
-}
-
-func isTimeout(err error) bool {
-	var ue *url.Error
-
-	return errors.As(err, &ue) && ue.Timeout()
-}
-
-// token keeps s only if it is a short run of letters, digits, "-" and "_".
-func token(s string) string {
-	if tokenPattern.MatchString(s) {
-		return s
-	}
-
-	return ""
-}
-
-func (a *Anthropic) logCall(resp Response, err error, attempts int, took time.Duration) {
-	if a.log == nil {
-		return
-	}
-
-	attrs := []any{
-		slog.String("model", a.model),
-		slog.String("request_id", resp.RequestID),
-		slog.String("stop_reason", resp.StopReason),
-		slog.Int("input_tokens", resp.Usage.InputTokens),
-		slog.Int("output_tokens", resp.Usage.OutputTokens),
-		slog.Int("cache_creation_input_tokens", resp.Usage.CacheCreationTokens),
-		slog.Int("cache_read_input_tokens", resp.Usage.CacheReadTokens),
-		slog.Int("attempts", attempts),
-		slog.Duration("duration", took),
-	}
-
-	var me *Error
-	if errors.As(err, &me) {
-		if resp.RequestID == "" {
-			attrs[1] = slog.String("request_id", me.RequestID)
-		}
-
-		a.log.Warn("reason: model call failed", append(attrs, slog.String("class", string(me.Class)))...)
-
-		return
-	}
-
-	a.log.Info("reason: model call", attrs...)
-}
-
-func sleepContext(ctx context.Context, d time.Duration) error {
-	t := time.NewTimer(d)
-	defer t.Stop()
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("reason: %w", ctx.Err())
-	case <-t.C:
-		return nil
-	}
 }
