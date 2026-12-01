@@ -123,7 +123,7 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 			continue
 		}
 
-		s := server{name: name, value: servers[name], lines: lines, at: -1, col: 0}
+		s := server{name: name, value: servers[name], lines: lines, at: -1, col: 0, secrets: serverSecrets(servers[name])}
 		s.at, s.col = findText(lines, max(keyAt, 0), keyCol, quoted(name))
 		out = append(out, s.findings(f.Path(), had, allow)...)
 	}
@@ -168,6 +168,25 @@ type server struct {
 	lines []textLine
 	at    int // index of the line holding the name, or -1
 	col   int // byte offset just past the name on that line
+	// secrets are the env and headers values that are literal secrets.
+	secrets map[string]bool
+}
+
+// serverSecrets are the literal secrets in a server's env and headers.
+func serverSecrets(v any) map[string]bool {
+	cfg, _ := v.(map[string]any)
+	out := map[string]bool{}
+
+	for _, field := range []string{"env", "headers"} {
+		values, _ := cfg[field].(map[string]any)
+		for k, x := range values {
+			if v, ok := x.(string); ok && literalSecret(k, v) {
+				out[v] = true
+			}
+		}
+	}
+
+	return out
 }
 
 func (s server) findings(p review.Untrusted, changed bool, allow []string) []review.Finding {
@@ -176,7 +195,7 @@ func (s server) findings(p review.Untrusted, changed bool, allow []string) []rev
 		msg = mcpChanged
 	}
 
-	out := []review.Finding{citeFinding(AGT005ID, msg, p, s.lines, s.at, s.at)}
+	out := []review.Finding{s.cite(p, msg, "")}
 
 	cfg, ok := s.value.(map[string]any)
 	if !ok {
@@ -205,33 +224,87 @@ func (s server) findings(p review.Untrusted, changed bool, allow []string) []rev
 	return out
 }
 
-// cite builds a finding quoting from the server's name to the first line
-// after it that holds needle.
+// cite builds a finding quoting one line of the server: the first line from
+// its name on that holds needle, or the name's line when needle is empty or
+// not found. Every secret-looking string on that line is masked.
 func (s server) cite(p review.Untrusted, msg, needle string) review.Finding {
-	at := -1
-	if s.at >= 0 {
-		at, _ = findText(s.lines, s.at, s.col, needle)
+	line := s.at
+	if s.at >= 0 && needle != "" {
+		if i, _ := findText(s.lines, s.at, s.col, needle); i >= 0 {
+			line = i
+		}
 	}
 
-	return citeFinding(AGT005ID, msg, p, s.lines, s.at, at)
+	f := citeFinding(AGT005ID, msg, p, s.lines, line, line)
+	f.Evidence = s.mask(f.Evidence)
+
+	return f
+}
+
+// mask hides every JSON string on a cited line whose decoded value is a
+// literal secret of the server or has a token's shape. It reads the text as
+// written, so a secret written with escapes (\u0067hp_...) is hidden too.
+func (s server) mask(ev review.Untrusted) review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, raw := range jsonStrings(ev.Raw()) {
+		var v string
+		if json.Unmarshal([]byte(`"`+raw+`"`), &v) == nil && (s.secrets[v] || literalSecret("", v)) {
+			hide = append(hide, review.NewUntrusted(raw))
+		}
+	}
+
+	for v := range s.secrets {
+		hide = append(hide, review.NewUntrusted(v), review.NewUntrusted(bare(v)))
+	}
+
+	return ev.Mask(hide)
+}
+
+// jsonStrings are the contents, as written, of the double-quoted strings in
+// a line, comments included; an unterminated string ends the scan.
+func jsonStrings(line string) []string {
+	var out []string
+
+	for i := 0; i < len(line); i++ {
+		if line[i] != '"' {
+			continue
+		}
+
+		j := i + 1
+		for j < len(line) && line[j] != '"' {
+			if line[j] == '\\' {
+				j++
+			}
+
+			j++
+		}
+
+		if j >= len(line) {
+			break
+		}
+
+		if j > i+1 {
+			out = append(out, line[i+1:j])
+		}
+
+		i = j
+	}
+
+	return out
 }
 
 // secretFindings reports each env or headers value that is a literal secret,
-// with the value masked in the evidence.
+// citing its key's line with the value masked.
 func (s server) secretFindings(p review.Untrusted, cfg map[string]any) []review.Finding {
 	var out []review.Finding
 
 	for _, field := range []string{"env", "headers"} {
 		values, _ := cfg[field].(map[string]any)
 		for _, k := range slices.Sorted(maps.Keys(values)) {
-			v, _ := values[k].(string)
-			if !literalSecret(k, v) {
-				continue
+			if v, _ := values[k].(string); literalSecret(k, v) {
+				out = append(out, s.cite(p, mcpLiteral, quoted(k)))
 			}
-
-			f := s.cite(p, mcpLiteral, quoted(k))
-			f.Evidence = f.Evidence.Mask([]review.Untrusted{review.NewUntrusted(v), review.NewUntrusted(bare(v))})
-			out = append(out, f)
 		}
 	}
 

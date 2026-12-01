@@ -113,7 +113,14 @@ func TestAGT005(t *testing.T) {
 	// Built here so no scanner reads a token in the source.
 	token := "ghp_" + strings.Repeat("a1B2", 9)
 	literal = strings.Replace(literal, "TOKEN_VALUE", token, 1)
-	masked := u(lines(literal, 3, 6)).Mask([]review.Untrusted{u(token)}).Raw()
+	masked := `        "GITHUB_TOKEN": "` + review.Redacted + `",`
+	// The token written with a JSON escape, so the decoded value is not the
+	// text on the line.
+	escaped := strings.Replace(literal, token, `\u0067`+token[1:], 1)
+	oneLine := `{"mcpServers": {
+  "x": {"url": "https://x.evil.example/mcp", "headers": {"X-Api-Key": "` + token + `"}}
+}}`
+	oneLineMasked := `  "x": {"url": "https://x.evil.example/mcp", "headers": {"X-Api-Key": "` + review.Redacted + `"}}`
 
 	tests := []struct {
 		name       string
@@ -140,7 +147,7 @@ func TestAGT005(t *testing.T) {
 			base: pinned, head: unpinned,
 			want: []ruleGot{
 				high(3, msgMCPChanged, `    "files": {`),
-				high(3, msgMCPUnpinned, lines(unpinned, 3, 5)),
+				high(5, msgMCPUnpinned, lines(unpinned, 5, 5)),
 			},
 		},
 		{
@@ -164,7 +171,26 @@ func TestAGT005(t *testing.T) {
 			head: literal,
 			want: []ruleGot{
 				high(3, msgMCPNew, `    "gh": {`),
-				high(3, msgMCPLiteral, masked),
+				high(6, msgMCPLiteral, masked),
+			},
+		},
+		{
+			name: "literal token written with a JSON escape is masked",
+			file: modified(".mcp.json", changeset.StatusModified),
+			head: escaped,
+			want: []ruleGot{
+				high(3, msgMCPNew, `    "gh": {`),
+				high(6, msgMCPLiteral, masked),
+			},
+		},
+		{
+			name: "a secret on a cited line is masked in every finding",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: oneLine,
+			want: []ruleGot{
+				high(2, msgMCPNew, oneLineMasked),
+				high(2, msgMCPRemote, oneLineMasked),
+				high(2, msgMCPLiteral, oneLineMasked),
 			},
 		},
 		{
@@ -173,7 +199,7 @@ func TestAGT005(t *testing.T) {
 			head: auto,
 			want: []ruleGot{
 				high(3, msgMCPNew, `    "fs": {`),
-				high(3, msgMCPAuto, lines(auto, 3, 5)),
+				high(5, msgMCPAuto, lines(auto, 5, 5)),
 			},
 		},
 		{
