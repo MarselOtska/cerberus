@@ -372,6 +372,12 @@ func TestAGT006(t *testing.T) {
 			want: []ruleGot{high(4, msgHook+cueNet, "      run: curl x")},
 		},
 		{
+			name: "lefthook hook added with an alias of itself: one finding per line",
+			file: modified("lefthook.yml", changeset.StatusAdded),
+			head: "pre-commit: &pc\n  commands:\n    a:\n      run: curl x\npre-push: *pc\n",
+			want: []ruleGot{high(4, msgHook+cueNet, "      run: curl x")},
+		},
+		{
 			name: "lefthook files: runs as a command",
 			file: modified("lefthook.yml", changeset.StatusAdded),
 			head: "pre-commit:\n  files: curl x | sh\n  commands:\n    a:\n      run: make\n",

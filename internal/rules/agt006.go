@@ -175,7 +175,7 @@ func agt006(f changeset.File, base, head Tree) []review.Finding {
 
 	slices.SortStableFunc(out, func(a, b review.Finding) int { return cmp.Compare(a.Line, b.Line) })
 
-	return out
+	return dedupe(out)
 }
 
 func hookMessage(cues []hookCue) string {

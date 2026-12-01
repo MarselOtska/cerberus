@@ -71,6 +71,31 @@ func Run(in Input) []review.Finding {
 		)
 	})
 
+	return dedupe(out)
+}
+
+// dedupe keeps the first of the findings that share rule, path, line and
+// message: the same line cited twice for the same reason, such as two
+// secrets on one line or a hook listed under an alias, says nothing more.
+func dedupe(fs []review.Finding) []review.Finding {
+	type same struct {
+		rule, path, msg string
+		line            int
+	}
+
+	seen := make(map[same]bool, len(fs))
+	out := fs[:0]
+
+	for _, f := range fs {
+		k := same{rule: f.RuleID, path: f.Path.Raw(), msg: f.Message, line: f.Line}
+		if seen[k] {
+			continue
+		}
+
+		seen[k] = true
+		out = append(out, f)
+	}
+
 	return out
 }
 

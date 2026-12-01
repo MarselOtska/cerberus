@@ -244,3 +244,42 @@ func TestRunBinaryAgentFileDeleted(t *testing.T) {
 		t.Errorf("read %q from Head for a deleted file", head.reads)
 	}
 }
+
+// Two findings with the same rule, path, line and message say the same thing
+// twice: Run keeps the first. Two literal secrets on one line of an MCP file
+// are one finding.
+func TestRunDedupe(t *testing.T) {
+	t.Parallel()
+
+	content := `{"mcpServers": {"s": {"command": "./server", "env": {"A_TOKEN": "abcdefgh12345678", "B_TOKEN": "zyxwvuts87654321"}}}}` + "\n"
+	diff := "diff --git a/.mcp.json b/.mcp.json\n" +
+		"new file mode 100644\n" +
+		"--- /dev/null\n" +
+		"+++ b/.mcp.json\n" +
+		"@@ -0,0 +1,1 @@\n" +
+		"+" + content
+
+	got := rules.Run(rules.Input{Diff: parse(t, diff), Head: rules.MapTree{".mcp.json": content}})
+
+	type msg struct {
+		Line    int
+		Message string
+	}
+
+	var msgs []msg
+	for _, f := range got {
+		msgs = append(msgs, msg{Line: f.Line, Message: f.Message})
+	}
+
+	seen := map[msg]int{}
+	for _, m := range msgs {
+		seen[m]++
+		if seen[m] > 1 {
+			t.Errorf("finding repeated: line %d, %q", m.Line, m.Message)
+		}
+	}
+
+	if len(msgs) != 3 {
+		t.Errorf("got %d findings, want 3 (AGT-002, new server, literal secret): %v", len(msgs), msgs)
+	}
+}
