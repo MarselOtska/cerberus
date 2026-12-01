@@ -219,18 +219,17 @@ func movedIn(f changeset.File) bool {
 		f.OldPath.Len() > 0 && f.OldPath.Raw() != f.NewPath.Raw()
 }
 
-// baseHooks are the commands of the base side of f; none when the file is
-// new, missing or does not parse, or git paired it with a file that is not a
-// hook file of the same kind, so every head command counts as added.
+// baseHooks are the commands of the base branch's file at f's new path;
+// none when f is new, the base has no file there, or it does not parse. A
+// rename is compared with what the base holds at the path that runs, never
+// with the file git paired it with, so moving a copy from docs/ or examples/
+// into place makes every head command added.
 func baseHooks(src hookSource, f changeset.File, base Tree) []hookCmd {
-	p := f.OldPath
-	if p.Len() == 0 {
-		p = f.NewPath
-	}
-
-	if f.Status == changeset.StatusAdded || hookSourceOf(p.Raw()) != src {
+	if f.Status == changeset.StatusAdded {
 		return nil
 	}
+
+	p := f.NewPath
 
 	content, ok := fileAt(base, p)
 	if !ok {

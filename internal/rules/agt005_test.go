@@ -141,6 +141,7 @@ func TestAGT005(t *testing.T) {
 		file       changeset.File
 		base, head string
 		allow      []string
+		live       string // the base's file at the new path, for a rename
 		want       []ruleGot
 	}{
 		{
@@ -313,9 +314,15 @@ func TestAGT005(t *testing.T) {
 			want: []ruleGot{high(3, msgMCPNew, `    "files": {`)},
 		},
 		{
-			name: "renamed between MCP files of the same kind",
-			file: renamed("a/.mcp.json", "b/.mcp.json"),
+			name: "renamed from a same-kind copy that nothing runs: every server is new",
+			file: renamed("examples/.mcp.json", ".mcp.json"),
 			base: pinned, head: pinned,
+			want: []ruleGot{high(3, msgMCPNew, `    "files": {`)},
+		},
+		{
+			name: "renamed from a copy onto a path the base has",
+			file: renamed("examples/.mcp.json", ".mcp.json"),
+			base: unpinned, live: pinned, head: pinned,
 			want: nil,
 		},
 		{
@@ -345,6 +352,10 @@ func TestAGT005(t *testing.T) {
 			base, head := rules.MapTree{}, rules.MapTree{}
 			if tc.base != "" {
 				base[tc.file.OldPath.Raw()] = tc.base
+			}
+
+			if tc.live != "" {
+				base[tc.file.NewPath.Raw()] = tc.live
 			}
 
 			if tc.head != "" {

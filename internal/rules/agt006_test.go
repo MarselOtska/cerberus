@@ -192,6 +192,7 @@ pre-push:
 		name       string
 		file       changeset.File
 		base, head string
+		live       string // the base's file at the new path, for a rename
 		want       []ruleGot
 	}{
 		{
@@ -307,9 +308,15 @@ pre-push:
 			want: []ruleGot{high(1, msgHook+cueNet, `{"onCreateCommand": "curl x"}`)},
 		},
 		{
-			name: "renamed between hook files of the same kind",
-			file: renamed("a/package.json", "b/package.json"),
+			name: "renamed from a same-kind copy that nothing runs: every hook is new",
+			file: renamed("examples/app/package.json", "package.json"),
 			base: pkgHead, head: pkgHead,
+			want: []ruleGot{high(5, msgHook+cueNet+", "+cueShell, lines(pkgHead, 5, 5))},
+		},
+		{
+			name: "lefthook renamed from a docs copy onto a path the base has",
+			file: renamed("docs/lefthook.yml", "lefthook.yml"),
+			base: lefthook, live: lefthook, head: lefthook,
 			want: nil,
 		},
 		{
@@ -439,6 +446,10 @@ pre-push:
 			base, head := rules.MapTree{}, rules.MapTree{}
 			if tc.base != "" {
 				base[tc.file.OldPath.Raw()] = tc.base
+			}
+
+			if tc.live != "" {
+				base[tc.file.NewPath.Raw()] = tc.live
 			}
 
 			if tc.head != "" {

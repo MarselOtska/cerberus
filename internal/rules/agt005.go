@@ -105,7 +105,7 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 		return []review.Finding{unparsed(AGT005ID, mcpParse, f)}
 	}
 
-	baseDoc := baseJSON(f, m, base)
+	baseDoc := baseJSON(f, base)
 	baseServers, _ := objectAt(baseDoc, m.key)
 	lines := splitLines(content)
 
@@ -486,18 +486,17 @@ func decodeJSONC(content review.Untrusted) (map[string]any, bool) {
 	return doc, true
 }
 
-// baseJSON is the base side of f decoded, or an empty object when it is new,
-// missing or does not parse, or git paired it with a file that is not an MCP
-// file of the same kind m: then every server on head is new.
-func baseJSON(f changeset.File, m mcpFile, base Tree) map[string]any {
-	p := f.OldPath
-	if p.Len() == 0 {
-		p = f.NewPath
-	}
-
-	if old, ok := mcpFileOf(p.Raw()); f.Status == changeset.StatusAdded || !ok || old != m {
+// baseJSON is the base branch's file at f's new path, decoded; an empty
+// object when f is new, the base has no file there, or it does not parse. A
+// rename is compared with what the base holds at the path that runs, never
+// with the file git paired it with: a copy in docs/ or examples/ is not
+// trusted, so moving it into place makes every server on head new.
+func baseJSON(f changeset.File, base Tree) map[string]any {
+	if f.Status == changeset.StatusAdded {
 		return map[string]any{}
 	}
+
+	p := f.NewPath
 
 	content, ok := fileAt(base, p)
 	if !ok {
