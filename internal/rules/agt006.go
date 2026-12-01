@@ -86,7 +86,7 @@ func agt006(f changeset.File, base, head Tree) []review.Finding {
 	}
 
 	if src == hookHusky {
-		return huskyFindings(f)
+		return huskyFindings(f, head)
 	}
 
 	content, ok := fileAt(head, f.NewPath)
@@ -136,11 +136,23 @@ func hookMessage(cues []hookCue) string {
 }
 
 // huskyFindings reads a husky script line by line: each added line that is
-// not a comment is a command.
-func huskyFindings(f changeset.File) []review.Finding {
+// not a comment is a command. A script renamed or copied in from another path
+// was not this hook before, so every line of it counts as added.
+func huskyFindings(f changeset.File, head Tree) []review.Finding {
+	lines := addedLines(f)
+
+	if movedIn(f) {
+		content, ok := fileAt(head, f.NewPath)
+		if !ok {
+			return nil
+		}
+
+		lines = splitLines(content)
+	}
+
 	var out []review.Finding
 
-	for _, l := range addedLines(f) {
+	for _, l := range lines {
 		s := strings.TrimSpace(l.Text.Raw())
 		if strings.HasPrefix(s, "#") {
 			continue
@@ -154,15 +166,22 @@ func huskyFindings(f changeset.File) []review.Finding {
 	return out
 }
 
+// movedIn reports whether git paired f with a file at another path.
+func movedIn(f changeset.File) bool {
+	return (f.Status == changeset.StatusRenamed || f.Status == changeset.StatusCopied) &&
+		f.OldPath.Len() > 0 && f.OldPath.Raw() != f.NewPath.Raw()
+}
+
 // baseHooks are the commands of the base side of f; none when the file is
-// new, missing or does not parse, so every head command counts as added.
+// new, missing or does not parse, or git paired it with a file that is not a
+// hook file of the same kind, so every head command counts as added.
 func baseHooks(src hookSource, f changeset.File, base Tree) []hookCmd {
 	p := f.OldPath
 	if p.Len() == 0 {
 		p = f.NewPath
 	}
 
-	if f.Status == changeset.StatusAdded {
+	if f.Status == changeset.StatusAdded || hookSourceOf(p.Raw()) != src {
 		return nil
 	}
 

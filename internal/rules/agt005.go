@@ -91,7 +91,7 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 		return []review.Finding{unparsed(AGT005ID, mcpParse, f)}
 	}
 
-	baseDoc := baseJSON(f, base)
+	baseDoc := baseJSON(f, m, base)
 	baseServers, _ := objectAt(baseDoc, m.key)
 	lines := splitLines(content)
 
@@ -283,14 +283,15 @@ func decodeJSONC(content review.Untrusted) (map[string]any, bool) {
 }
 
 // baseJSON is the base side of f decoded, or an empty object when it is new,
-// missing or does not parse: then every server on head is new.
-func baseJSON(f changeset.File, base Tree) map[string]any {
+// missing or does not parse, or git paired it with a file that is not an MCP
+// file of the same kind m: then every server on head is new.
+func baseJSON(f changeset.File, m mcpFile, base Tree) map[string]any {
 	p := f.OldPath
 	if p.Len() == 0 {
 		p = f.NewPath
 	}
 
-	if f.Status == changeset.StatusAdded {
+	if old, ok := mcpFileOf(p.Raw()); f.Status == changeset.StatusAdded || !ok || old != m {
 		return map[string]any{}
 	}
 

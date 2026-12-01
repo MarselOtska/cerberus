@@ -47,6 +47,11 @@ func modified(p string, status changeset.Status) changeset.File {
 	return changeset.File{NewPath: u(p), OldPath: u(p), Status: status}
 }
 
+// renamed is a file git paired from another path.
+func renamed(from, to string) changeset.File {
+	return changeset.File{NewPath: u(to), OldPath: u(from), Status: changeset.StatusRenamed}
+}
+
 func lines(s string, from, to int) string {
 	ls := strings.Split(s, "\n")
 
@@ -209,6 +214,18 @@ func TestAGT005(t *testing.T) {
 			name: "deleted file",
 			file: modified(".mcp.json", changeset.StatusDeleted),
 			base: pinned,
+			want: nil,
+		},
+		{
+			name: "renamed in from a file of another kind: every server is new",
+			file: renamed("docs/sample-servers.json", ".mcp.json"),
+			base: pinned, head: pinned,
+			want: []ruleGot{high(3, msgMCPNew, `    "files": {`)},
+		},
+		{
+			name: "renamed between MCP files of the same kind",
+			file: renamed("a/.mcp.json", "b/.mcp.json"),
+			base: pinned, head: pinned,
 			want: nil,
 		},
 		{
