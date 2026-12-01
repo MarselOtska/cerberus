@@ -28,6 +28,7 @@ const (
 	mcpAuto      = "MCP configuration: tools approved without a prompt"
 	mcpEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
 	mcpParse     = "MCP configuration: file could not be parsed"
+	mcpLink      = "MCP configuration: file is a symbolic link, so its servers could not be checked"
 )
 
 // maxJSONBytes caps the JSON configuration AGT-005 and AGT-006 decode. A
@@ -55,8 +56,11 @@ func mcpFiles() []mcpFile {
 	}
 }
 
-// mcpFileOf matches p, at the root or in a subdirectory, by exact name.
+// mcpFileOf matches p, at the root or in a subdirectory, by name without
+// case: on macOS and Windows the clients open it whatever its case.
 func mcpFileOf(p string) (mcpFile, bool) {
+	p = strings.ToLower(p)
+
 	for _, m := range mcpFiles() {
 		if p == m.suffix || strings.HasSuffix(p, "/"+m.suffix) {
 			return m, true
@@ -77,6 +81,10 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 	m, ok := mcpFileOf(f.NewPath.Raw())
 	if !ok || f.Status == changeset.StatusDeleted {
 		return nil
+	}
+
+	if f.NewMode == modeSymlink {
+		return []review.Finding{unparsed(AGT005ID, mcpLink, f)}
 	}
 
 	content, ok := fileAt(head, f.NewPath)

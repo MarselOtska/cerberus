@@ -20,6 +20,7 @@ const (
 	msgMCPAuto      = "MCP configuration: tools approved without a prompt"
 	msgMCPEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
 	msgMCPParse     = "MCP configuration: file could not be parsed"
+	msgMCPLink      = "MCP configuration: file is a symbolic link, so its servers could not be checked"
 )
 
 type ruleGot struct {
@@ -227,6 +228,18 @@ func TestAGT005(t *testing.T) {
 			file: renamed("a/.mcp.json", "b/.mcp.json"),
 			base: pinned, head: pinned,
 			want: nil,
+		},
+		{
+			name: "symbolic link",
+			file: symlink(".mcp.json"),
+			head: "docs/servers.json",
+			want: []ruleGot{high(0, msgMCPLink, "")},
+		},
+		{
+			name: "MCP file in another case",
+			file: modified("x/.Cursor/MCP.json", changeset.StatusAdded),
+			head: pinned,
+			want: []ruleGot{high(3, msgMCPNew, `    "files": {`)},
 		},
 		{
 			name: "mcp.json outside a known place",

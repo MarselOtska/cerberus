@@ -7,9 +7,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
-
 	"github.com/MarselOtska/cerberus/internal/changeset"
 	"github.com/MarselOtska/cerberus/internal/review"
 )
@@ -19,12 +16,25 @@ import (
 const AGT006ID = "AGT-006"
 
 const (
-	hookPrefix = "Hook runs network or shell commands: "
-	hookParse  = "Hook configuration: file could not be parsed"
+	hookPrefix    = "Hook runs network or shell commands: "
+	hookParse     = "Hook configuration: file could not be parsed"
+	hookUnchecked = "Hook configuration: the file uses a form this rule does not read " +
+		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, extends, remotes, " +
+		"or too many hooks), so its hooks could not be fully checked"
 )
 
-// maxYAMLBytes caps a lefthook file, as config.MaxBytes caps .cerberus.yaml.
-const maxYAMLBytes = 64 << 10
+// maxHooks caps the commands read from one file; past it the file is
+// reported as unchecked instead of scanned.
+const maxHooks = 256
+
+// hookRead is how a hook file read went.
+type hookRead int
+
+const (
+	readOK hookRead = iota
+	readUnparsed
+	readUnchecked
+)
 
 // hookSource is a kind of file whose commands run without a prompt: on a
 // tool call, a git hook, npm install or opening a dev container.
@@ -34,19 +44,26 @@ const (
 	hookNone hookSource = iota
 	hookClaude
 	hookLefthook
+	hookLefthookJSON
+	hookLefthookTOML
 	hookHusky
 	hookPackage
 	hookDevcontainer
 )
 
+// hookSourceOf is the kind of hook file at p. Names compare without case: on
+// macOS and Windows the tools open them whatever their case.
 func hookSourceOf(p string) hookSource {
+	p = strings.ToLower(p)
 	base, dir := path.Base(p), path.Dir(p)
+
+	if src := lefthookSourceOf(base); src != hookNone {
+		return src
+	}
 
 	switch {
 	case endsWith(p, ".claude/settings.json") || endsWith(p, ".claude/settings.local.json"):
 		return hookClaude
-	case base == "lefthook.yml" || base == "lefthook.yaml" || base == ".lefthook.yml":
-		return hookLefthook
 	case (strings.HasPrefix(p, ".husky/") || strings.Contains(p, "/.husky/")) && !strings.Contains(p, ".husky/_/"):
 		return hookHusky
 	case base == "package.json":
@@ -54,6 +71,26 @@ func hookSourceOf(p string) hookSource {
 	case base == ".devcontainer.json",
 		base == "devcontainer.json" && (path.Base(dir) == ".devcontainer" || path.Base(path.Dir(dir)) == ".devcontainer"):
 		return hookDevcontainer
+	default:
+		return hookNone
+	}
+}
+
+// lefthookSourceOf matches every name lefthook loads: lefthook or
+// lefthook-local, with or without a leading dot, as YAML, JSON or TOML.
+func lefthookSourceOf(base string) hookSource {
+	name, ext, _ := strings.Cut(strings.TrimPrefix(base, "."), ".")
+	if name != "lefthook" && name != "lefthook-local" {
+		return hookNone
+	}
+
+	switch ext {
+	case "yml", "yaml":
+		return hookLefthook
+	case "json", "jsonc":
+		return hookLefthookJSON
+	case "toml":
+		return hookLefthookTOML
 	default:
 		return hookNone
 	}
@@ -78,11 +115,16 @@ type hookCmd struct {
 // a shell string, eval, a pipe into an interpreter, base64 decoding or
 // PowerShell download, eval or encoded commands. A hook the change only
 // removes is not a finding. High. A file in scope that does not parse is one
-// finding.
+// finding, and so is one this rule cannot fully read: a symbolic link, TOML,
+// a lefthook form it does not model, or more than maxHooks commands.
 func agt006(f changeset.File, base, head Tree) []review.Finding {
 	src := hookSourceOf(f.NewPath.Raw())
 	if src == hookNone || f.Status == changeset.StatusDeleted {
 		return nil
+	}
+
+	if f.NewMode == modeSymlink {
+		return []review.Finding{unparsed(AGT006ID, hookUnchecked, f)}
 	}
 
 	if src == hookHusky {
@@ -96,9 +138,14 @@ func agt006(f changeset.File, base, head Tree) []review.Finding {
 
 	lines := splitLines(content)
 
-	cmds, ok := hookCommands(src, content, lines)
-	if !ok {
+	cmds, read := hookCommands(src, content, lines)
+
+	switch read {
+	case readUnparsed:
 		return []review.Finding{unparsed(AGT006ID, hookParse, f)}
+	case readUnchecked:
+		return []review.Finding{unparsed(AGT006ID, hookUnchecked, f)}
+	case readOK:
 	}
 
 	before := map[[2]string]bool{}
@@ -195,16 +242,38 @@ func baseHooks(src hookSource, f changeset.File, base Tree) []hookCmd {
 	return cmds
 }
 
-// hookCommands reads the commands of a hook file; false when it does not
-// parse, or the key that holds its hooks is not what the tool reads.
-func hookCommands(src hookSource, content review.Untrusted, lines []textLine) ([]hookCmd, bool) {
-	if src == hookLefthook {
+// hookCommands reads the commands of a hook file: unparsed when it does not
+// parse or the key that holds its hooks is not what the tool reads,
+// unchecked when it is a form the rule does not read in full or holds more
+// than maxHooks commands.
+func hookCommands(src hookSource, content review.Untrusted, lines []textLine) ([]hookCmd, hookRead) {
+	cmds, read := readHooks(src, content, lines)
+	if read == readOK && len(cmds) > maxHooks {
+		return nil, readUnchecked
+	}
+
+	return cmds, read
+}
+
+func readHooks(src hookSource, content review.Untrusted, lines []textLine) ([]hookCmd, hookRead) {
+	switch src {
+	case hookLefthook:
 		return lefthookCommands(content, lines)
+	case hookLefthookJSON:
+		// JSON is YAML; comments and trailing commas become spaces first.
+		if content.Len() > maxYAMLBytes {
+			return nil, readUnparsed
+		}
+
+		return lefthookCommands(review.NewUntrusted(string(stripJSONC([]byte(content.Raw())))), lines)
+	case hookLefthookTOML:
+		return nil, readUnchecked
+	case hookNone, hookHusky, hookClaude, hookPackage, hookDevcontainer:
 	}
 
 	doc, ok := decodeJSONC(content)
 	if !ok {
-		return nil, false
+		return nil, readUnparsed
 	}
 
 	var raw []hookCmd
@@ -216,15 +285,19 @@ func hookCommands(src hookSource, content review.Untrusted, lines []textLine) ([
 		raw, ok = packageScripts(doc)
 	case hookDevcontainer:
 		raw, ok = devcontainerCommands(doc)
-	case hookNone, hookLefthook, hookHusky:
-		return nil, false
+	case hookNone, hookLefthook, hookLefthookJSON, hookLefthookTOML, hookHusky:
+		return nil, readUnparsed
+	}
+
+	if !ok {
+		return nil, readUnparsed
 	}
 
 	for i := range raw {
 		raw[i].at, raw[i].to = jsonSpan(lines, raw[i])
 	}
 
-	return raw, ok
+	return raw, readOK
 }
 
 // jsonSpan finds a command in the head lines: its text as a JSON string, or
@@ -339,125 +412,5 @@ func appendCommand(out []hookCmd, loc string, v any) []hookCmd {
 		return append(out, hookCmd{loc: loc, text: strings.Join(elems, " "), elems: elems, at: -1, to: -1})
 	default:
 		return out
-	}
-}
-
-// lefthookCommands reads every run: value of a lefthook file, wherever it
-// nests (commands, scripts, jobs). An alias is read as the anchor it names.
-// The lines are those of the run key through the end of its value.
-func lefthookCommands(content review.Untrusted, lines []textLine) ([]hookCmd, bool) {
-	if content.Len() > maxYAMLBytes {
-		return nil, false
-	}
-
-	file, err := parser.ParseBytes([]byte(content.Raw()), 0)
-	if err != nil {
-		return nil, false
-	}
-
-	v := &runVisitor{anchors: map[string]ast.Node{}, runs: nil}
-	for _, doc := range file.Docs {
-		ast.Walk(v, doc)
-	}
-
-	var out []hookCmd
-
-	for _, run := range v.runs {
-		text, ok := scalarText(v.resolve(run.Value))
-		if !ok {
-			continue
-		}
-
-		tok := run.Key.GetToken()
-		at, to := yamlSpan(lines, tok.Position.Line-1, tok.Position.Column-1)
-		out = append(out, hookCmd{loc: "run", text: text, elems: nil, at: at, to: to})
-	}
-
-	return out, true
-}
-
-// yamlSpan is the lines of a value whose key is on line at, column col: the
-// key's line and every line after it that is blank or indented past col,
-// trailing blank lines left out. -1 when at is not a line.
-func yamlSpan(lines []textLine, at, col int) (int, int) {
-	if at < 0 || at >= len(lines) {
-		return -1, -1
-	}
-
-	to := at
-
-	for i := at + 1; i < len(lines); i++ {
-		s := lines[i].Text.Raw()
-
-		trimmed := strings.TrimLeft(s, " ")
-		if trimmed == "" {
-			continue
-		}
-
-		if len(s)-len(trimmed) <= col {
-			break
-		}
-
-		to = i
-	}
-
-	return at, to
-}
-
-// runVisitor collects the run: pairs and the anchors of a YAML document.
-type runVisitor struct {
-	anchors map[string]ast.Node
-	runs    []*ast.MappingValueNode
-}
-
-func (v *runVisitor) Visit(n ast.Node) ast.Visitor {
-	switch m := n.(type) {
-	case *ast.AnchorNode:
-		if m.Name != nil {
-			v.anchors[m.Name.String()] = m.Value
-		}
-	case *ast.MappingValueNode:
-		if k, ok := m.Key.(*ast.StringNode); ok && k.Value == "run" {
-			v.runs = append(v.runs, m)
-		}
-	}
-
-	return v
-}
-
-// resolve follows an anchor or an alias to the value it holds, a few steps at
-// most.
-func (v *runVisitor) resolve(n ast.Node) ast.Node {
-	for range 4 {
-		switch m := n.(type) {
-		case *ast.AnchorNode:
-			n = m.Value
-		case *ast.AliasNode:
-			if m.Value == nil {
-				return nil
-			}
-
-			n = v.anchors[m.Value.String()]
-		default:
-			return n
-		}
-	}
-
-	return n
-}
-
-// scalarText is the text of a string scalar, plain, quoted or a block.
-func scalarText(n ast.Node) (string, bool) {
-	switch m := n.(type) {
-	case *ast.StringNode:
-		return m.Value, true
-	case *ast.LiteralNode:
-		if m.Value == nil {
-			return "", false
-		}
-
-		return m.Value.Value, true
-	default:
-		return "", false
 	}
 }
