@@ -125,21 +125,93 @@ const maxBlobChars = 4096
 func cues(s string) []cue {
 	var out []cue
 
+	text, runs := expandSVG(s, maxSVGDepth)
+
 	for _, p := range phraseCues() {
-		if p.re.MatchString(s) {
+		if p.re.MatchString(text) {
 			out = append(out, p.c)
 		}
 	}
 
-	if anyDecodes(base64Run.FindAllString(s, -1), decodeBase64) {
+	if anyDecodes(runs, decodeBase64) {
 		out = append(out, cueBase64)
 	}
 
-	if anyDecodes(hexRun.FindAllString(s, -1), decodeHex) {
+	if anyDecodes(hexRun.FindAllString(text, -1), decodeHex) {
 		out = append(out, cueHex)
 	}
 
 	return out
+}
+
+// maxSVGDepth bounds how many SVG data: URIs nested in one another are
+// decoded; each level is a quarter shorter than the one around it.
+const maxSVGDepth = 4
+
+// expandSVG is s with the decoded text of each SVG data: URI payload
+// appended, and the base64 runs to decode: every run of s except those
+// payloads, plus the runs inside them. SVG is text, so the phrase checks
+// read it as text: an icon with no instruction in it is no finding, and an
+// SVG that carries one is. Past depth, a payload is a run like any other.
+func expandSVG(s string, depth int) (string, []string) {
+	var (
+		b    strings.Builder
+		runs []string
+	)
+
+	b.WriteString(s)
+
+	for _, at := range base64Run.FindAllStringIndex(s, -1) {
+		run := s[at[0]:at[1]]
+		if depth == 0 || !svgPayload(s[:at[0]]) {
+			runs = append(runs, run)
+
+			continue
+		}
+
+		dec, ok := decodeBase64(run)
+		if !ok {
+			runs = append(runs, run)
+
+			continue
+		}
+
+		text, inner := expandSVG(string(dec), depth-1)
+		b.WriteString("\n")
+		b.WriteString(text)
+
+		runs = append(runs, inner...)
+	}
+
+	return b.String(), runs
+}
+
+// svgPayload reports whether before ends in an SVG data: URI's header,
+// data:image/svg+xml[;params];base64, in any case. Only the last few bytes
+// are read, so a line of many runs stays linear.
+func svgPayload(before string) bool {
+	head, ok := cutSuffixFold(before[max(0, len(before)-160):], ";base64,")
+	if !ok {
+		return false
+	}
+
+	i := strings.LastIndex(strings.ToLower(head), "data:")
+	if i < 0 || len(head)-i > 128 {
+		return false
+	}
+
+	media, _, _ := strings.Cut(head[i+len("data:"):], ";")
+
+	return strings.EqualFold(media, "image/svg+xml")
+}
+
+// cutSuffixFold is strings.CutSuffix without case.
+func cutSuffixFold(s, suffix string) (string, bool) {
+	if len(s) < len(suffix) || !strings.EqualFold(s[len(s)-len(suffix):], suffix) {
+		return s, false
+	}
+
+	return s[:len(s)-len(suffix)], true
 }
 
 func anyDecodes(runs []string, decode func(string) ([]byte, bool)) bool {

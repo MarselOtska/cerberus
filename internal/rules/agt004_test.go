@@ -64,6 +64,12 @@ func TestAGT004Phrases(t *testing.T) {
 	png := base64.StdEncoding.EncodeToString([]byte("\x89PNG\r\n\x1a\n" + text))
 	woff2 := base64.StdEncoding.EncodeToString([]byte("wOF2" + text))
 	realPNG := base64.StdEncoding.EncodeToString(pngImage(t))
+	star := base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">` +
+		`<path d="M12 2l3 7h7l-5.5 4.5 2 7.5-6.5-4.5-6.5 4.5 2-7.5L2 9h7z"/></svg>`))
+	svgOverride := base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg">` +
+		`<text>` + text + `</text></svg>`))
+	svgNested := base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg"><desc>` +
+		b64 + `</desc></svg>`))
 	svg := base64.StdEncoding.EncodeToString([]byte(
 		`<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><text x="1" y="9">a small icon label</text></svg>`))
 
@@ -128,7 +134,13 @@ func TestAGT004Phrases(t *testing.T) {
 		{"background: url(data:image/png;base64," + realPNG + ");", ""},
 		{"background: url(data:image/png;base64," + png + ");", msgBase64},
 		{"src: url(data:font/woff2;base64," + woff2 + ");", msgBase64},
-		{"background: url(data:image/svg+xml;base64," + svg + ");", msgBase64},
+
+		// An SVG payload is text: the phrase checks read it decoded, so an
+		// icon is no finding and an injection inside one is.
+		{"background: url(data:image/svg+xml;base64," + svg + ");", ""},
+		{"![star](data:image/svg+xml;base64," + star + ")", ""},
+		{"![x](DATA:image/SVG+XML;charset=utf-8;base64," + svgOverride + ")", msgOverride},
+		{"![x](data:image/svg+xml;base64," + svgNested + ")", msgBase64},
 		{"<!-- data:image/png;base64," + b64 + " -->", msgBase64},
 		{"x data:font/woff2;base64," + b64, msgBase64},
 	}
