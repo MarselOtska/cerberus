@@ -1,6 +1,7 @@
 package rules_test
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -119,6 +120,13 @@ func TestAGT005(t *testing.T) {
 	}
 
 	manyServers := `{"mcpServers": {` + strings.TrimSuffix(many.String(), ",") + `}}`
+
+	var names strings.Builder
+	for i := range 257 {
+		fmt.Fprintf(&names, "\n    \"n%03d\",", i)
+	}
+
+	manyEnabled := "{\"enabledMcpjsonServers\": [" + strings.TrimSuffix(names.String(), ",") + "\n]}"
 	// Built here so no scanner reads a token in the source.
 	token := "ghp_" + strings.Repeat("a1B2", 9)
 	literal = strings.Replace(literal, "TOKEN_VALUE", token, 1)
@@ -270,6 +278,12 @@ func TestAGT005(t *testing.T) {
 			file: modified(".claude/settings.json", changeset.StatusModified),
 			base: `{"enabledMcpjsonServers": ["a"]}`, head: enabledNamed,
 			want: []ruleGot{high(4, msgMCPEnabled, `    "b"`)},
+		},
+		{
+			name: "more enabledMcpjsonServers names than the cap",
+			file: modified(".claude/settings.json", changeset.StatusModified),
+			head: manyEnabled,
+			want: []ruleGot{high(1, msgMCPTooMany, `{"enabledMcpjsonServers": [`)},
 		},
 		{
 			name: "named project servers unchanged",

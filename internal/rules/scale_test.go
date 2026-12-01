@@ -97,6 +97,34 @@ func TestAGT005ScaleSecrets(t *testing.T) {
 	})
 }
 
+// TestAGT005ScaleEnabled names 20k servers in enabledMcpjsonServers, each
+// written with an escape so its text is not found on any line.
+func TestAGT005ScaleEnabled(t *testing.T) {
+	t.Parallel()
+
+	var b strings.Builder
+
+	b.WriteString("{\"enabledMcpjsonServers\": [\n")
+
+	for i := range 20_000 {
+		fmt.Fprintf(&b, "  \"\\u006e%05d\",\n", i)
+	}
+
+	b.WriteString("  \"last\"]}\n")
+
+	head := rules.MapTree{".claude/settings.json": b.String()}
+
+	var got int
+
+	within(t, "AGT-005 on 20k escaped enabled names", func() {
+		got = len(rules.AGT005(modified(".claude/settings.json", changeset.StatusModified), rules.MapTree{}, head, nil))
+	})
+
+	if got != 1 {
+		t.Errorf("AGT-005 gave %d findings on 20k enabled names, want 1", got)
+	}
+}
+
 func TestAGT006Scale(t *testing.T) {
 	t.Parallel()
 

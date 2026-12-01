@@ -157,22 +157,30 @@ func claudeFindings(p review.Untrusted, doc, baseDoc map[string]any, lines []tex
 
 // enabledFindings reports each name enabledMcpjsonServers adds: Claude Code
 // starts that project server without asking. It cites the line of the name,
-// read in list order from the key on so the file is read once.
+// looked up in list order from the key on through the string index, so the
+// work is linear in the file. More than maxServers names is one finding.
 func enabledFindings(p review.Untrusted, doc, baseDoc map[string]any, lines []textLine) []review.Finding {
 	before := map[string]bool{}
 	for _, name := range stringList(baseDoc["enabledMcpjsonServers"]) {
 		before[name] = true
 	}
 
-	at, col := findText(lines, 0, 0, `"enabledMcpjsonServers"`)
+	at, _ := findText(lines, 0, 0, `"enabledMcpjsonServers"`)
+
+	names := stringList(doc["enabledMcpjsonServers"])
+	if len(names) > maxServers {
+		return []review.Finding{citeFinding(AGT005ID, mcpTooMany, p, lines, at, at)}
+	}
+
+	idx := stringLines(lines)
 
 	var out []review.Finding
 
-	for _, name := range stringList(doc["enabledMcpjsonServers"]) {
+	for _, name := range names {
 		line := at
 		if at >= 0 {
-			if i, c := findText(lines, at, col, quoted(name)); i >= 0 {
-				line, at, col = i, i, c
+			if i := firstFrom(idx[quoted(name)], at); i >= 0 {
+				line, at = i, i
 			}
 		}
 
