@@ -24,3 +24,5 @@ func AGT004(path review.Untrusted, lines, full []Line) []review.Finding {
 }
 
 const ExperimentalNote = experimentalNote
+
+func StripJSONC(b []byte) []byte { return stripJSONC(b) }
