@@ -319,7 +319,8 @@ func jsonSpan(lines []textLine, c hookCmd) (int, int) {
 	return at, max(to, at)
 }
 
-// claudeHooks reads hooks.<event>[].hooks[].command of Claude Code settings.
+// claudeHooks reads hooks.<event>[].hooks[].command of Claude Code settings,
+// then the helper and status line commands Claude Code runs on its own.
 // Entries of another shape are not hooks Claude Code runs and are skipped.
 func claudeHooks(doc map[string]any) ([]hookCmd, bool) {
 	events, ok := objectAt(doc, "hooks")
@@ -327,7 +328,7 @@ func claudeHooks(doc map[string]any) ([]hookCmd, bool) {
 		return nil, false
 	}
 
-	var out []hookCmd
+	out := claudeHelpers(doc)
 
 	for _, event := range slices.Sorted(maps.Keys(events)) {
 		groups, _ := events[event].([]any)
@@ -347,10 +348,32 @@ func claudeHooks(doc map[string]any) ([]hookCmd, bool) {
 	return out, true
 }
 
+// claudeHelpers are the shell commands Claude Code settings run to get a key
+// or credentials and to draw the status line.
+func claudeHelpers(doc map[string]any) []hookCmd {
+	var out []hookCmd
+
+	for _, key := range []string{"apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "otelHeadersHelper"} {
+		if text, ok := doc[key].(string); ok {
+			out = append(out, hookCmd{loc: key, text: text, elems: nil, at: -1, to: -1})
+		}
+	}
+
+	status, _ := doc["statusLine"].(map[string]any)
+	if text, ok := status["command"].(string); ok {
+		out = append(out, hookCmd{loc: "statusLine.command", text: text, elems: nil, at: -1, to: -1})
+	}
+
+	return out
+}
+
 // lifecycleScripts are the package.json scripts npm, pnpm and yarn run on
-// install, publish or a git dependency's prepare without being asked.
+// install, pack, publish or a git dependency's prepare without being asked.
 func lifecycleScripts() []string {
-	return []string{"preinstall", "install", "postinstall", "prepare", "prepublish", "preprepare", "postprepare"}
+	return []string{
+		"preinstall", "install", "postinstall", "prepare", "prepublish", "preprepare", "postprepare",
+		"prepack", "postpack", "pnpm:devPreinstall",
+	}
 }
 
 func packageScripts(doc map[string]any) ([]hookCmd, bool) {

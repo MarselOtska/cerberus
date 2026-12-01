@@ -27,6 +27,7 @@ const (
 	mcpLiteral   = "MCP configuration: literal secret-looking value in env or headers instead of a ${VAR} reference"
 	mcpAuto      = "MCP configuration: tools approved without a prompt"
 	mcpEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
+	mcpEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
 	mcpParse     = "MCP configuration: file could not be parsed"
 	mcpLink      = "MCP configuration: file is a symbolic link, so its servers could not be checked"
 )
@@ -74,8 +75,8 @@ func mcpFileOf(p string) (mcpFile, bool) {
 // reports, per new or changed server: that it is new or changed, a remote URL
 // whose host allow does not hold, a package launched without an exact
 // version, a literal secret in env or headers, and tools approved without a
-// prompt. In Claude settings, turning on enableAllProjectMcpServers is
-// reported too. A head that does not parse is one finding. A removed server
+// prompt. In Claude settings, turning on enableAllProjectMcpServers and each
+// name enabledMcpjsonServers adds are reported too. A head that does not parse is one finding. A removed server
 // or file is not reported: it can no longer run.
 func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding {
 	m, ok := mcpFileOf(f.NewPath.Raw())
@@ -110,6 +111,10 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 		out = append(out, citeFinding(AGT005ID, mcpEnableAll, f.Path(), lines, at, at))
 	}
 
+	if m.claude {
+		out = append(out, enabledFindings(f.Path(), doc, baseDoc, lines)...)
+	}
+
 	keyAt, keyCol := findText(lines, 0, 0, quoted(m.key))
 
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
@@ -121,6 +126,36 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 		s := server{name: name, value: servers[name], lines: lines, at: -1, col: 0}
 		s.at, s.col = findText(lines, max(keyAt, 0), keyCol, quoted(name))
 		out = append(out, s.findings(f.Path(), had, allow)...)
+	}
+
+	return out
+}
+
+// enabledFindings reports each name enabledMcpjsonServers adds: Claude Code
+// starts that project server without asking. It cites the line of the name,
+// read in list order from the key on so the file is read once.
+func enabledFindings(p review.Untrusted, doc, baseDoc map[string]any, lines []textLine) []review.Finding {
+	before := map[string]bool{}
+	for _, name := range stringList(baseDoc["enabledMcpjsonServers"]) {
+		before[name] = true
+	}
+
+	at, col := findText(lines, 0, 0, `"enabledMcpjsonServers"`)
+
+	var out []review.Finding
+
+	for _, name := range stringList(doc["enabledMcpjsonServers"]) {
+		line := at
+		if at >= 0 {
+			if i, c := findText(lines, at, col, quoted(name)); i >= 0 {
+				line, at, col = i, i, c
+			}
+		}
+
+		if !before[name] {
+			before[name] = true
+			out = append(out, citeFinding(AGT005ID, mcpEnabled, p, lines, line, line))
+		}
 	}
 
 	return out

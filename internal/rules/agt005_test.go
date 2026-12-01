@@ -19,6 +19,7 @@ const (
 	msgMCPLiteral   = "MCP configuration: literal secret-looking value in env or headers instead of a ${VAR} reference"
 	msgMCPAuto      = "MCP configuration: tools approved without a prompt"
 	msgMCPEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
+	msgMCPEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
 	msgMCPParse     = "MCP configuration: file could not be parsed"
 	msgMCPLink      = "MCP configuration: file is a symbolic link, so its servers could not be checked"
 )
@@ -103,6 +104,12 @@ func TestAGT005(t *testing.T) {
   "permissions": {"allow": []},
   "enableAllProjectMcpServers": true
 }`
+	enabledNamed := `{
+  "enabledMcpjsonServers": [
+    "a",
+    "b"
+  ]
+}`
 	// Built here so no scanner reads a token in the source.
 	token := "ghp_" + strings.Repeat("a1B2", 9)
 	literal = strings.Replace(literal, "TOKEN_VALUE", token, 1)
@@ -174,6 +181,24 @@ func TestAGT005(t *testing.T) {
 			file: modified(".claude/settings.local.json", changeset.StatusModified),
 			base: `{"permissions": {"allow": []}}`, head: settings,
 			want: []ruleGot{high(3, msgMCPEnableAll, `  "enableAllProjectMcpServers": true`)},
+		},
+		{
+			name: "Claude settings approve a named project server",
+			file: modified(".claude/settings.json", changeset.StatusModified),
+			base: `{"enabledMcpjsonServers": ["a"]}`, head: enabledNamed,
+			want: []ruleGot{high(4, msgMCPEnabled, `    "b"`)},
+		},
+		{
+			name: "named project servers unchanged",
+			file: modified(".claude/settings.json", changeset.StatusModified),
+			base: enabledNamed, head: enabledNamed,
+			want: nil,
+		},
+		{
+			name: "enabledMcpjsonServers outside Claude settings is not a setting",
+			file: modified(".mcp.json", changeset.StatusModified),
+			head: enabledNamed,
+			want: nil,
 		},
 		{
 			name: "enableAllProjectMcpServers already on in base",
