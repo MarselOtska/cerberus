@@ -112,3 +112,51 @@ func FuzzAGT004(f *testing.F) {
 		}
 	})
 }
+
+// FuzzAGT005 checks that AGT-005 never panics on any base and head, cites a
+// line of head or none, quotes head from that line, and writes messages that
+// hold no input text.
+func FuzzAGT005(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"", `{"mcpServers": {"a": {"command": "npx", "args": ["-y", "p"], "env": {"API_KEY": "abcdefgh12"}}}}`},
+		{`{"mcpServers": {"a": {}}}`, "{\"mcpServers\": {\"a\": {\"url\": \"http://[::1\", \"autoApprove\": true},}} // c"},
+		{"{", "{\"enableAllProjectMcpServers\": true, \"mcpServers\": {\"\\u0061\": \"x\"}}"},
+		{"", `{"servers": {"s": {"type": "sse", "headers": {"Authorization": "Bearer ${input:x}"}}}}`},
+		{"", "null"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts := strings.Split(head, "\n")
+
+		for _, p := range []string{".mcp.json", ".vscode/mcp.json", ".claude/settings.json"} {
+			file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+			trees := [2]rules.MapTree{{p: base}, {p: head}}
+
+			for _, fd := range rules.AGT005(file, trees[0], trees[1], []string{"ok.example"}) {
+				checkCited(t, fd, p, parts)
+			}
+		}
+	})
+}
+
+// checkCited is checkFinding for rules that may cite no line, and whose
+// evidence may have a secret masked.
+func checkCited(t *testing.T, f review.Finding, path string, parts []string) {
+	t.Helper()
+
+	if f.Line == 0 {
+		if f.Evidence.Len() != 0 {
+			t.Fatalf("no line but evidence")
+		}
+
+		f.Line, f.Evidence = 1, review.NewUntrusted(parts[0])
+	}
+
+	if strings.Contains(f.Evidence.Raw(), review.Redacted) {
+		f.Evidence = review.NewUntrusted(strings.Join(parts[f.Line-1:f.Line], ""))
+	}
+
+	checkFinding(t, f, path, parts)
+}

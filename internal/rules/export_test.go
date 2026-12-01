@@ -26,3 +26,13 @@ func AGT004(path review.Untrusted, lines, full []Line) []review.Finding {
 const ExperimentalNote = experimentalNote
 
 func StripJSONC(b []byte) []byte { return stripJSONC(b) }
+
+func AGT005(f changeset.File, base, head Tree, allow []string) []review.Finding {
+	return agt005(f, base, head, allow)
+}
+
+func UnpinnedLaunch(command string, args []string) bool {
+	_, unpinned := unpinnedLaunch(command, args)
+
+	return unpinned
+}

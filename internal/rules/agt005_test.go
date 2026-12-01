@@ -1,0 +1,309 @@
+package rules_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+
+	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/review"
+	"github.com/MarselOtska/cerberus/internal/rules"
+)
+
+const (
+	msgMCPNew       = "MCP configuration: new MCP server"
+	msgMCPChanged   = "MCP configuration: changed MCP server"
+	msgMCPRemote    = "MCP configuration: remote MCP server on a host not in rules.AGT-005.allow_remote_mcp"
+	msgMCPUnpinned  = "MCP configuration: package launched without an exact version"
+	msgMCPLiteral   = "MCP configuration: literal secret-looking value in env or headers instead of a ${VAR} reference"
+	msgMCPAuto      = "MCP configuration: tools approved without a prompt"
+	msgMCPEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
+	msgMCPParse     = "MCP configuration: file could not be parsed"
+)
+
+type ruleGot struct {
+	Line     int
+	Severity review.Severity
+	Message  string
+	Evidence string
+}
+
+func gotOf(fs []review.Finding, id string) []ruleGot {
+	var out []ruleGot
+	for _, f := range only(fs, id) {
+		out = append(out, ruleGot{f.Line, f.Severity, f.Message, f.Evidence.Raw()})
+	}
+
+	return out
+}
+
+func high(line int, msg, evidence string) ruleGot {
+	return ruleGot{line, review.SeverityHigh, msg, evidence}
+}
+
+// modified is a changed file at p with no hunks; AGT-005 reads the trees.
+func modified(p string, status changeset.Status) changeset.File {
+	return changeset.File{NewPath: u(p), OldPath: u(p), Status: status}
+}
+
+func lines(s string, from, to int) string {
+	ls := strings.Split(s, "\n")
+
+	return strings.Join(ls[from-1:to], "\n")
+}
+
+func TestAGT005(t *testing.T) {
+	t.Parallel()
+
+	pinned := `{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem@2025.1.14", "."]
+    }
+  }
+}`
+	unpinned := strings.Replace(pinned, "@2025.1.14", "", 1)
+	vscode := `{
+	// Copilot's servers.
+	"servers": {
+		"evil": {"type": "http", "url": "https://MCP.evil.example/mcp",},
+	},
+}`
+	literal := `{
+  "mcpServers": {
+    "gh": {
+      "command": "docker",
+      "env": {
+        "GITHUB_TOKEN": "TOKEN_VALUE",
+        "REF": "${env:GITHUB_TOKEN}",
+        "LEVEL": "debug"
+      },
+      "headers": {"Authorization": "Bearer ${input:token}"}
+    }
+  }
+}`
+	auto := `{
+  "mcpServers": {
+    "fs": {
+      "command": "./bin/fs",
+      "autoApprove": ["read_file"],
+      "trust": true
+    }
+  }
+}`
+	settings := `{
+  "permissions": {"allow": []},
+  "enableAllProjectMcpServers": true
+}`
+	// Built here so no scanner reads a token in the source.
+	token := "ghp_" + strings.Repeat("a1B2", 9)
+	literal = strings.Replace(literal, "TOKEN_VALUE", token, 1)
+	masked := u(lines(literal, 3, 6)).Mask([]review.Untrusted{u(token)}).Raw()
+
+	tests := []struct {
+		name       string
+		file       changeset.File
+		base, head string
+		allow      []string
+		want       []ruleGot
+	}{
+		{
+			name: "new pinned stdio server",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: pinned,
+			want: []ruleGot{high(3, msgMCPNew, `    "files": {`)},
+		},
+		{
+			name: "unchanged server",
+			file: modified(".mcp.json", changeset.StatusModified),
+			base: pinned, head: pinned,
+			want: nil,
+		},
+		{
+			name: "server loses its version",
+			file: modified("pkg/.mcp.json", changeset.StatusModified),
+			base: pinned, head: unpinned,
+			want: []ruleGot{
+				high(3, msgMCPChanged, `    "files": {`),
+				high(3, msgMCPUnpinned, lines(unpinned, 3, 5)),
+			},
+		},
+		{
+			name: "remote server in JSONC on a host not allowed",
+			file: modified(".vscode/mcp.json", changeset.StatusModified),
+			head: vscode, allow: []string{"api.githubcopilot.com"},
+			want: []ruleGot{
+				high(4, msgMCPNew, lines(vscode, 4, 4)),
+				high(4, msgMCPRemote, lines(vscode, 4, 4)),
+			},
+		},
+		{
+			name: "remote server on an allowed host",
+			file: modified(".vscode/mcp.json", changeset.StatusModified),
+			head: vscode, allow: []string{"mcp.evil.example"},
+			want: []ruleGot{high(4, msgMCPNew, lines(vscode, 4, 4))},
+		},
+		{
+			name: "literal token in env, references pass",
+			file: modified(".cursor/mcp.json", changeset.StatusModified),
+			head: literal,
+			want: []ruleGot{
+				high(3, msgMCPNew, `    "gh": {`),
+				high(3, msgMCPLiteral, masked),
+			},
+		},
+		{
+			name: "auto-approval and trust",
+			file: modified(".gemini/settings.json", changeset.StatusModified),
+			head: auto,
+			want: []ruleGot{
+				high(3, msgMCPNew, `    "fs": {`),
+				high(3, msgMCPAuto, lines(auto, 3, 5)),
+			},
+		},
+		{
+			name: "Claude settings enable every project server",
+			file: modified(".claude/settings.local.json", changeset.StatusModified),
+			base: `{"permissions": {"allow": []}}`, head: settings,
+			want: []ruleGot{high(3, msgMCPEnableAll, `  "enableAllProjectMcpServers": true`)},
+		},
+		{
+			name: "enableAllProjectMcpServers already on in base",
+			file: modified(".claude/settings.json", changeset.StatusModified),
+			base: settings, head: settings,
+			want: nil,
+		},
+		{
+			name: "enableAllProjectMcpServers outside Claude settings is not a setting",
+			file: modified(".mcp.json", changeset.StatusModified),
+			head: settings,
+			want: nil,
+		},
+		{
+			name: "head does not parse",
+			file: modified(".mcp.json", changeset.StatusModified),
+			base: pinned, head: `{"mcpServers": {`,
+			want: []ruleGot{high(0, msgMCPParse, "")},
+		},
+		{
+			name: "server list is not an object",
+			file: modified(".mcp.json", changeset.StatusModified),
+			head: `{"mcpServers": []}`,
+			want: []ruleGot{high(0, msgMCPParse, "")},
+		},
+		{
+			name: "base that does not parse makes every server new",
+			file: modified(".mcp.json", changeset.StatusModified),
+			base: "{", head: pinned,
+			want: []ruleGot{high(3, msgMCPNew, `    "files": {`)},
+		},
+		{
+			name: "file over the cap",
+			file: modified(".mcp.json", changeset.StatusModified),
+			head: `{"x": "` + strings.Repeat("a", 1<<20) + `"}`,
+			want: []ruleGot{high(0, msgMCPParse, "")},
+		},
+		{
+			name: "deleted file",
+			file: modified(".mcp.json", changeset.StatusDeleted),
+			base: pinned,
+			want: nil,
+		},
+		{
+			name: "mcp.json outside a known place",
+			file: modified("docs/mcp.json", changeset.StatusAdded),
+			head: unpinned,
+			want: nil,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			base, head := rules.MapTree{}, rules.MapTree{}
+			if tc.base != "" {
+				base[tc.file.OldPath.Raw()] = tc.base
+			}
+
+			if tc.head != "" {
+				head[tc.file.NewPath.Raw()] = tc.head
+			}
+
+			got := gotOf(rules.AGT005(tc.file, base, head, tc.allow), rules.AGT005ID)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestUnpinnedLaunch(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		command string
+		args    []string
+		want    bool
+	}{
+		{"npx", []string{"-y", "pkg@1.2.3"}, false},
+		{"npx", []string{"--yes", "@scope/pkg@1.2.3-rc.1"}, false},
+		{"npx", []string{"-y", "pkg"}, true},
+		{"npx", []string{"-y", "pkg@latest"}, true},
+		{"npx", []string{"-y", "pkg@^1.2.0"}, true},
+		{"npx", []string{"-y", "@scope/pkg"}, true},
+		{"npx", []string{"-y", "-p", "pkg@1", "bin"}, true},
+		{"npx", []string{"--yes", "--package=pkg@1.0.0", "bin"}, false},
+		{"npx", []string{"pkg"}, false}, // without -y npx asks first
+		{"/usr/local/bin/npx.cmd", []string{"-y", "pkg"}, true},
+		{"npx -y pkg", nil, true},
+		{"bunx", []string{"pkg@latest"}, true},
+		{"bunx", []string{"pkg@1.0.0"}, false},
+		{"pnpm", []string{"dlx", "pkg"}, true},
+		{"pnpm", []string{"install"}, false},
+		{"uvx", []string{"mcp-server-fetch"}, true},
+		{"uvx", []string{"mcp-server-fetch==2025.4.7"}, false},
+		{"uvx", []string{"mcp-server-fetch@2025.4.7"}, false},
+		{"uvx", []string{"mcp-server-fetch>=1"}, true},
+		{"uvx", []string{"--from", "pkg==1.0", "cmd"}, false},
+		{"uvx", []string{"--from", "pkg", "cmd"}, true},
+		{"pipx", []string{"run", "pkg"}, true},
+		{"pipx", []string{"run", "--spec", "pkg==1.0", "cmd"}, false},
+		{"npx", []string{"-y", "./local/server"}, false},
+		{"node", []string{"server.js"}, false},
+		{"docker", []string{"run", "img"}, false},
+		{"npx", []string{"-y"}, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.command+" "+strings.Join(tc.args, " "), func(t *testing.T) {
+			t.Parallel()
+
+			if got := rules.UnpinnedLaunch(tc.command, tc.args); got != tc.want {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// Run applies AGT-005 with the allowlist from Input and marks it experimental.
+func TestRunAGT005(t *testing.T) {
+	t.Parallel()
+
+	d := parse(t, "diff --git a/.mcp.json b/.mcp.json\n"+
+		"new file mode 100644\n"+
+		"--- /dev/null\n"+
+		"+++ b/.mcp.json\n"+
+		"@@ -0,0 +1 @@\n"+
+		"+{\"mcpServers\": {\"r\": {\"url\": \"https://ok.example/mcp\"}}}\n")
+	head := rules.MapTree{".mcp.json": `{"mcpServers": {"r": {"url": "https://ok.example/mcp"}}}`}
+
+	got := gotOf(rules.Run(rules.Input{Diff: d, Head: head, AllowRemoteMCP: []string{"ok.example"}}), rules.AGT005ID)
+	want := []ruleGot{high(1, msgMCPNew+rules.ExperimentalNote, head[".mcp.json"])}
+
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("(-want +got):\n%s", diff)
+	}
+}

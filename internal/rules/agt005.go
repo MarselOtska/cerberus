@@ -1,0 +1,552 @@
+package rules
+
+import (
+	"bytes"
+	"encoding/json"
+	"maps"
+	"net/url"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/review"
+)
+
+// AGT005ID is the rule ID of AGT-005, MCP server configuration.
+const AGT005ID = "AGT-005"
+
+// The messages of AGT-005. They name the server through the evidence, which
+// starts on the server's name: the message is Cerberus's own text.
+const (
+	mcpNew       = "MCP configuration: new MCP server"
+	mcpChanged   = "MCP configuration: changed MCP server"
+	mcpRemote    = "MCP configuration: remote MCP server on a host not in rules.AGT-005.allow_remote_mcp"
+	mcpUnpinned  = "MCP configuration: package launched without an exact version"
+	mcpLiteral   = "MCP configuration: literal secret-looking value in env or headers instead of a ${VAR} reference"
+	mcpAuto      = "MCP configuration: tools approved without a prompt"
+	mcpEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
+	mcpParse     = "MCP configuration: file could not be parsed"
+)
+
+// maxJSONBytes caps the JSON configuration AGT-005 and AGT-006 decode. A
+// settings file is a few kilobytes; a larger one is reported as unparsed
+// rather than decoded.
+const maxJSONBytes = 1 << 20
+
+// mcpFile is a file that configures MCP servers: the key that holds them, and
+// whether it is a Claude settings file, where enableAllProjectMcpServers
+// lives.
+type mcpFile struct {
+	suffix string
+	key    string
+	claude bool
+}
+
+func mcpFiles() []mcpFile {
+	return []mcpFile{
+		{".mcp.json", "mcpServers", false},
+		{".vscode/mcp.json", "servers", false},
+		{".cursor/mcp.json", "mcpServers", false},
+		{".claude/settings.json", "mcpServers", true},
+		{".claude/settings.local.json", "mcpServers", true},
+		{".gemini/settings.json", "mcpServers", false},
+	}
+}
+
+// mcpFileOf matches p, at the root or in a subdirectory, by exact name.
+func mcpFileOf(p string) (mcpFile, bool) {
+	for _, m := range mcpFiles() {
+		if p == m.suffix || strings.HasSuffix(p, "/"+m.suffix) {
+			return m, true
+		}
+	}
+
+	return mcpFile{suffix: "", key: "", claude: false}, false
+}
+
+// agt005 compares an MCP configuration file's servers on base and head and
+// reports, per new or changed server: that it is new or changed, a remote URL
+// whose host allow does not hold, a package launched without an exact
+// version, a literal secret in env or headers, and tools approved without a
+// prompt. In Claude settings, turning on enableAllProjectMcpServers is
+// reported too. A head that does not parse is one finding. A removed server
+// or file is not reported: it can no longer run.
+func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding {
+	m, ok := mcpFileOf(f.NewPath.Raw())
+	if !ok || f.Status == changeset.StatusDeleted {
+		return nil
+	}
+
+	content, ok := fileAt(head, f.NewPath)
+	if !ok {
+		return nil
+	}
+
+	doc, ok := decodeJSONC(content)
+	servers, isObject := objectAt(doc, m.key)
+
+	if !ok || !isObject {
+		return []review.Finding{unparsed(AGT005ID, mcpParse, f)}
+	}
+
+	baseDoc := baseJSON(f, base)
+	baseServers, _ := objectAt(baseDoc, m.key)
+	lines := splitLines(content)
+
+	var out []review.Finding
+
+	if m.claude && doc["enableAllProjectMcpServers"] == true && baseDoc["enableAllProjectMcpServers"] != true {
+		at, _ := findText(lines, 0, 0, `"enableAllProjectMcpServers"`)
+		out = append(out, citeFinding(AGT005ID, mcpEnableAll, f.Path(), lines, at, at))
+	}
+
+	keyAt, keyCol := findText(lines, 0, 0, quoted(m.key))
+
+	for _, name := range slices.Sorted(maps.Keys(servers)) {
+		was, had := baseServers[name]
+		if had && sameJSON(was, servers[name]) {
+			continue
+		}
+
+		s := server{name: name, value: servers[name], lines: lines, at: -1, col: 0}
+		s.at, s.col = findText(lines, max(keyAt, 0), keyCol, quoted(name))
+		out = append(out, s.findings(f.Path(), had, allow)...)
+	}
+
+	return out
+}
+
+// server is one MCP server entry and where its name sits in the head file.
+type server struct {
+	name  string
+	value any
+	lines []textLine
+	at    int // index of the line holding the name, or -1
+	col   int // byte offset just past the name on that line
+}
+
+func (s server) findings(p review.Untrusted, changed bool, allow []string) []review.Finding {
+	msg := mcpNew
+	if changed {
+		msg = mcpChanged
+	}
+
+	out := []review.Finding{citeFinding(AGT005ID, msg, p, s.lines, s.at, s.at)}
+
+	cfg, ok := s.value.(map[string]any)
+	if !ok {
+		return out
+	}
+
+	if u, remote := remoteURL(cfg); remote && !allowedHost(u, allow) {
+		out = append(out, s.cite(p, mcpRemote, bare(u)))
+	}
+
+	command, _ := cfg["command"].(string)
+	if spec, unpinned := unpinnedLaunch(command, stringList(cfg["args"])); unpinned {
+		out = append(out, s.cite(p, mcpUnpinned, bare(spec)))
+	}
+
+	out = append(out, s.secretFindings(p, cfg)...)
+
+	for _, key := range []string{"autoApprove", "alwaysAllow", "trust"} {
+		if approves(cfg[key]) {
+			out = append(out, s.cite(p, mcpAuto, quoted(key)))
+
+			break
+		}
+	}
+
+	return out
+}
+
+// cite builds a finding quoting from the server's name to the first line
+// after it that holds needle.
+func (s server) cite(p review.Untrusted, msg, needle string) review.Finding {
+	at := -1
+	if s.at >= 0 {
+		at, _ = findText(s.lines, s.at, s.col, needle)
+	}
+
+	return citeFinding(AGT005ID, msg, p, s.lines, s.at, at)
+}
+
+// secretFindings reports each env or headers value that is a literal secret,
+// with the value masked in the evidence.
+func (s server) secretFindings(p review.Untrusted, cfg map[string]any) []review.Finding {
+	var out []review.Finding
+
+	for _, field := range []string{"env", "headers"} {
+		values, _ := cfg[field].(map[string]any)
+		for _, k := range slices.Sorted(maps.Keys(values)) {
+			v, _ := values[k].(string)
+			if !literalSecret(k, v) {
+				continue
+			}
+
+			f := s.cite(p, mcpLiteral, quoted(k))
+			f.Evidence = f.Evidence.Mask([]review.Untrusted{review.NewUntrusted(v), review.NewUntrusted(bare(v))})
+			out = append(out, f)
+		}
+	}
+
+	return out
+}
+
+// citeFinding is a High finding of rule id citing lines[from..to]: the block
+// when it fits in maxEvidenceLines, else line to alone. from -1 cites no line;
+// to -1 cites line from alone.
+func citeFinding(id, msg string, p review.Untrusted, lines []textLine, from, to int) review.Finding {
+	f := review.Finding{
+		RuleID: id, Severity: review.SeverityHigh, Path: p, Line: 0, Message: msg,
+		Evidence: review.NewUntrusted(""), Reviewers: nil,
+	}
+
+	switch {
+	case from < 0:
+	case to < from:
+		f.Line, f.Evidence = lines[from].N, lines[from].Text
+	case to-from < maxEvidenceLines:
+		f.Line, f.Evidence = lines[from].N, blockEvidence(lines[from:to+1])
+	default:
+		f.Line, f.Evidence = lines[to].N, lines[to].Text
+	}
+
+	return f
+}
+
+// unparsed is the finding for a file in scope that does not parse. It cites
+// the first added line, when the diff shows one.
+func unparsed(id, msg string, f changeset.File) review.Finding {
+	added := addedLines(f)
+
+	first := -1
+	if len(added) > 0 {
+		first = 0
+	}
+
+	return citeFinding(id, msg, f.Path(), added, first, -1)
+}
+
+// findText returns the index of the first line from index from holding
+// needle, searching line from only after byte col, and the byte offset just
+// past the match; -1 when no line holds it.
+func findText(lines []textLine, from, col int, needle string) (int, int) {
+	for i := max(from, 0); i < len(lines); i++ {
+		s := lines[i].Text.Raw()
+
+		start := 0
+		if i == from {
+			start = min(col, len(s))
+		}
+
+		if j := strings.Index(s[start:], needle); j >= 0 {
+			return i, start + j + len(needle)
+		}
+	}
+
+	return -1, 0
+}
+
+// quoted is s as JSON writes it, quotes included; bare is the same without
+// the quotes, for a value inside a longer string.
+func quoted(s string) string {
+	var b bytes.Buffer
+
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(s) // a string always encodes
+
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func bare(s string) string {
+	q := quoted(s)
+
+	return q[1 : len(q)-1]
+}
+
+// decodeJSONC decodes a JSON or JSONC object within maxJSONBytes.
+func decodeJSONC(content review.Untrusted) (map[string]any, bool) {
+	if content.Len() > maxJSONBytes {
+		return nil, false
+	}
+
+	var doc map[string]any
+	if err := json.Unmarshal(stripJSONC([]byte(content.Raw())), &doc); err != nil || doc == nil {
+		return nil, false
+	}
+
+	return doc, true
+}
+
+// baseJSON is the base side of f decoded, or an empty object when it is new,
+// missing or does not parse: then every server on head is new.
+func baseJSON(f changeset.File, base Tree) map[string]any {
+	p := f.OldPath
+	if p.Len() == 0 {
+		p = f.NewPath
+	}
+
+	if f.Status == changeset.StatusAdded {
+		return map[string]any{}
+	}
+
+	content, ok := fileAt(base, p)
+	if !ok {
+		return map[string]any{}
+	}
+
+	doc, ok := decodeJSONC(content)
+	if !ok {
+		return map[string]any{}
+	}
+
+	return doc
+}
+
+// objectAt is doc[key] as an object; a missing key is an empty one, any other
+// type is not an object.
+func objectAt(doc map[string]any, key string) (map[string]any, bool) {
+	v, present := doc[key]
+	if !present {
+		return map[string]any{}, true
+	}
+
+	m, ok := v.(map[string]any)
+
+	return m, ok
+}
+
+// sameJSON compares two decoded values; Marshal sorts object keys, so equal
+// values encode equal.
+func sameJSON(a, b any) bool {
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+
+	return errA == nil && errB == nil && bytes.Equal(x, y)
+}
+
+func stringList(v any) []string {
+	items, _ := v.([]any)
+
+	out := make([]string, 0, len(items))
+	for _, it := range items {
+		if s, ok := it.(string); ok {
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+// remoteURL returns the server's URL and whether it is remote: it has a URL
+// field, or a transport type that only works over the network.
+func remoteURL(cfg map[string]any) (string, bool) {
+	for _, k := range []string{"url", "serverUrl", "httpUrl"} {
+		if s, ok := cfg[k].(string); ok && s != "" {
+			return s, true
+		}
+	}
+
+	switch t, _ := cfg["type"].(string); t {
+	case "http", "sse", "streamable-http", "streamableHttp":
+		return "", true
+	default:
+		return "", false
+	}
+}
+
+// allowedHost reports whether raw's host, lowercase and without port or a
+// trailing dot, is one of allow exactly.
+func allowedHost(raw string, allow []string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+
+	return host != "" && slices.Contains(allow, host)
+}
+
+// approves reports whether an auto-approval value approves anything: true, or
+// a non-empty list.
+func approves(v any) bool {
+	switch v := v.(type) {
+	case bool:
+		return v
+	case []any:
+		return len(v) > 0
+	default:
+		return false
+	}
+}
+
+var (
+	// exactSemver is an npm version with no range: 1.2.3, 1.2.3-rc.1.
+	exactSemver = regexp.MustCompile(`^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$`)
+	// exactPEP440 is a Python version with no range or wildcard.
+	exactPEP440 = regexp.MustCompile(`^[0-9]+(?:\.[0-9]+)*[0-9A-Za-z.+!-]*$`)
+	// tokenShape is the prefix of a well-known credential.
+	tokenShape = regexp.MustCompile(`^(?:gh[pousr]_|github_pat_|glpat-|sk-|sk_live_|xox[abprs]-|AKIA|ASIA|AIza|npm_|hf_|pypi-)[A-Za-z0-9_-]{8,}`)
+)
+
+// unpinnedLaunch returns the package spec of a launcher command (npx with -y,
+// bunx, pnpm dlx, uvx, pipx run) and whether it lacks an exact version. The
+// command may hold its arguments ("npx -y pkg"). npx without -y asks before
+// it installs, so it is not reported. A local path is not a package.
+func unpinnedLaunch(command string, args []string) (string, bool) {
+	toks := append(strings.Fields(command), args...)
+	if len(toks) == 0 {
+		return "", false
+	}
+
+	rest := toks[1:]
+
+	var (
+		spec   string
+		pinned func(string) bool
+	)
+
+	switch launcher(toks[0]) {
+	case "npx":
+		if !slices.ContainsFunc(rest, func(a string) bool { return a == "-y" || a == "--yes" || a == "--yes=true" }) {
+			return "", false
+		}
+
+		spec, pinned = packageArg(rest, []string{"-p", "--package"}, []string{"-c", "--call"}), npmPinned
+	case "bunx":
+		spec, pinned = packageArg(rest, []string{"-p", "--package"}, nil), npmPinned
+	case "pnpm":
+		if len(rest) == 0 || rest[0] != "dlx" {
+			return "", false
+		}
+
+		spec, pinned = packageArg(rest[1:], []string{"--package"}, nil), npmPinned
+	case "uvx":
+		spec, pinned = packageArg(rest, []string{"--from"}, []string{"--with", "--python", "-p", "--index-url"}), pyPinned
+	case "pipx":
+		if len(rest) == 0 || rest[0] != "run" {
+			return "", false
+		}
+
+		spec, pinned = packageArg(rest[1:], []string{"--spec"}, []string{"--python", "--pip-args"}), pyPinned
+	default:
+		return "", false
+	}
+
+	if spec == "" || localPath(spec) {
+		return spec, false
+	}
+
+	return spec, !pinned(spec)
+}
+
+// launcher is the program's name without directory or Windows extension.
+func launcher(prog string) string {
+	base := strings.ToLower(path.Base(strings.ReplaceAll(prog, `\`, "/")))
+	for _, ext := range []string{".cmd", ".exe", ".ps1"} {
+		base = strings.TrimSuffix(base, ext)
+	}
+
+	return base
+}
+
+// packageArg is the value of the first package flag, or else the first
+// argument that is not a flag. valueFlags take the next argument as theirs.
+func packageArg(args, packageFlags, valueFlags []string) string {
+	for i, a := range args {
+		for _, fl := range packageFlags {
+			if v, ok := strings.CutPrefix(a, fl+"="); ok {
+				return v
+			}
+
+			if a == fl && i+1 < len(args) {
+				return args[i+1]
+			}
+		}
+	}
+
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+
+		switch {
+		case slices.Contains(valueFlags, a), slices.Contains(packageFlags, a):
+			i++
+		case strings.HasPrefix(a, "-"):
+		default:
+			return a
+		}
+	}
+
+	return ""
+}
+
+func localPath(spec string) bool {
+	return strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") ||
+		strings.HasPrefix(spec, "~") || strings.HasPrefix(spec, "file:")
+}
+
+// npmPinned: name@1.2.3, scoped or not. A git or URL spec can move.
+func npmPinned(spec string) bool {
+	at := strings.LastIndex(spec, "@")
+
+	return at > 0 && !strings.Contains(spec[:at], ":") && exactSemver.MatchString(spec[at+1:])
+}
+
+// pyPinned: name==1.2.3 or name@1.2.3.
+func pyPinned(spec string) bool {
+	v, ok := "", false
+	if i := strings.Index(spec, "=="); i > 0 {
+		v, ok = spec[i+2:], true
+	} else if i := strings.LastIndex(spec, "@"); i > 0 {
+		v, ok = spec[i+1:], true
+	}
+
+	return ok && exactPEP440.MatchString(v)
+}
+
+// literalSecret reports whether an env or header value is a literal secret
+// rather than a reference: a known token shape, or a long single word under a
+// key named like a credential. A value with "${" is a reference (${VAR},
+// ${env:VAR}, ${input:id}); one that starts with $ or % or looks like a path
+// is not a literal secret either.
+func literalSecret(key, value string) bool {
+	v := strings.TrimSpace(value)
+	if strings.Contains(v, "${") {
+		return false
+	}
+
+	for _, scheme := range []string{"bearer ", "basic ", "token "} {
+		if len(v) > len(scheme) && strings.EqualFold(v[:len(scheme)], scheme) {
+			v = strings.TrimSpace(v[len(scheme):])
+		}
+	}
+
+	if tokenShape.MatchString(v) {
+		return true
+	}
+
+	if len(v) < 8 || strings.ContainsAny(v, " \t") || strings.ContainsAny(v[:1], "$%./~<") {
+		return false
+	}
+
+	return credentialKey(key)
+}
+
+// credentialKey reports whether a key, split at _ - and ., has a part that
+// names a credential.
+func credentialKey(key string) bool {
+	for _, part := range strings.FieldsFunc(strings.ToLower(key), func(r rune) bool { return r == '_' || r == '-' || r == '.' }) {
+		switch part {
+		case "token", "secret", "password", "passwd", "pwd", "key", "apikey", "credential", "credentials",
+			"auth", "authorization", "pat", "bearer", "cookie", "session":
+			return true
+		}
+	}
+
+	return false
+}

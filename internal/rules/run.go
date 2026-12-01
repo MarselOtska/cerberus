@@ -24,6 +24,9 @@ type Input struct {
 	Head Tree
 	// Fork is set when the pull request comes from a fork.
 	Fork bool
+	// AllowRemoteMCP is the base config's rules.AGT-005.allow_remote_mcp:
+	// the hosts a remote MCP server may use without an AGT-005 finding.
+	AllowRemoteMCP []string
 }
 
 // Run applies every rule to the pull request. Findings are sorted by path,
@@ -46,6 +49,7 @@ func Run(in Input) []review.Finding {
 		out = append(out, agt003(path, kind, added)...)
 		out = append(out, imageMetadata(f, in.Head, agent)...)
 		out = append(out, agt004(path, added, markdownHead(in.Head, f))...)
+		out = append(out, agt005(f, in.Base, in.Head, in.AllowRemoteMCP)...)
 	}
 
 	for _, t := range in.Text {
