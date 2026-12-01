@@ -40,8 +40,9 @@ func (o Outcome) Blocks() bool {
 	return o != Pass && o != Advise
 }
 
-// Decide returns Pass when there are no findings, Fail when any finding is
-// at or above failOn, and Advise otherwise. failOn zero is advise mode and
+// Decide returns Pass when there are no findings, Fail when any finding of a
+// stable rule is at or above failOn, and Advise otherwise: a finding of an
+// experimental rule only advises. failOn zero is advise mode and
 // never fails. A finding whose severity is not one of the defined levels is
 // treated as failing: a rule that forgot to set a severity must not slip
 // under the threshold. A failOn outside the defined levels also fails,
@@ -60,12 +61,31 @@ func Decide(findings []review.Finding, failOn review.Severity) Outcome {
 	}
 
 	for _, f := range findings {
+		if Experimental(f.RuleID) {
+			continue
+		}
+
 		if !known(f.Severity) || f.Severity >= failOn {
 			return Fail
 		}
 	}
 
 	return Advise
+}
+
+// Experimental reports whether a rule is in its experimental stage (D12,
+// ADR 0011). A new rule ships experimental for one minor release: its
+// findings are shown, marked as experimental, and advise, but never fail a
+// change, whatever their severity. Moving a rule to stable is deleting its ID
+// here. The match is exact, so a model finding that names one of these IDs
+// is not taken for the rule's own.
+func Experimental(ruleID string) bool {
+	switch ruleID {
+	case "AGT-004", "AGT-005", "AGT-006":
+		return true
+	default:
+		return false
+	}
 }
 
 func known(s review.Severity) bool {
