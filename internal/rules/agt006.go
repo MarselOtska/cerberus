@@ -48,6 +48,7 @@ const (
 	hookLefthookJSON
 	hookLefthookTOML
 	hookHusky
+	hookLefthookScript
 	hookPackage
 	hookDevcontainer
 )
@@ -67,6 +68,8 @@ func hookSourceOf(p string) hookSource {
 		return hookClaude
 	case (strings.HasPrefix(p, ".husky/") || strings.Contains(p, "/.husky/")) && !strings.Contains(p, ".husky/_/"):
 		return hookHusky
+	case lefthookScript(p):
+		return hookLefthookScript
 	case base == "package.json":
 		return hookPackage
 	case base == ".devcontainer.json",
@@ -95,6 +98,20 @@ func lefthookSourceOf(base string) hookSource {
 	default:
 		return hookNone
 	}
+}
+
+// lefthookScript reports whether p is a script lefthook runs from its
+// default source_dir or source_dir_local: a file at any depth under
+// .lefthook/<hook>/ or .lefthook-local/<hook>/. p is lower case.
+func lefthookScript(p string) bool {
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		if (s == ".lefthook" || s == ".lefthook-local") && len(segs)-i >= 3 {
+			return true
+		}
+	}
+
+	return false
 }
 
 // endsWith reports whether p is suffix or ends with "/"+suffix.
@@ -128,8 +145,8 @@ func agt006(f changeset.File, base, head Tree) []review.Finding {
 		return []review.Finding{unparsed(AGT006ID, hookUnchecked, f)}
 	}
 
-	if src == hookHusky {
-		return huskyFindings(f, head)
+	if src == hookHusky || src == hookLefthookScript {
+		return scriptFindings(f, head)
 	}
 
 	content, ok := fileAt(head, f.NewPath)
@@ -187,13 +204,15 @@ func hookMessage(cues []hookCue) string {
 	return hookPrefix + strings.Join(labels, ", ")
 }
 
-// huskyFindings reads a husky script line by line: each added line that is
-// not a comment is a command. A script renamed or copied in from another path
-// was not this hook before, so every line of it counts as added.
-func huskyFindings(f changeset.File, head Tree) []review.Finding {
+// scriptFindings reads a husky or lefthook script line by line: each added
+// line that is not a comment is a command. A script renamed or copied in from
+// another path was not this hook before, and one changed with no added line
+// (a removed line, a mode change) no longer runs what the base ran, so every
+// line of either counts as added.
+func scriptFindings(f changeset.File, head Tree) []review.Finding {
 	lines := addedLines(f)
 
-	if movedIn(f) {
+	if movedIn(f) || (len(lines) == 0 && f.Status == changeset.StatusModified) {
 		content, ok := fileAt(head, f.NewPath)
 		if !ok {
 			return nil
@@ -262,7 +281,7 @@ func hookCommands(src hookSource, content review.Untrusted, lines []textLine) ([
 		}
 
 		return capHooks(lefthookCommands(review.NewUntrusted(string(stripJSONC([]byte(content.Raw())))), lines))
-	case hookNone, hookHusky, hookClaude, hookPackage, hookDevcontainer, hookLefthookTOML:
+	case hookNone, hookHusky, hookLefthookScript, hookClaude, hookPackage, hookDevcontainer, hookLefthookTOML:
 	}
 
 	cmds, read := readHooks(src, content, lines)
@@ -298,7 +317,7 @@ func readHooks(src hookSource, content review.Untrusted, lines []textLine) ([]ho
 		raw, ok = packageScripts(doc)
 	case hookDevcontainer:
 		raw, ok = devcontainerCommands(doc)
-	case hookNone, hookLefthook, hookLefthookJSON, hookLefthookTOML, hookHusky:
+	case hookNone, hookLefthook, hookLefthookJSON, hookLefthookTOML, hookHusky, hookLefthookScript:
 		return nil, readUnparsed
 	}
 
