@@ -874,6 +874,15 @@ func containerImage(args []string) string {
 		"--network", "--net", "-w", "--workdir", "-u", "--user", "--entrypoint", "-l", "--label",
 		"--platform", "--pull", "--add-host", "-m", "--memory", "--cpus", "--cap-add", "--cap-drop",
 		"--security-opt", "--tmpfs", "--device", "-h", "--hostname", "--ulimit", "--log-driver",
+		"--gpus", "--runtime", "--shm-size", "--ipc", "--pid", "--uts", "--userns", "--cgroupns",
+		"--cgroup-parent", "--restart", "--stop-signal", "--stop-timeout", "--dns", "--dns-search",
+		"--dns-option", "--label-file", "--log-opt", "--mac-address", "--ip", "--ip6", "--link",
+		"--network-alias", "--memory-swap", "--memory-reservation", "--cpu-shares", "-c",
+		"--cpuset-cpus", "--cpuset-mems", "--cpu-period", "--cpu-quota", "--blkio-weight",
+		"--group-add", "--isolation", "--oom-score-adj", "--pids-limit", "--sysctl", "--storage-opt",
+		"--volume-driver", "--volumes-from", "-a", "--attach", "--cidfile", "--expose",
+		"--domainname", "--detach-keys", "--annotation", "--health-cmd", "--health-interval",
+		"--health-retries", "--health-timeout", "--health-start-period", "--device-cgroup-rule",
 	})
 }
 

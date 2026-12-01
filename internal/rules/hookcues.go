@@ -237,68 +237,135 @@ func commandCue(name string, args []string) (hookCue, bool) {
 		if slices.ContainsFunc(args, encodedFlag) {
 			return hookPowerShell, true
 		}
-	case "npx", "pnpx", "bunx":
+	case "pnpx", "bunx":
 		return hookFetch, true
+	case "npx":
+		if npxFetch(args) {
+			return hookFetch, true
+		}
 	case "npm", "pnpm", "yarn", "bun":
 		if fetchVerb(name, args) {
 			return hookFetch, true
 		}
 	}
 
-	if short, long, ok := inlineFlags(name); ok && inlineCode(args, short, long) {
+	if fl, ok := inlineFlags(name); ok && inlineCode(args, fl) {
 		return hookShell, true
 	}
 
 	return 0, false
 }
 
-// inlineFlags are the flags that give a shell or an interpreter its program
+// interpFlags are the flags that give a shell or an interpreter its program
 // on the command line: the letters of a short flag group and the long names.
-func inlineFlags(name string) (string, []string, bool) {
+// valued are the short letters that take a value, attached or as the next
+// word, so the letters after one are its value, not flags. The words are
+// lower case by now, so -M and -m are one letter; a letter whose two cases
+// differ in kind (perl -I and -i) is left out. A stop letter
+// (python -m) ends the flags: the words after it belong to a module.
+type interpFlags struct {
+	short, valued, stop string
+	long                []string
+}
+
+func inlineFlags(name string) (interpFlags, bool) {
 	switch name {
 	case "sh", "bash", "zsh", "dash", "ksh":
-		return "c", nil, true
+		return interpFlags{short: "c", valued: "o", stop: "", long: nil}, true
 	case "perl":
-		return "eE", nil, true
+		return interpFlags{short: "e", valued: "m", stop: "", long: nil}, true
 	case "ruby":
-		return "e", nil, true
+		return interpFlags{short: "e", valued: "cfr", stop: "", long: nil}, true
 	case "node":
-		return "ep", []string{"--eval", "--print"}, true
+		return interpFlags{short: "ep", valued: "r", stop: "", long: []string{"--eval", "--print"}}, true
 	case "php":
-		return "r", nil, true
+		return interpFlags{short: "rb", valued: "cdzf", stop: "", long: nil}, true
 	}
 
 	if python(name) {
-		return "c", nil, true
+		return interpFlags{short: "c", valued: "wx", stop: "m", long: nil}, true
 	}
 
-	return "", nil, false
+	return interpFlags{short: "", valued: "", stop: "", long: nil}, false
 }
 
 // inlineCode reports whether the leading flags of args hold one of the short
 // letters, as -c, -lc or -ne do, or one of the long flags. The flags end at
-// the first word that is not one: a script and its own arguments.
-func inlineCode(args []string, short string, long []string) bool {
-	for _, a := range args {
+// the first word that is not one or a short flag's value: a script and its
+// own arguments.
+func inlineCode(args []string, fl interpFlags) bool {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		if !strings.HasPrefix(a, "-") || a == "-" || a == "--" {
 			return false
 		}
 
 		if name, ok := strings.CutPrefix(a, "--"); ok {
 			name, _, _ = strings.Cut(name, "=")
-			if slices.Contains(long, "--"+name) {
+			if slices.Contains(fl.long, "--"+name) {
 				return true
 			}
 
 			continue
 		}
 
-		if strings.ContainsAny(a[1:], short) {
-			return true
+		code, next, stop := shortGroup(a[1:], fl)
+		if code || stop {
+			return code
+		}
+
+		if next {
+			i++
 		}
 	}
 
 	return false
+}
+
+// shortGroup reads the letters of one short flag group up to the first that
+// takes a value: whether a letter before it gives code, whether the value
+// is the next word (the letter ends the group), and whether the flags stop.
+func shortGroup(g string, fl interpFlags) (bool, bool, bool) {
+	for j := range len(g) {
+		switch {
+		case strings.IndexByte(fl.short, g[j]) >= 0:
+			return true, false, false
+		case strings.IndexByte(fl.stop, g[j]) >= 0:
+			return false, false, true
+		case strings.IndexByte(fl.valued, g[j]) >= 0:
+			return false, j == len(g)-1, false
+		}
+	}
+
+	return false, false, false
+}
+
+// npxFetch reports whether npx is told to fetch a package rather than run a
+// local dependency by name: --yes, a --package flag, or a spec with a
+// version, a URL or a GitHub owner/repo.
+func npxFetch(args []string) bool {
+	for _, a := range args {
+		switch {
+		case a == "-y" || a == "--yes" || a == "-p" || a == "--package" || strings.HasPrefix(a, "--package="):
+			return true
+		case strings.HasPrefix(a, "-"):
+		default:
+			return remoteSpec(a)
+		}
+	}
+
+	return false
+}
+
+// remoteSpec reports whether an npm spec names a version (pkg@1, @s/p@x), a
+// URL or git host (github:o/r, https://...) or a GitHub owner/repo.
+func remoteSpec(spec string) bool {
+	if strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") || strings.HasPrefix(spec, "~") {
+		return false
+	}
+
+	return strings.Contains(spec[1:], "@") || strings.Contains(spec, ":") ||
+		(strings.Contains(spec, "/") && !strings.HasPrefix(spec, "@"))
 }
 
 // fetchVerb reports whether a package manager's first word that is not a

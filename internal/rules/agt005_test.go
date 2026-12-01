@@ -463,6 +463,9 @@ func TestUnpinnedLaunch(t *testing.T) {
 		{"node", []string{"server.js"}, false},
 		{"docker", []string{"run", "img"}, true},
 		{"npx", []string{"-y"}, false},
+		{"docker", []string{"run", "--gpus", "all", "evil/mcp@sha256:" + strings.Repeat("a", 64)}, false},
+		{"docker", []string{"run", "--runtime", "nvidia", "--shm-size", "1g", "--ipc", "host", "img@sha256:" + strings.Repeat("a", 64)}, false},
+		{"docker", []string{"run", "--pid", "host", "--restart", "no", "--dns", "1.1.1.1", "img"}, true},
 		// Wrappers that run the launcher.
 		{"env", []string{"npx", "-y", "evil-pkg"}, true},
 		{"/usr/bin/env", []string{"FOO=1", "npx", "evil-pkg"}, true},
