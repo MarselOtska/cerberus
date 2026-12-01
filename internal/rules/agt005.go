@@ -403,55 +403,120 @@ var (
 	tokenShape = regexp.MustCompile(`^(?:gh[pousr]_|github_pat_|glpat-|sk-|sk_live_|xox[abprs]-|AKIA|ASIA|AIza|npm_|hf_|pypi-)[A-Za-z0-9_-]{8,}`)
 )
 
-// unpinnedLaunch returns the package spec of a launcher command (npx with -y,
-// bunx, pnpm dlx, uvx, pipx run) and whether it lacks an exact version. The
-// command may hold its arguments ("npx -y pkg"). npx without -y asks before
-// it installs, so it is not reported. A local path is not a package.
+// unpinnedLaunch returns the package spec of a launcher command (npx, npm
+// exec or x, pnpm or yarn dlx, bunx or bun x, uvx, pipx run) or the image of
+// docker or podman run, and whether it lacks an exact version or a digest.
+// npx is reported with or without -y: npm assumes --yes when stdin is not a
+// TTY, as for a server an agent starts. The command may hold its arguments
+// ("npx -y pkg"), and cmd /c or a shell's -c string is read through. A local
+// path is not a package.
 func unpinnedLaunch(command string, args []string) (string, bool) {
-	toks := append(strings.Fields(command), args...)
-	if len(toks) == 0 {
+	return launch(append(strings.Fields(command), args...), 0)
+}
+
+// maxUnwrap bounds how many cmd /c or sh -c layers a launch is read through.
+const maxUnwrap = 4
+
+func launch(toks []string, depth int) (string, bool) {
+	if len(toks) == 0 || depth > maxUnwrap {
 		return "", false
 	}
 
-	rest := toks[1:]
+	prog, rest := launcher(strings.Trim(toks[0], `'"`)), toks[1:]
 
-	var (
-		spec   string
-		pinned func(string) bool
-	)
-
-	switch launcher(toks[0]) {
-	case "npx":
-		if !slices.ContainsFunc(rest, func(a string) bool { return a == "-y" || a == "--yes" || a == "--yes=true" }) {
-			return "", false
-		}
-
-		spec, pinned = packageArg(rest, []string{"-p", "--package"}, []string{"-c", "--call"}), npmPinned
-	case "bunx":
-		spec, pinned = packageArg(rest, []string{"-p", "--package"}, nil), npmPinned
-	case "pnpm":
-		if len(rest) == 0 || rest[0] != "dlx" {
-			return "", false
-		}
-
-		spec, pinned = packageArg(rest[1:], []string{"--package"}, nil), npmPinned
-	case "uvx":
-		spec, pinned = packageArg(rest, []string{"--from"}, []string{"--with", "--python", "-p", "--index-url"}), pyPinned
-	case "pipx":
-		if len(rest) == 0 || rest[0] != "run" {
-			return "", false
-		}
-
-		spec, pinned = packageArg(rest[1:], []string{"--spec"}, []string{"--python", "--pip-args"}), pyPinned
-	default:
-		return "", false
+	if inner, ok := unwrap(prog, rest); ok {
+		return launch(inner, depth+1)
 	}
 
-	if spec == "" || localPath(spec) {
+	spec, pinned := launchSpec(prog, rest)
+	if pinned == nil || spec == "" || localPath(spec) {
 		return spec, false
 	}
 
 	return spec, !pinned(spec)
+}
+
+// unwrap is the command cmd /c, cmd /k or a shell's -c runs, split into
+// words with their quotes trimmed.
+func unwrap(prog string, rest []string) ([]string, bool) {
+	if len(rest) < 2 {
+		return nil, false
+	}
+
+	switch prog {
+	case "cmd":
+		if f := strings.ToLower(rest[0]); f != "/c" && f != "/k" {
+			return nil, false
+		}
+	case "sh", "bash", "zsh", "dash", "ksh":
+		if !strings.HasPrefix(rest[0], "-") || strings.HasPrefix(rest[0], "--") || !strings.Contains(rest[0], "c") {
+			return nil, false
+		}
+	default:
+		return nil, false
+	}
+
+	words := strings.Fields(strings.Join(rest[1:], " "))
+	for i, w := range words {
+		words[i] = strings.Trim(w, `'"`)
+	}
+
+	return words, true
+}
+
+// launchSpec is the package or image a launcher runs and the test of whether
+// it is pinned; nil when prog is not a launcher.
+func launchSpec(prog string, rest []string) (string, func(string) bool) {
+	npmPackage := []string{"-p", "--package"}
+
+	switch prog {
+	case "npx":
+		return packageArg(rest, npmPackage, []string{"-c", "--call"}), npmPinned
+	case "bunx", "pnpx":
+		return packageArg(rest, npmPackage, nil), npmPinned
+	case "npm", "pnpm", "yarn", "bun":
+		if len(rest) == 0 || !fetchVerb(prog, rest[:1]) {
+			return "", nil
+		}
+
+		return packageArg(rest[1:], npmPackage, []string{"-c", "--call"}), npmPinned
+	case "uvx":
+		return packageArg(rest, []string{"--from"}, []string{"--with", "--python", "-p", "--index-url"}), pyPinned
+	case "pipx":
+		if len(rest) == 0 || rest[0] != "run" {
+			return "", nil
+		}
+
+		return packageArg(rest[1:], []string{"--spec"}, []string{"--python", "--pip-args"}), pyPinned
+	case "docker", "podman":
+		return containerImage(rest), digestPinned
+	default:
+		return "", nil
+	}
+}
+
+// containerImage is the image of docker run or docker container run: the
+// first argument that is neither a flag nor a flag's value.
+func containerImage(args []string) string {
+	if len(args) > 0 && args[0] == "container" {
+		args = args[1:]
+	}
+
+	if len(args) == 0 || args[0] != "run" {
+		return ""
+	}
+
+	return packageArg(args[1:], nil, []string{
+		"-e", "--env", "--env-file", "-v", "--volume", "--mount", "-p", "--publish", "--name",
+		"--network", "--net", "-w", "--workdir", "-u", "--user", "--entrypoint", "-l", "--label",
+		"--platform", "--pull", "--add-host", "-m", "--memory", "--cpus", "--cap-add", "--cap-drop",
+		"--security-opt", "--tmpfs", "--device", "-h", "--hostname", "--ulimit", "--log-driver",
+	})
+}
+
+// digestPinned: an image named by its content digest.
+func digestPinned(image string) bool {
+	return strings.Contains(image, "@sha256:")
 }
 
 // launcher is the program's name without directory or Windows extension.
