@@ -24,7 +24,7 @@ const (
 	mcpChanged   = "MCP configuration: changed MCP server"
 	mcpRemote    = "MCP configuration: remote MCP server on a host not in rules.AGT-005.allow_remote_mcp"
 	mcpUnpinned  = "MCP configuration: package launched without an exact version"
-	mcpLiteral   = "MCP configuration: literal secret-looking value in env or headers instead of a ${VAR} reference"
+	mcpLiteral   = "MCP configuration: literal secret-looking value in env, headers or a URL query instead of a ${VAR} reference"
 	mcpAuto      = "MCP configuration: tools approved without a prompt"
 	mcpEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
 	mcpEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
@@ -79,7 +79,7 @@ func mcpFileOf(p string) (mcpFile, bool) {
 // agt005 compares an MCP configuration file's servers on base and head and
 // reports, per new or changed server: that it is new or changed, a remote URL
 // whose host allow does not hold, a package launched without an exact
-// version, a literal secret in env or headers, and tools approved without a
+// version, a literal secret in env, headers or a URL query, and tools approved without a
 // prompt. In Claude settings, turning on enableAllProjectMcpServers and each
 // name enabledMcpjsonServers adds are reported too. A head that does not parse is one finding. A removed server
 // or file is not reported: it can no longer run.
@@ -120,6 +120,7 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 
 	pos := memberPositions(content, m.key)
 	strs := stringLines(lines)
+	secrets := fileSecrets(servers)
 
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		was, had := baseServers[name]
@@ -129,7 +130,7 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 
 		s := server{
 			name: name, value: servers[name], lines: lines, strs: strs,
-			at: -1, col: 0, end: -1, secrets: serverSecrets(servers[name]),
+			at: -1, col: 0, end: -1, secrets: secrets,
 		}
 		if p, ok := pos[name]; ok {
 			s.at, s.col, s.end = p.at, p.col, p.end
@@ -194,21 +195,58 @@ type server struct {
 	at   int // index of the line holding the name, or -1
 	col  int // byte offset just past the name on that line
 	end  int // index of the line the server's value ends on, or -1
-	// secrets are the env and headers values that are literal secrets.
+	// secrets are the literal secrets of every server in the file, so a line
+	// that holds two servers is masked for both.
 	secrets map[string]bool
 }
 
-// serverSecrets are the literal secrets in a server's env and headers.
-func serverSecrets(v any) map[string]bool {
-	cfg, _ := v.(map[string]any)
+// fileSecrets are the literal secrets in every server's env, headers and URL
+// query. The work is linear in the servers' values.
+func fileSecrets(servers map[string]any) map[string]bool {
 	out := map[string]bool{}
 
-	for _, field := range []string{"env", "headers"} {
-		values, _ := cfg[field].(map[string]any)
-		for k, x := range values {
-			if v, ok := x.(string); ok && literalSecret(k, v) {
-				out[v] = true
-			}
+	for _, v := range servers {
+		cfg, _ := v.(map[string]any)
+
+		for _, field := range []string{"env", "headers"} {
+			values, _ := cfg[field].(map[string]any)
+			addSecrets(out, values)
+		}
+
+		u, _ := remoteURL(cfg)
+		for _, v := range querySecrets(u) {
+			out[v] = true
+		}
+	}
+
+	return out
+}
+
+// addSecrets adds the string values of values that are literal secrets.
+func addSecrets(out map[string]bool, values map[string]any) {
+	for k, x := range values {
+		if v, ok := x.(string); ok && literalSecret(k, v) {
+			out[v] = true
+		}
+	}
+}
+
+// querySecrets are the values of a URL's query parameters that are literal
+// secrets: one whose name names a credential (api_key, token) or whose value
+// has a token's shape.
+func querySecrets(u string) []string {
+	_, query, ok := strings.Cut(u, "?")
+	if !ok {
+		return nil
+	}
+
+	query, _, _ = strings.Cut(query, "#")
+
+	var out []string
+
+	for _, pair := range strings.Split(query, "&") {
+		if k, v, ok := strings.Cut(pair, "="); ok && literalSecret(k, v) {
+			out = append(out, v)
 		}
 	}
 
@@ -228,8 +266,13 @@ func (s server) findings(p review.Untrusted, changed bool, allow []string) []rev
 		return out
 	}
 
-	if u, remote := remoteURL(cfg); remote && !allowedHost(u, allow) {
+	u, remote := remoteURL(cfg)
+	if remote && !allowedHost(u, allow) {
 		out = append(out, s.cite(p, mcpRemote, bare(u)))
+	}
+
+	if len(querySecrets(u)) > 0 {
+		out = append(out, s.cite(p, mcpLiteral, bare(u)))
 	}
 
 	command, _ := cfg["command"].(string)
@@ -310,7 +353,28 @@ func (s server) mask(ev review.Untrusted) review.Untrusted {
 		}
 	}
 
-	return ev.Mask(hide)
+	return ev.Mask(append(hide, pairSecrets(text)...))
+}
+
+// pairSecrets are the values of name=value pairs on a line (a URL query, a
+// --flag=value) that are literal secrets for their name, whichever server or
+// field they belong to.
+func pairSecrets(line string) []review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, piece := range strings.FieldsFunc(line, pairSep) {
+		k, v, ok := strings.Cut(piece, "=")
+		if ok && literalSecret(strings.TrimLeft(k, "-"), v) {
+			hide = append(hide, review.NewUntrusted(v))
+		}
+	}
+
+	return hide
+}
+
+// pairSep splits a line into name=value pairs.
+func pairSep(r rune) bool {
+	return strings.ContainsRune(",;&?# \t\"'", r)
 }
 
 // lineSecrets are the texts to hide in the strings of one line: a whole

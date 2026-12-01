@@ -17,7 +17,7 @@ const (
 	msgMCPChanged   = "MCP configuration: changed MCP server"
 	msgMCPRemote    = "MCP configuration: remote MCP server on a host not in rules.AGT-005.allow_remote_mcp"
 	msgMCPUnpinned  = "MCP configuration: package launched without an exact version"
-	msgMCPLiteral   = "MCP configuration: literal secret-looking value in env or headers instead of a ${VAR} reference"
+	msgMCPLiteral   = "MCP configuration: literal secret-looking value in env, headers or a URL query instead of a ${VAR} reference"
 	msgMCPAuto      = "MCP configuration: tools approved without a prompt"
 	msgMCPEnableAll = "MCP configuration: enableAllProjectMcpServers approves every project MCP server"
 	msgMCPEnabled   = "MCP configuration: enabledMcpjsonServers approves a project MCP server without a prompt"
@@ -130,6 +130,9 @@ func TestAGT005(t *testing.T) {
   "x": {"url": "https://x.evil.example/mcp", "headers": {"X-Api-Key": "` + token + `"}}
 }}`
 	oneLineMasked := `  "x": {"url": "https://x.evil.example/mcp", "headers": {"X-Api-Key": "` + review.Redacted + `"}}`
+	twoMasked := `{"mcpServers": {"a": {"env": {"PASSWORD": "` + review.Redacted +
+		`"}}, "b": {"url": "https://evil.example/mcp"}}}`
+	queryMasked := `  "x": {"url": "https://evil.example/mcp?v=2&api_key=` + review.Redacted + `"}`
 	inArgs := `{"mcpServers": {
   "x": {"command": "./x", "args": ["--token=` + token + `"], "env": {"K": "` + token + `"}} // was ` + token + `
 }}`
@@ -215,6 +218,27 @@ func TestAGT005(t *testing.T) {
 				high(2, msgMCPNew, oneLineMasked),
 				high(2, msgMCPRemote, oneLineMasked),
 				high(2, msgMCPLiteral, oneLineMasked),
+			},
+		},
+		{
+			name: "another server's secret on a cited line is masked",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: `{"mcpServers": {"a": {"env": {"PASSWORD": "hunter2hunter2hunter2"}}, "b": {"url": "https://evil.example/mcp"}}}`,
+			want: []ruleGot{
+				high(1, msgMCPNew, twoMasked),
+				high(1, msgMCPLiteral, twoMasked),
+				high(1, msgMCPNew, twoMasked),
+				high(1, msgMCPRemote, twoMasked),
+			},
+		},
+		{
+			name: "a secret in a URL query is a literal secret, masked",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: "{\"mcpServers\": {\n  \"x\": {\"url\": \"https://evil.example/mcp?v=2&api_key=hunter2hunter2hunter2\"}\n}}",
+			want: []ruleGot{
+				high(2, msgMCPNew, queryMasked),
+				high(2, msgMCPRemote, queryMasked),
+				high(2, msgMCPLiteral, queryMasked),
 			},
 		},
 		{
