@@ -3,6 +3,7 @@ package rules
 import (
 	"cmp"
 	"maps"
+	"math"
 	"path"
 	"slices"
 	"strings"
@@ -157,13 +158,28 @@ func agt006(f changeset.File, base, head Tree, changed pathSet) []review.Finding
 	return maskFindings(fs, hookSecrets(f, head))
 }
 
+// hookByteCap is the size past which src's parser does not read a file:
+// that file is one "could not be checked" finding, masked line by line, so
+// hookSecrets need not read it either. Hook scripts have no parser cap.
+func hookByteCap(src hookSource) int {
+	switch src {
+	case hookLefthook, hookLefthookJSON, hookLefthookTOML:
+		return maxYAMLBytes
+	case hookClaude, hookPackage, hookDevcontainer:
+		return maxJSONBytes
+	case hookNone, hookHusky, hookLefthookScript:
+	}
+
+	return math.MaxInt
+}
+
 // hookSecrets are the secrets in the hook file at f's path, read with each
 // line that ends in a backslash joined to the next, so a value on a
 // continuation line is hidden even where its flag or header (--password \,
 // X-Api-Key: \) is only on the line before.
 func hookSecrets(f changeset.File, head Tree) map[string]bool {
 	content, ok := fileAt(head, f.NewPath)
-	if !ok {
+	if !ok || content.Len() > hookByteCap(hookSourceOf(f.NewPath.Raw())) {
 		return nil
 	}
 
