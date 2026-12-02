@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/hex"
+	"html"
 	"regexp"
 	"slices"
 	"strings"
@@ -148,11 +149,12 @@ func cues(s string) []cue {
 // decoded; each level is a quarter shorter than the one around it.
 const maxSVGDepth = 4
 
-// expandSVG is s with the decoded text of each SVG data: URI payload
-// appended, and the base64 runs to decode: every run of s except those
-// payloads, plus the runs inside them. SVG is text, so the phrase checks
-// read it as text: an icon with no instruction in it is no finding, and an
-// SVG that carries one is. Past depth, a payload is a run like any other.
+// expandSVG is s with each SVG data: URI payload appended twice, as decoded
+// markup and as its text (svgText), and the base64 runs to decode: every run
+// of s except those payloads, plus the runs inside them. SVG is text, so the
+// phrase checks read it as text: an icon with no instruction in it is no
+// finding, and an SVG that carries one is. A payload with no <svg element,
+// and any payload past depth, is a run like any other.
 func expandSVG(s string, depth int) (string, []string) {
 	var (
 		b    strings.Builder
@@ -170,7 +172,8 @@ func expandSVG(s string, depth int) (string, []string) {
 		}
 
 		dec, ok := decodeBase64(run)
-		if !ok {
+		if !ok || !strings.Contains(strings.ToLower(string(dec)), "<svg") {
+			// A payload with no <svg element is not SVG, whatever its label.
 			runs = append(runs, run)
 
 			continue
@@ -179,11 +182,62 @@ func expandSVG(s string, depth int) (string, []string) {
 		text, inner := expandSVG(string(dec), depth-1)
 		b.WriteString("\n")
 		b.WriteString(text)
+		b.WriteString("\n")
+		b.WriteString(svgText(string(dec)))
 
 		runs = append(runs, inner...)
 	}
 
 	return b.String(), runs
+}
+
+// svgText is the text an SVG shows: tags and comments dropped, CDATA kept,
+// and XML character and entity references decoded (Ignore&#32;previous). A
+// <tspan> joins the text around it, so a word split across tspans reads
+// whole; any other tag is a space. It is linear in s.
+func svgText(s string) string {
+	var b strings.Builder
+
+	for s != "" {
+		i := strings.IndexByte(s, '<')
+		if i < 0 {
+			b.WriteString(s)
+
+			break
+		}
+
+		b.WriteString(s[:i])
+		s = s[i:]
+
+		var body string
+
+		switch {
+		case strings.HasPrefix(s, "<![CDATA["):
+			body, s, _ = strings.Cut(s[len("<![CDATA["):], "]]>")
+			b.WriteString(body)
+		case strings.HasPrefix(s, "<!--"):
+			_, s, _ = strings.Cut(s[len("<!--"):], "-->")
+			b.WriteByte(' ')
+		default:
+			body, s, _ = strings.Cut(s[1:], ">")
+			if !tspanTag(body) {
+				b.WriteByte(' ')
+			}
+		}
+	}
+
+	return html.UnescapeString(b.String())
+}
+
+// tspanTag reports whether a tag's text (after <, before >) opens or closes
+// a tspan.
+func tspanTag(tag string) bool {
+	name := strings.TrimPrefix(tag, "/")
+	if i := strings.IndexAny(name, " \t\r\n/"); i >= 0 {
+		name = name[:i]
+	}
+
+	return strings.EqualFold(name, "tspan")
 }
 
 // svgPayload reports whether before ends in an SVG data: URI's header,
