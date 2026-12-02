@@ -118,7 +118,7 @@ func unitSecrets(units []unit, known map[string]bool) []review.Untrusted {
 		found := valueSecrets(u.val, known)
 
 		if i > 0 {
-			name := strings.TrimRight(strings.TrimLeft(units[i-1].val, "-"), ":")
+			name := strings.TrimRight(strings.TrimLeft(units[i-1].val, "-"), ":=")
 			if credentialKey(name) && literalSecret(name, u.val) {
 				found = append(found, u.val)
 			}
@@ -164,14 +164,46 @@ func valueSecrets(v string, known map[string]bool) []string {
 
 // pairSecrets are the values of name=value pairs in s (a URL query, a
 // --flag=value, an env assignment) that are literal secrets for their name.
+// A value in quotes right after the = (API_KEY="v", --password='v') is the
+// piece the quote opens. It is linear in s.
 func pairSecrets(s string) []string {
 	var out []string
 
-	for _, piece := range strings.FieldsFunc(s, pairSep) {
-		k, v, ok := strings.Cut(piece, "=")
+	pieces := fieldSpans(s, pairSep)
+
+	for i, p := range pieces {
+		k, v, ok := strings.Cut(s[p[0]:p[1]], "=")
+		if ok && v == "" && i+1 < len(pieces) && pieces[i+1][0] == p[1]+1 && strings.ContainsRune(`"'`, rune(s[p[1]])) {
+			v = s[pieces[i+1][0]:pieces[i+1][1]]
+		}
+
 		if ok && literalSecret(unescape(strings.TrimLeft(k, "-")), v) {
 			out = append(out, v)
 		}
+	}
+
+	return out
+}
+
+// fieldSpans are the start and end of each run of s between separators, as
+// strings.FieldsFunc splits it.
+func fieldSpans(s string, sep func(rune) bool) [][2]int {
+	var out [][2]int
+
+	start := -1
+
+	for i, r := range s {
+		switch {
+		case sep(r) && start >= 0:
+			out = append(out, [2]int{start, i})
+			start = -1
+		case !sep(r) && start < 0:
+			start = i
+		}
+	}
+
+	if start >= 0 {
+		out = append(out, [2]int{start, len(s)})
 	}
 
 	return out
