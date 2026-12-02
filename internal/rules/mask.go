@@ -148,11 +148,7 @@ func unitSecrets(units []unit, known map[string]bool) []review.Untrusted {
 		case u.raw != u.val:
 			hide = append(hide, review.NewUntrusted(u.raw))
 		default:
-			for _, s := range found {
-				if len(s) >= minSecretLen {
-					hide = append(hide, review.NewUntrusted(s))
-				}
-			}
+			hide = append(hide, partSecrets(u.raw, found)...)
 		}
 
 		if endsCommand(u.val) {
@@ -163,10 +159,30 @@ func unitSecrets(units []unit, known map[string]bool) []review.Untrusted {
 	return hide
 }
 
-// minSecretLen is the shortest secret hidden inside a unit. A secret is
-// hidden wherever its text appears on the line, so a one-letter value would
-// hide every copy of that letter; one this short protects nothing.
+// minSecretLen is the shortest secret hidden on its own. A secret is
+// hidden wherever its text appears on the line, so a short one would hide
+// every copy of its letters; it is hidden with the unit that holds it
+// instead.
 const minSecretLen = 4
+
+// partSecrets are the texts to hide for the secrets found in a unit written
+// with no escape: each secret, or the whole unit when a secret is shorter
+// than minSecretLen (https://u:pw1@host, admin:pw1). A unit that short is
+// left as it is: hiding it would hide every copy of its letters.
+func partSecrets(raw string, found []string) []review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, s := range found {
+		switch {
+		case len(s) >= minSecretLen:
+			hide = append(hide, review.NewUntrusted(s))
+		case len(raw) >= minSecretLen:
+			return []review.Untrusted{review.NewUntrusted(raw)}
+		}
+	}
+
+	return hide
+}
 
 // credTools records which tools that take a password after -p (sshpass,
 // mysql, docker or podman login, helm registry login) the current command
