@@ -241,20 +241,34 @@ func svgRoot(s string) bool {
 }
 
 // skipDoctype is the text after a DOCTYPE's closing >, s being the text
-// after <!DOCTYPE; an internal subset in [ ] may hold > of its own.
+// after <!DOCTYPE; an internal subset in [ ] may hold > of its own, and the
+// quoted SYSTEM and PUBLIC literals before it may hold [ or >. It is linear
+// in s.
 func skipDoctype(s string) (string, bool) {
-	if i := strings.IndexAny(s, "[>"); i >= 0 && s[i] == '[' {
-		_, after, ok := strings.Cut(s[i:], "]")
-		if !ok {
-			return "", false
-		}
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '"', '\'':
+			j := strings.IndexByte(s[i+1:], s[i])
+			if j < 0 {
+				return "", false
+			}
 
-		s = after
+			i += j + 1
+		case '[':
+			_, after, ok := strings.Cut(s[i:], "]")
+			if !ok {
+				return "", false
+			}
+
+			_, after, ok = strings.Cut(after, ">")
+
+			return after, ok
+		case '>':
+			return s[i+1:], true
+		}
 	}
 
-	_, after, ok := strings.Cut(s, ">")
-
-	return after, ok
+	return "", false
 }
 
 // svgText is the text an SVG shows: comments dropped, CDATA kept, every tag
