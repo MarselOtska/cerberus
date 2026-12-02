@@ -149,7 +149,35 @@ type hookCmd struct {
 // finding's evidence goes through maskFindings here, so a hook line never
 // shows a secret it carries (curl -H 'Authorization: Bearer ...').
 func agt006(f changeset.File, base, head Tree, changed pathSet) []review.Finding {
-	return maskFindings(hookFindings(f, base, head, changed), nil)
+	fs := hookFindings(f, base, head, changed)
+	if len(fs) == 0 {
+		return nil
+	}
+
+	return maskFindings(fs, hookSecrets(f, head))
+}
+
+// hookSecrets are the secrets in the hook file at f's path, read with each
+// line that ends in a backslash joined to the next, so a value on a
+// continuation line is hidden even where its flag or header (--password \,
+// X-Api-Key: \) is only on the line before.
+func hookSecrets(f changeset.File, head Tree) map[string]bool {
+	content, ok := fileAt(head, f.NewPath)
+	if !ok {
+		return nil
+	}
+
+	known := map[string]bool{}
+	text := strings.ReplaceAll(strings.ReplaceAll(content.Raw(), "\r\n", "\n"), "\\\n", " ")
+
+	for _, line := range strings.Split(text, "\n") {
+		hide, _ := lineSecrets(line, nil, -1)
+		for _, h := range hide {
+			known[h.Raw()] = true
+		}
+	}
+
+	return known
 }
 
 // hookFindings are agt006's findings, unmasked.

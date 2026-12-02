@@ -2,6 +2,7 @@ package rules
 
 import (
 	"encoding/json"
+	"path"
 	"strings"
 
 	"github.com/MarselOtska/cerberus/internal/review"
@@ -48,6 +49,18 @@ const maxLineSecrets = 64
 // maxLineSecrets distinct secrets are then searched for in it, so the cost
 // is linear in the line.
 func maskLine(line string, known map[string]bool) string {
+	hide, ok := lineSecrets(line, known, maxLineSecrets)
+	if !ok {
+		return review.Redacted
+	}
+
+	return review.NewUntrusted(line).Mask(hide).Raw()
+}
+
+// lineSecrets are the distinct texts to hide in line, read as maskLine
+// describes; false when there are more than limit of them (no limit when
+// limit is negative).
+func lineSecrets(line string, known map[string]bool, limit int) ([]review.Untrusted, bool) {
 	seen := map[string]bool{}
 
 	var hide []review.Untrusted
@@ -59,8 +72,8 @@ func maskLine(line string, known map[string]bool) string {
 					continue
 				}
 
-				if len(hide) == maxLineSecrets {
-					return review.Redacted
+				if len(hide) == limit {
+					return nil, false
 				}
 
 				seen[h.Raw()] = true
@@ -69,7 +82,7 @@ func maskLine(line string, known map[string]bool) string {
 		}
 	}
 
-	return review.NewUntrusted(line).Mask(hide).Raw()
+	return hide, true
 }
 
 // unit is a JSON string or a word as written on a line and as decoded.
@@ -108,21 +121,16 @@ func wordUnits(line string) []unit {
 
 // unitSecrets are the texts to hide in units: for each unit whose value
 // holds a secret, the whole unit when it was written with an escape, else
-// each secret. A unit that follows a credential-named flag or key
-// (--password, API_KEY, X-Api-Key:) is a secret when it looks like one for
-// that name.
+// each secret. A unit may be a secret by the units before it
+// (contextSecrets).
 func unitSecrets(units []unit, known map[string]bool) []review.Untrusted {
-	var hide []review.Untrusted
+	var (
+		hide  []review.Untrusted
+		tools credTools
+	)
 
 	for i, u := range units {
-		found := valueSecrets(u.val, known)
-
-		if i > 0 {
-			name := strings.TrimRight(strings.TrimLeft(units[i-1].val, "-"), ":=")
-			if credentialKey(name) && literalSecret(name, u.val) {
-				found = append(found, u.val)
-			}
-		}
+		found := append(valueSecrets(u.val, known), contextSecrets(units, i, &tools)...)
 
 		switch {
 		case len(found) == 0:
@@ -136,6 +144,135 @@ func unitSecrets(units []unit, known map[string]bool) []review.Untrusted {
 	}
 
 	return hide
+}
+
+// credTools records which tools that take a password on their command
+// line (sshpass -p pw, mysql -ppw) a line has named so far.
+type credTools struct {
+	sshpass, mysql bool
+}
+
+// contextSecrets are the secrets unit i holds because of the units before
+// it: the value after a credential-named flag or key (--password v,
+// API_KEY=v, X-Api-Key: v) that looks like a secret for that name, the
+// password of a -u or --user user:password, an Authorization header's
+// credential, sshpass -p's value and mysql -p's glued value. A $ reference
+// is not a secret, and neither is the unit after one.
+func contextSecrets(units []unit, i int, tools *credTools) []string {
+	v := units[i].val
+
+	switch path.Base(v) {
+	case "sshpass":
+		tools.sshpass = true
+	case "mysql", "mysqldump", "mysqladmin", "mariadb", "mariadb-dump":
+		tools.mysql = true
+	}
+
+	if i == 0 || reference(v) {
+		return nil
+	}
+
+	var out []string
+
+	if tools.mysql && len(v) > 2 && strings.HasPrefix(v, "-p") {
+		out = append(out, v[2:])
+	}
+
+	prev := units[i-1].val
+	if reference(prev) {
+		return out
+	}
+
+	if tools.sshpass && prev == "-p" {
+		out = append(out, v)
+	}
+
+	if name := strings.TrimRight(strings.TrimLeft(prev, "-"), ":="); credentialKey(name) && literalSecret(name, v) {
+		out = append(out, v)
+	}
+
+	if userFlag(prev) {
+		out = append(out, flagPassword(v)...)
+	}
+
+	return append(out, authSecrets(units, i)...)
+}
+
+// authSecrets are the credential unit i holds as an Authorization header's
+// value: the unit after the header name, or after its scheme word when the
+// scheme is a unit of its own (Authorization: Basic b64); any scheme, and
+// any length.
+func authSecrets(units []unit, i int) []string {
+	v, prev := units[i].val, units[i-1].val
+
+	switch {
+	case authName(prev) && scheme(v) && i+1 < len(units):
+		return nil
+	case authName(prev):
+		if s, rest, ok := strings.Cut(v, " "); ok && scheme(s) {
+			v = strings.TrimSpace(rest)
+		}
+
+		if v == "" || reference(v) {
+			return nil
+		}
+
+		return []string{v}
+	case i > 1 && authName(units[i-2].val) && scheme(prev):
+		return []string{v}
+	}
+
+	return nil
+}
+
+// authName reports whether w names an Authorization header.
+func authName(w string) bool {
+	n := strings.TrimSuffix(w, ":")
+
+	return strings.EqualFold(n, "authorization") || strings.EqualFold(n, "proxy-authorization")
+}
+
+// scheme reports whether w may be an authentication scheme: a word of
+// letters only.
+func scheme(w string) bool {
+	if w == "" || len(w) > 20 {
+		return false
+	}
+
+	for _, r := range w {
+		if (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') {
+			return false
+		}
+	}
+
+	return true
+}
+
+// userFlag reports whether w is a flag whose value is user:password (curl
+// -u, --user, -U, --proxy-user).
+func userFlag(w string) bool {
+	switch w {
+	case "-u", "--user", "-U", "--proxy-user":
+		return true
+	}
+
+	return false
+}
+
+// flagPassword is the password of a user:password value, unless it is
+// empty or a $ reference.
+func flagPassword(v string) []string {
+	if _, pw, ok := strings.Cut(v, ":"); ok && pw != "" && !reference(pw) {
+		return []string{pw}
+	}
+
+	return nil
+}
+
+// reference reports whether w is a shell variable reference ($X, ${X}),
+// which names a secret without holding it.
+func reference(w string) bool {
+	return strings.HasPrefix(w, "$")
 }
 
 // valueSecrets are the secrets in a decoded value: the value itself or a
@@ -179,6 +316,10 @@ func pairSecrets(s string) []string {
 
 		if ok && literalSecret(unescape(strings.TrimLeft(k, "-")), v) {
 			out = append(out, v)
+		}
+
+		if ok && userFlag(k) {
+			out = append(out, flagPassword(v)...)
 		}
 	}
 
