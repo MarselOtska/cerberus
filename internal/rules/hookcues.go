@@ -448,8 +448,14 @@ func builtName(cmd string) bool {
 }
 
 // built reports whether the command word w names a program built at run
-// time. Only the part after the last slash outside an expansion is the name.
+// time. Only the part after the last slash outside an expansion is the name,
+// unless an unquoted $IFS splits the word, so its slashes may belong to the
+// arguments.
 func built(w string) bool {
+	if splitsOnIFS(w) {
+		return true
+	}
+
 	k := topSlash(w)
 	if k < 0 {
 		return builtWord(w)
@@ -481,6 +487,48 @@ func builtWord(w string) bool {
 	}
 
 	return strings.ContainsAny(w, "$`\\\"'")
+}
+
+// splitsOnIFS reports whether w holds $IFS or ${IFS...} outside quotes,
+// which splits the word into a command and its arguments when it runs.
+func splitsOnIFS(w string) bool {
+	var quote byte
+
+	for i := 0; i < len(w); i++ {
+		c := w[i]
+
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\\':
+			i++
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '$' && ifsAt(w[i+1:]):
+			return true
+		}
+	}
+
+	return false
+}
+
+// ifsAt reports whether s, the text after a $, names IFS: IFS not followed
+// by a name character, or {IFS followed by } or an operator.
+func ifsAt(s string) bool {
+	if rest, ok := strings.CutPrefix(s, "{IFS"); ok {
+		return rest != "" && !isNameByte(rest[0])
+	}
+
+	rest, ok := strings.CutPrefix(s, "IFS")
+
+	return ok && (rest == "" || !isNameByte(rest[0]))
+}
+
+// isNameByte reports whether c may continue a shell variable name.
+func isNameByte(c byte) bool {
+	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
 // topSlash is the index of the last slash in w outside a command
