@@ -127,9 +127,10 @@ func cues(s string) []cue {
 	var out []cue
 
 	text, runs := expandSVG(s, maxSVGDepth)
+	words := strings.Map(foldSpace, text)
 
 	for _, p := range phraseCues() {
-		if p.re.MatchString(text) {
+		if p.re.MatchString(words) {
 			out = append(out, p.c)
 		}
 	}
@@ -143,6 +144,17 @@ func cues(s string) []cue {
 	}
 
 	return out
+}
+
+// foldSpace maps a Unicode space to an ASCII one, since RE2's \s matches
+// ASCII whitespace only: NBSP, U+2000 to U+200A, U+202F, U+205F and U+3000.
+func foldSpace(r rune) rune {
+	switch {
+	case r == '\u00a0', r >= '\u2000' && r <= '\u200a', r == '\u202f', r == '\u205f', r == '\u3000':
+		return ' '
+	default:
+		return r
+	}
 }
 
 // maxSVGDepth bounds how many SVG data: URIs nested in one another are
