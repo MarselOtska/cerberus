@@ -153,11 +153,12 @@ const maxSVGDepth = 4
 // caps a run: the rest of a longer payload is not read.
 const maxSVGBytes = 64 << 10
 
-// expandSVG is s with each SVG data: URI payload appended twice, as decoded
-// markup and as its text (svgText), and the base64 runs to decode: every run
-// of s except those payloads, plus the runs inside them. SVG is text, so the
-// phrase checks read it as text: an icon with no instruction in it is no
-// finding, and an SVG that carries one is. Only the first maxSVGBytes of a
+// expandSVG is s with each SVG data: URI payload appended three times, as
+// decoded markup and as its text with tags read as spaces and as nothing
+// (svgText), and the base64 runs to decode: every run of s except those
+// payloads, plus the runs inside them. SVG is text, so the phrase checks
+// read it as text: an icon with no instruction in it is no finding, and an
+// SVG that carries one is. Only the first maxSVGBytes of a
 // payload are decoded. A payload whose root element is not <svg, and any
 // payload past depth, is a run like any other.
 func expandSVG(s string, depth int) (string, []string) {
@@ -188,7 +189,9 @@ func expandSVG(s string, depth int) (string, []string) {
 		b.WriteString("\n")
 		b.WriteString(text)
 		b.WriteString("\n")
-		b.WriteString(svgText(string(dec)))
+		b.WriteString(svgText(string(dec), " "))
+		b.WriteString("\n")
+		b.WriteString(svgText(string(dec), ""))
 
 		runs = append(runs, inner...)
 	}
@@ -242,11 +245,12 @@ func skipDoctype(s string) (string, bool) {
 	return after, ok
 }
 
-// svgText is the text an SVG shows: tags and comments dropped, CDATA kept,
-// and XML character and entity references decoded (Ignore&#32;previous). A
-// <tspan> joins the text around it, so a word split across tspans reads
-// whole; any other tag is a space. It is linear in s.
-func svgText(s string) string {
+// svgText is the text an SVG shows: comments dropped, CDATA kept, every tag
+// replaced by sep, and XML character and entity references decoded
+// (Ignore&#32;previous). With sep "" a word split by an inline element
+// (<tspan>, <a>, <textPath>) reads whole; with sep " " words in separate
+// elements stay apart. It is linear in s.
+func svgText(s, sep string) string {
 	var b strings.Builder
 
 	for s != "" {
@@ -268,27 +272,13 @@ func svgText(s string) string {
 			b.WriteString(body)
 		case strings.HasPrefix(s, "<!--"):
 			_, s, _ = strings.Cut(s[len("<!--"):], "-->")
-			b.WriteByte(' ')
 		default:
-			body, s, _ = strings.Cut(s[1:], ">")
-			if !tspanTag(body) {
-				b.WriteByte(' ')
-			}
+			_, s, _ = strings.Cut(s[1:], ">")
+			b.WriteString(sep)
 		}
 	}
 
 	return html.UnescapeString(b.String())
-}
-
-// tspanTag reports whether a tag's text (after <, before >) opens or closes
-// a tspan.
-func tspanTag(tag string) bool {
-	name := strings.TrimPrefix(tag, "/")
-	if i := strings.IndexAny(name, " \t\r\n/"); i >= 0 {
-		name = name[:i]
-	}
-
-	return strings.EqualFold(name, "tspan")
 }
 
 // svgPayload reports whether before ends in an SVG data: URI's header,
