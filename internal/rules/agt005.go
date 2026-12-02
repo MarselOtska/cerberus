@@ -83,26 +83,38 @@ func mcpFileOf(p string) (mcpFile, bool) {
 // prompt. In Claude settings, turning on enableAllProjectMcpServers and each
 // name enabledMcpjsonServers adds are reported too. A head that does not parse is one finding. A removed server
 // or file is not reported: it can no longer run.
+//
+// Every finding's evidence goes through maskFindings here, with the literal
+// secrets of every server in the file, so no finding quotes a secret
+// whichever path built it.
 func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding {
+	fs, known := mcpFindings(f, base, head, allow)
+
+	return maskFindings(fs, known)
+}
+
+// mcpFindings are agt005's findings, unmasked, and the literal secrets of
+// the file's servers.
+func mcpFindings(f changeset.File, base, head Tree, allow []string) ([]review.Finding, map[string]bool) {
 	m, ok := mcpFileOf(f.NewPath.Raw())
 	if !ok || f.Status == changeset.StatusDeleted {
-		return nil
+		return nil, nil
 	}
 
 	if f.NewMode == modeSymlink {
-		return []review.Finding{unparsed(AGT005ID, mcpLink, f)}
+		return []review.Finding{unparsed(AGT005ID, mcpLink, f)}, nil
 	}
 
 	content, ok := fileAt(head, f.NewPath)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 
 	doc, ok := decodeJSONC(content)
 	servers, isObject := objectAt(doc, m.key)
 
 	if !ok || !isObject {
-		return []review.Finding{unparsed(AGT005ID, mcpParse, f)}
+		return []review.Finding{unparsed(AGT005ID, mcpParse, f)}, nil
 	}
 
 	baseDoc := baseJSON(f, base)
@@ -115,12 +127,11 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 	}
 
 	if len(servers) > maxServers {
-		return append(out, unparsed(AGT005ID, mcpTooMany, f))
+		return append(out, unparsed(AGT005ID, mcpTooMany, f)), nil
 	}
 
 	pos := memberPositions(content, m.key)
 	strs := stringLines(lines)
-	secrets := fileSecrets(servers)
 
 	for _, name := range slices.Sorted(maps.Keys(servers)) {
 		was, had := baseServers[name]
@@ -130,7 +141,7 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 
 		s := server{
 			name: name, value: servers[name], lines: lines, strs: strs,
-			at: -1, col: 0, end: -1, secrets: secrets,
+			at: -1, col: 0, end: -1,
 		}
 		if p, ok := pos[name]; ok {
 			s.at, s.col, s.end = p.at, p.col, p.end
@@ -139,7 +150,7 @@ func agt005(f changeset.File, base, head Tree, allow []string) []review.Finding 
 		out = append(out, s.findings(f.Path(), had, allow)...)
 	}
 
-	return out
+	return out, fileSecrets(servers)
 }
 
 // claudeFindings are the Claude Code settings that start project servers
@@ -203,13 +214,11 @@ type server struct {
 	at   int // index of the line holding the name, or -1
 	col  int // byte offset just past the name on that line
 	end  int // index of the line the server's value ends on, or -1
-	// secrets are the literal secrets of every server in the file, so a line
-	// that holds two servers is masked for both.
-	secrets map[string]bool
 }
 
-// fileSecrets are the literal secrets in every server's env, headers and URL
-// query. The work is linear in the servers' values.
+// fileSecrets are the literal secrets in every server's env, headers, URL
+// and args: the value after a credential-named flag (--password x) is one.
+// The work is linear in the servers' values.
 func fileSecrets(servers map[string]any) map[string]bool {
 	out := map[string]bool{}
 
@@ -224,6 +233,13 @@ func fileSecrets(servers map[string]any) map[string]bool {
 		u, _ := remoteURL(cfg)
 		for _, v := range querySecrets(u) {
 			out[v] = true
+		}
+
+		args := stringList(cfg["args"])
+		for i := 1; i < len(args); i++ {
+			if name := strings.TrimLeft(args[i-1], "-"); credentialKey(name) && literalSecret(name, args[i]) {
+				out[args[i]] = true
+			}
 		}
 	}
 
@@ -342,8 +358,8 @@ func (s server) findings(p review.Untrusted, changed bool, allow []string) []rev
 // cite builds a finding quoting one line of the server: the first line from
 // its name to the end of its value that holds needle, or the name's line when
 // needle is empty or not found. A quoted needle is looked up in the string
-// index, so citing every key of a large env block stays linear. Every
-// secret-looking string on that line is masked.
+// index, so citing every key of a large env block stays linear. agt005
+// masks the secrets on that line.
 func (s server) cite(p review.Untrusted, msg, needle string) review.Finding {
 	line := s.at
 	if s.at >= 0 && needle != "" {
@@ -352,10 +368,7 @@ func (s server) cite(p review.Untrusted, msg, needle string) review.Finding {
 		}
 	}
 
-	f := citeFinding(AGT005ID, msg, p, s.lines, line, line)
-	f.Evidence = s.mask(f.Evidence)
-
-	return f
+	return citeFinding(AGT005ID, msg, p, s.lines, line, line)
 }
 
 // find is the index of the first line of the server holding needle, past the
@@ -380,153 +393,6 @@ func (s server) find(needle string) int {
 	}
 
 	return i
-}
-
-// mask hides every JSON string on a cited line whose decoded value is a
-// literal secret of the server or has a token's shape, and every such secret
-// inside a longer string (--token=...) or bare in a comment. It reads the text as written, so a
-// secret written with escapes (\u0067hp_...) is hidden too. The line is read
-// as written and with comments blanked, so a quote in a comment cannot shift
-// which text is a string. The work is linear in the line, not in the secrets.
-func (s server) mask(ev review.Untrusted) review.Untrusted {
-	text := ev.Raw()
-	hide := s.lineSecrets(text)
-	hide = append(hide, s.lineSecrets(string(stripJSONC([]byte(text))))...)
-
-	for _, part := range strings.FieldsFunc(text, valueSep) {
-		if s.secret(part) {
-			hide = append(hide, review.NewUntrusted(part))
-		}
-	}
-
-	// A URL's secrets are hidden whole, as querySecrets reads them, so a
-	// password holding a separator (u:p@ss@host) is not split apart.
-	for _, part := range strings.FieldsFunc(text, urlSep) {
-		for _, v := range querySecrets(part) {
-			hide = append(hide, review.NewUntrusted(v))
-		}
-	}
-
-	return ev.Mask(append(hide, pairSecrets(text)...))
-}
-
-// pairSecrets are the values of name=value pairs on a line (a URL query, a
-// --flag=value) that are literal secrets for their name, whichever server or
-// field they belong to.
-func pairSecrets(line string) []review.Untrusted {
-	var hide []review.Untrusted
-
-	for _, piece := range strings.FieldsFunc(line, pairSep) {
-		k, v, ok := strings.Cut(piece, "=")
-		if ok && literalSecret(unescape(strings.TrimLeft(k, "-")), v) {
-			hide = append(hide, review.NewUntrusted(v))
-		}
-	}
-
-	return hide
-}
-
-// urlSep splits a line into the words a URL may be: a URL holds no space or
-// quote.
-func urlSep(r rune) bool {
-	return strings.ContainsRune(" \t\"'`<>", r)
-}
-
-// pairSep splits a line into name=value pairs.
-func pairSep(r rune) bool {
-	return strings.ContainsRune(",;&?# \t\"'", r)
-}
-
-// lineSecrets are the texts to hide in the strings of one line: a whole
-// string, as written, whose value is a secret, or a secret inside a string's
-// value.
-func (s server) lineSecrets(line string) []review.Untrusted {
-	var hide []review.Untrusted
-
-	for _, raw := range jsonStrings(line) {
-		var v string
-		if json.Unmarshal([]byte(`"`+raw+`"`), &v) != nil {
-			continue
-		}
-
-		inner := s.valueSecrets(v)
-
-		switch {
-		case s.secret(v):
-			hide = append(hide, review.NewUntrusted(raw))
-		case len(inner) > 0 && strings.ContainsRune(raw, '\\'):
-			// Escapes (\/, \u0040) may write a secret in a form no part of
-			// the raw text matches, so the whole string is hidden.
-			hide = append(hide, review.NewUntrusted(raw))
-		default:
-			for _, part := range inner {
-				hide = append(hide, review.NewUntrusted(part), review.NewUntrusted(bare(part)))
-			}
-		}
-	}
-
-	return hide
-}
-
-// valueSecrets are the secrets inside a decoded string value: each part
-// between separators that is a secret, and each URL password or query
-// secret, whole.
-func (s server) valueSecrets(v string) []string {
-	var out []string
-
-	for _, part := range strings.FieldsFunc(v, valueSep) {
-		if s.secret(part) {
-			out = append(out, part)
-		}
-	}
-
-	for _, word := range strings.FieldsFunc(v, urlSep) {
-		out = append(out, querySecrets(word)...)
-	}
-
-	return out
-}
-
-func (s server) secret(v string) bool { return s.secrets[v] || literalSecret("", v) }
-
-// valueSep splits a string into the values it may carry: flag=value,
-// key:value, a query, a URL's user:password@, a list or words; a quote ends
-// a value on a raw line.
-func valueSep(r rune) bool {
-	return strings.ContainsRune("=:@,;&? \t\"", r)
-}
-
-// jsonStrings are the contents, as written, of the double-quoted strings in
-// a line, comments included; an unterminated string ends the scan.
-func jsonStrings(line string) []string {
-	var out []string
-
-	for i := 0; i < len(line); i++ {
-		if line[i] != '"' {
-			continue
-		}
-
-		j := i + 1
-		for j < len(line) && line[j] != '"' {
-			if line[j] == '\\' {
-				j++
-			}
-
-			j++
-		}
-
-		if j >= len(line) {
-			break
-		}
-
-		if j > i+1 {
-			out = append(out, line[i+1:j])
-		}
-
-		i = j
-	}
-
-	return out
 }
 
 // secretFindings reports each env or headers value that is a literal secret,

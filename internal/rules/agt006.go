@@ -145,8 +145,15 @@ type hookCmd struct {
 // PowerShell download, eval or encoded commands. A hook the change only
 // removes is not a finding. High. A file in scope that does not parse is one
 // finding, and so is one this rule cannot fully read: a symbolic link, TOML,
-// a lefthook form it does not model, or more than maxHooks commands.
+// a lefthook form it does not model, or more than maxHooks commands. Every
+// finding's evidence goes through maskFindings here, so a hook line never
+// shows a secret it carries (curl -H 'Authorization: Bearer ...').
 func agt006(f changeset.File, base, head Tree, changed pathSet) []review.Finding {
+	return maskFindings(hookFindings(f, base, head, changed), nil)
+}
+
+// hookFindings are agt006's findings, unmasked.
+func hookFindings(f changeset.File, base, head Tree, changed pathSet) []review.Finding {
 	src := hookSourceOf(f.NewPath.Raw())
 	if src == hookNone || f.Status == changeset.StatusDeleted {
 		return nil
