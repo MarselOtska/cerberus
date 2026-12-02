@@ -284,8 +284,17 @@ func svgText(s, sep string) string {
 			b.WriteString(body)
 		case strings.HasPrefix(s, "<!--"):
 			_, s, _ = strings.Cut(s[len("<!--"):], "-->")
-		default:
+		case strings.HasPrefix(s, "<?"):
+			_, s, _ = strings.Cut(s[2:], "?>")
+			b.WriteString(sep)
+		case strings.HasPrefix(s, "<!"):
+			s = skipDecl(s[2:])
+			b.WriteString(sep)
+		case len(s) > 1 && tagStart(s[1]):
 			s = s[tagEnd(s):]
+			b.WriteString(sep)
+		default:
+			_, s, _ = strings.Cut(s[1:], ">")
 			b.WriteString(sep)
 		}
 	}
@@ -293,8 +302,28 @@ func svgText(s, sep string) string {
 	return html.UnescapeString(b.String())
 }
 
-// tagEnd is the index just past the > that ends the tag s starts with, or
-// len(s) when none does; a > inside a quoted attribute value does not end it.
+// tagStart reports whether c, after a <, starts an element tag: a / or
+// the first byte of an XML name.
+func tagStart(c byte) bool {
+	return c == '/' || c == '_' || c == ':' || ('a' <= c && c <= 'z') || ('A' <= c && c <= 'Z') || c >= 0x80
+}
+
+// skipDecl is the text after a <! declaration (DOCTYPE), s being the text
+// after <!: its internal subset is skipped first, and XML reads no quotes
+// in it, so none is tracked. A declaration with no end ends s.
+func skipDecl(s string) string {
+	if rest, ok := skipDoctype(s); ok {
+		return rest
+	}
+
+	_, rest, _ := strings.Cut(s, ">")
+
+	return rest
+}
+
+// tagEnd is the index just past the > that ends the element tag s starts
+// with, or len(s) when none does; a > inside a quoted attribute value does
+// not end it. Only element tags have attributes, so only they go through it.
 func tagEnd(s string) int {
 	var quote byte
 
