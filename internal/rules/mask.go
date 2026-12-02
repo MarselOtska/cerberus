@@ -85,9 +85,16 @@ func lineSecrets(line string, known map[string]bool, limit int) ([]review.Untrus
 	return hide, true
 }
 
-// unit is a JSON string or a word as written on a line and as decoded.
+// unit is a JSON string or a word as written on a line and as decoded. For
+// a word, gap is the text between it and the word before it.
 type unit struct {
-	raw, val string
+	raw, val, gap string
+}
+
+// gluedByQuote reports whether u is written right after the unit before it
+// with only an opening quote between them (-p'pw', -p"pw").
+func (u unit) gluedByQuote() bool {
+	return u.gap == `"` || u.gap == "'"
 }
 
 // jsonUnits are the double-quoted strings of a line, each decoded as JSON;
@@ -112,8 +119,12 @@ func jsonUnits(line string) []unit {
 func wordUnits(line string) []unit {
 	var out []unit
 
-	for _, w := range strings.FieldsFunc(line, urlSep) {
-		out = append(out, unit{raw: w, val: strings.ReplaceAll(w, `\/`, "/")})
+	end := 0
+
+	for _, sp := range fieldSpans(line, urlSep) {
+		w := line[sp[0]:sp[1]]
+		out = append(out, unit{raw: w, val: strings.ReplaceAll(w, `\/`, "/"), gap: line[end:sp[0]]})
+		end = sp[1]
 	}
 
 	return out
@@ -189,6 +200,11 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 	}
 
 	prev := units[i-1].val
+
+	if tools.mysql && prev == "-p" && units[i].gluedByQuote() {
+		out = append(out, v)
+	}
+
 	if reference(prev) {
 		return out
 	}
