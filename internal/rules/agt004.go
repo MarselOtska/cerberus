@@ -149,12 +149,17 @@ func cues(s string) []cue {
 // decoded; each level is a quarter shorter than the one around it.
 const maxSVGDepth = 4
 
+// maxSVGBytes caps how much of one SVG payload is decoded, as maxBlobChars
+// caps a run: the rest of a longer payload is not read.
+const maxSVGBytes = 64 << 10
+
 // expandSVG is s with each SVG data: URI payload appended twice, as decoded
 // markup and as its text (svgText), and the base64 runs to decode: every run
 // of s except those payloads, plus the runs inside them. SVG is text, so the
 // phrase checks read it as text: an icon with no instruction in it is no
-// finding, and an SVG that carries one is. A payload with no <svg element,
-// and any payload past depth, is a run like any other.
+// finding, and an SVG that carries one is. Only the first maxSVGBytes of a
+// payload are decoded. A payload with no <svg element, and any payload past
+// depth, is a run like any other.
 func expandSVG(s string, depth int) (string, []string) {
 	var (
 		b    strings.Builder
@@ -171,7 +176,7 @@ func expandSVG(s string, depth int) (string, []string) {
 			continue
 		}
 
-		dec, ok := decodeBase64(run)
+		dec, ok := decodeBase64(run[:min(len(run), maxSVGBytes/3*4)])
 		if !ok || !strings.Contains(strings.ToLower(string(dec)), "<svg") {
 			// A payload with no <svg element is not SVG, whatever its label.
 			runs = append(runs, run)
