@@ -985,16 +985,41 @@ func literalSecret(key, value string) bool {
 	return credentialKey(key)
 }
 
-// credentialKey reports whether a key, split at _ - and ., has a part that
-// names a credential.
+// credentialKey reports whether a key, split at _ - . and camelCase
+// (_authToken), has a part that names a credential or ends in a credential
+// word (PGPASSWORD, GITHUBTOKEN), matched case-insensitively.
 func credentialKey(key string) bool {
-	for _, part := range strings.FieldsFunc(strings.ToLower(key), func(r rune) bool { return r == '_' || r == '-' || r == '.' }) {
+	for _, word := range strings.FieldsFunc(camelSplit(key), func(r rune) bool { return r == '_' || r == '-' || r == '.' || r == ' ' }) {
+		part := strings.ToLower(word)
+
 		switch part {
 		case "token", "secret", "password", "passwd", "pwd", "key", "apikey", "credential", "credentials",
 			"auth", "authorization", "pat", "bearer", "cookie", "session":
 			return true
 		}
+
+		for _, end := range []string{"password", "passwd", "pwd", "token", "secret", "apikey", "authtoken"} {
+			if strings.HasSuffix(part, end) {
+				return true
+			}
+		}
 	}
 
 	return false
+}
+
+// camelSplit puts a space before each upper-case letter that follows a
+// lower-case one, so authToken reads as auth Token.
+func camelSplit(s string) string {
+	var b strings.Builder
+
+	for i := 0; i < len(s); i++ {
+		if i > 0 && 'A' <= s[i] && s[i] <= 'Z' && 'a' <= s[i-1] && s[i-1] <= 'z' {
+			b.WriteByte(' ')
+		}
+
+		b.WriteByte(s[i])
+	}
+
+	return b.String()
 }
