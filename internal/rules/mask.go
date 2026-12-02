@@ -149,43 +149,84 @@ func unitSecrets(units []unit, known map[string]bool) []review.Untrusted {
 			hide = append(hide, review.NewUntrusted(u.raw))
 		default:
 			for _, s := range found {
-				hide = append(hide, review.NewUntrusted(s))
+				if len(s) >= minSecretLen {
+					hide = append(hide, review.NewUntrusted(s))
+				}
 			}
+		}
+
+		if endsCommand(u.val) {
+			tools = credTools{}
 		}
 	}
 
 	return hide
 }
 
-// credTools records which tools that take a password on their command
-// line (sshpass -p pw, mysql -ppw) a line has named so far.
+// minSecretLen is the shortest secret hidden inside a unit. A secret is
+// hidden wherever its text appears on the line, so a one-letter value would
+// hide every copy of that letter; one this short protects nothing.
+const minSecretLen = 4
+
+// credTools records which tools that take a password after -p (sshpass,
+// mysql, docker or podman login, helm registry login) the current command
+// has named.
 type credTools struct {
-	sshpass, mysql bool
+	sshpass, mysql, login bool
+}
+
+// note records the tool unit i names.
+func (t *credTools) note(units []unit, i int) {
+	switch path.Base(units[i].val) {
+	case "sshpass":
+		t.sshpass = true
+	case "mysql", "mysqldump", "mysqladmin", "mariadb", "mariadb-dump":
+		t.mysql = true
+	case "login":
+		switch {
+		case i > 0 && (path.Base(units[i-1].val) == "docker" || path.Base(units[i-1].val) == "podman"):
+			t.login = true
+		case i > 1 && units[i-1].val == "registry" && path.Base(units[i-2].val) == "helm":
+			t.login = true
+		}
+	}
+}
+
+// any reports whether the command has named a tool that takes -p.
+func (t *credTools) any() bool {
+	return t.sshpass || t.mysql || t.login
+}
+
+// endsCommand reports whether w ends a shell command, after which the
+// tools before it no longer read the words.
+func endsCommand(w string) bool {
+	switch w {
+	case ";", "&&", "||", "|", "&":
+		return true
+	}
+
+	return strings.HasSuffix(w, ";")
 }
 
 // contextSecrets are the secrets unit i holds because of the units before
 // it: the value after a credential-named flag or key (--password v,
 // API_KEY=v, X-Api-Key: v) that looks like a secret for that name, the
-// password of a -u or --user user:password, an Authorization header's
-// credential, sshpass -p's value and mysql -p's glued value. A $ reference
+// password of -u or --user user:password, an Authorization header's
+// credential, and -p's value after a tool that takes a password there
+// (sshpass -p pw, docker login -p pw, mysql -ppw or -p'pw'). A $ reference
 // is not a secret, and neither is the unit after one.
 func contextSecrets(units []unit, i int, tools *credTools) []string {
-	v := units[i].val
-
-	switch path.Base(v) {
-	case "sshpass":
-		tools.sshpass = true
-	case "mysql", "mysqldump", "mysqladmin", "mariadb", "mariadb-dump":
-		tools.mysql = true
-	}
+	tools.note(units, i)
 
 	if i == 0 {
 		return nil
 	}
 
+	v, prev := units[i].val, units[i-1].val
+
 	// A $ user may come with a literal password ("$USER:pw"); flagPassword
 	// refuses only a $ password.
-	if userFlag(units[i-1].val) {
+	if userFlag(prev) {
 		return flagPassword(v)
 	}
 
@@ -193,24 +234,14 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 		return nil
 	}
 
-	var out []string
+	out := gluedSecrets(v, tools)
 
-	if tools.mysql && len(v) > 2 && strings.HasPrefix(v, "-p") {
-		out = append(out, v[2:])
-	}
-
-	prev := units[i-1].val
-
-	if tools.mysql && prev == "-p" && units[i].gluedByQuote() {
+	if prev == "-p" && (tools.sshpass || tools.login || tools.mysql && units[i].gluedByQuote()) {
 		out = append(out, v)
 	}
 
 	if reference(prev) {
 		return out
-	}
-
-	if tools.sshpass && prev == "-p" {
-		out = append(out, v)
 	}
 
 	if name := strings.TrimRight(strings.TrimLeft(prev, "-"), ":="); credentialKey(name) && literalSecret(name, v) {
@@ -220,31 +251,91 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 	return append(out, authSecrets(units, i)...)
 }
 
+// gluedSecrets are the values glued to a short flag: the password of
+// -uuser:password, and -p's password after a tool that takes one there.
+func gluedSecrets(v string, tools *credTools) []string {
+	if len(v) < 3 || v[0] != '-' || reference(v[2:]) {
+		return nil
+	}
+
+	switch {
+	case v[1] == 'u' || v[1] == 'U':
+		return flagPassword(v[2:])
+	case v[1] == 'p' && tools.any():
+		return []string{v[2:]}
+	}
+
+	return nil
+}
+
 // authSecrets are the credential unit i holds as an Authorization header's
-// value: the unit after the header name, or after its scheme word when the
-// scheme is a unit of its own (Authorization: Basic b64); any scheme, and
-// any length.
+// value, of any scheme: the unit after the header name, the part after a
+// header name glued to it (Authorization:v), or the unit after the scheme
+// word when the scheme is a unit of its own (Authorization: Basic b64) and
+// the value is on the same header, with no quote between them.
 func authSecrets(units []unit, i int) []string {
 	v, prev := units[i].val, units[i-1].val
 
+	if rest, ok := gluedHeader(v); ok {
+		if scheme(rest) {
+			return nil
+		}
+
+		return credential(rest)
+	}
+
 	switch {
-	case authName(prev) && scheme(v) && i+1 < len(units):
+	case authName(prev) && scheme(v) && i+1 < len(units) && !quoteBetween(units[i+1]):
 		return nil
 	case authName(prev):
 		if s, rest, ok := strings.Cut(v, " "); ok && scheme(s) {
 			v = strings.TrimSpace(rest)
 		}
 
-		if v == "" || reference(v) {
-			return nil
-		}
-
-		return []string{v}
-	case i > 1 && authName(units[i-2].val) && scheme(prev):
-		return []string{v}
+		return credential(v)
+	case schemeWord(units, i-1) && !quoteBetween(units[i]):
+		return credential(v)
 	}
 
 	return nil
+}
+
+// schemeWord reports whether unit j is an Authorization header's scheme
+// word: one after the header name on the same header, or glued to it
+// (Authorization:Bearer).
+func schemeWord(units []unit, j int) bool {
+	if rest, ok := gluedHeader(units[j].val); ok {
+		return scheme(rest)
+	}
+
+	return j > 0 && authName(units[j-1].val) && scheme(units[j].val) && !quoteBetween(units[j])
+}
+
+// gluedHeader is the text after an Authorization header name that w starts
+// with, glued to it (Authorization:Bearer, Authorization:v).
+func gluedHeader(w string) (string, bool) {
+	for _, n := range []string{"authorization:", "proxy-authorization:"} {
+		if len(w) > len(n) && strings.EqualFold(w[:len(n)], n) {
+			return w[len(n):], true
+		}
+	}
+
+	return "", false
+}
+
+// quoteBetween reports whether a quote stands between u and the unit
+// before it, so they are not in one header.
+func quoteBetween(u unit) bool {
+	return strings.ContainsAny(u.gap, `"'`)
+}
+
+// credential is v as a secret, unless it is empty or a $ reference.
+func credential(v string) []string {
+	if v == "" || reference(v) {
+		return nil
+	}
+
+	return []string{v}
 }
 
 // authName reports whether w names an Authorization header.
@@ -332,6 +423,9 @@ func pairSecrets(s string) []string {
 
 	for i, p := range pieces {
 		k, v, ok := strings.Cut(s[p[0]:p[1]], "=")
+		if !ok {
+			k, v, ok = strings.Cut(s[p[0]:p[1]], ":")
+		}
 		if ok && v == "" && i+1 < len(pieces) && pieces[i+1][0] == p[1]+1 && strings.ContainsRune(`"'`, rune(s[p[1]])) {
 			v = s[pieces[i+1][0]:pieces[i+1][1]]
 		}

