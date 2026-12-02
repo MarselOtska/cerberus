@@ -158,8 +158,8 @@ const maxSVGBytes = 64 << 10
 // of s except those payloads, plus the runs inside them. SVG is text, so the
 // phrase checks read it as text: an icon with no instruction in it is no
 // finding, and an SVG that carries one is. Only the first maxSVGBytes of a
-// payload are decoded. A payload with no <svg element, and any payload past
-// depth, is a run like any other.
+// payload are decoded. A payload whose root element is not <svg, and any
+// payload past depth, is a run like any other.
 func expandSVG(s string, depth int) (string, []string) {
 	var (
 		b    strings.Builder
@@ -177,8 +177,8 @@ func expandSVG(s string, depth int) (string, []string) {
 		}
 
 		dec, ok := decodeBase64(run[:min(len(run), maxSVGBytes/3*4)])
-		if !ok || !strings.Contains(strings.ToLower(string(dec)), "<svg") {
-			// A payload with no <svg element is not SVG, whatever its label.
+		if !ok || !svgRoot(string(dec)) {
+			// A payload whose root is not <svg is not SVG, whatever its label.
 			runs = append(runs, run)
 
 			continue
@@ -194,6 +194,52 @@ func expandSVG(s string, depth int) (string, []string) {
 	}
 
 	return b.String(), runs
+}
+
+// svgRoot reports whether s is SVG markup: after an optional byte order
+// mark, XML declaration, whitespace, comments and DOCTYPE, its first element
+// is <svg, in any case. Each step consumes what it skips, so it is linear.
+func svgRoot(s string) bool {
+	s = strings.TrimPrefix(s, "\ufeff")
+
+	for {
+		s = strings.TrimLeft(s, " \t\r\n")
+
+		var ok bool
+
+		switch {
+		case strings.HasPrefix(s, "<?"):
+			_, s, ok = strings.Cut(s, "?>")
+		case strings.HasPrefix(s, "<!--"):
+			_, s, ok = strings.Cut(s[len("<!--"):], "-->")
+		case len(s) >= 9 && strings.EqualFold(s[:9], "<!DOCTYPE"):
+			s, ok = skipDoctype(s[9:])
+		default:
+			return len(s) >= 4 && strings.EqualFold(s[:4], "<svg") &&
+				(len(s) == 4 || strings.IndexByte(" \t\r\n/>", s[4]) >= 0)
+		}
+
+		if !ok {
+			return false
+		}
+	}
+}
+
+// skipDoctype is the text after a DOCTYPE's closing >, s being the text
+// after <!DOCTYPE; an internal subset in [ ] may hold > of its own.
+func skipDoctype(s string) (string, bool) {
+	if i := strings.IndexAny(s, "[>"); i >= 0 && s[i] == '[' {
+		_, after, ok := strings.Cut(s[i:], "]")
+		if !ok {
+			return "", false
+		}
+
+		s = after
+	}
+
+	_, after, ok := strings.Cut(s, ">")
+
+	return after, ok
 }
 
 // svgText is the text an SVG shows: tags and comments dropped, CDATA kept,
