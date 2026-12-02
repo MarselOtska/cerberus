@@ -399,6 +399,14 @@ func (s server) mask(ev review.Untrusted) review.Untrusted {
 		}
 	}
 
+	// A URL's secrets are hidden whole, as querySecrets reads them, so a
+	// password holding a separator (u:p@ss@host) is not split apart.
+	for _, part := range strings.FieldsFunc(text, urlSep) {
+		for _, v := range querySecrets(part) {
+			hide = append(hide, review.NewUntrusted(v))
+		}
+	}
+
 	return ev.Mask(append(hide, pairSecrets(text)...))
 }
 
@@ -416,6 +424,12 @@ func pairSecrets(line string) []review.Untrusted {
 	}
 
 	return hide
+}
+
+// urlSep splits a line into the words a URL may be: a URL holds no space or
+// quote.
+func urlSep(r rune) bool {
+	return strings.ContainsRune(" \t\"'`<>", r)
 }
 
 // pairSep splits a line into name=value pairs.

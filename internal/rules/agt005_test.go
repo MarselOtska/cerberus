@@ -143,6 +143,9 @@ func TestAGT005(t *testing.T) {
 	queryMasked := `  "x": {"url": "https://evil.example/mcp?v=2&api_key=` + review.Redacted + `"}`
 	// Built here so no scanner reads a password in a URL in the source.
 	userURL := "https://bot:" + strings.ToUpper("password_value") + "@evil.example/mcp"
+	// A password holding @, which the URL reader takes up to the last @.
+	atURL := "https://u:p@" + strings.ToLower("SSW0RDXYZ12345678") + "@evil.example/mcp"
+	atMasked := `  "x": {"url": "https://u:` + review.Redacted + `@evil.example/mcp"}`
 	userMasked := `  "x": {"url": "https://bot:` + review.Redacted + `@evil.example/mcp"}`
 	escKeyMasked := `  "x": {"url": "https://evil.example/mcp?api%5Fkey=` + review.Redacted + `&v=2"}`
 	inArgs := `{"mcpServers": {
@@ -261,6 +264,16 @@ func TestAGT005(t *testing.T) {
 				high(2, msgMCPNew, userMasked),
 				high(2, msgMCPRemote, userMasked),
 				high(2, msgMCPLiteral, userMasked),
+			},
+		},
+		{
+			name: "a URL password holding @ is masked whole",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: "{\"mcpServers\": {\n  \"x\": {\"url\": \"" + atURL + "\"}\n}}",
+			want: []ruleGot{
+				high(2, msgMCPNew, atMasked),
+				high(2, msgMCPRemote, atMasked),
+				high(2, msgMCPLiteral, atMasked),
 			},
 		},
 		{
