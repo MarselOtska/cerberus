@@ -24,6 +24,8 @@ const (
 	msgHook       = "Hook runs network or shell commands: "
 	msgHookScript = "Hook configuration: runs a lefthook script this change does not include, " +
 		"so the script could not be checked"
+	msgHookOmitted = "Hook script: more than 50 lines run network or shell commands; " +
+		"the rest of the file is not reported"
 	msgHookParse     = "Hook configuration: file could not be parsed"
 	msgHookUnchecked = "Hook configuration: the file uses a form this rule does not read " +
 		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, a top-level key " +
@@ -651,6 +653,14 @@ func TestRunAGT006Scripts(t *testing.T) {
 			"@@ -1,2 +1,2 @@\n #!/bin/sh\n-" + from + "\n+" + to + "\n"
 	}
 
+	// A script with 60 cue lines gives the first 50 and one finding for the rest.
+	many := make([]ruleGot, 0, 51)
+	for n := 2; n <= 51; n++ {
+		many = append(many, high(n, msgHook+cueNet+rules.ExperimentalNote, "wget x"))
+	}
+
+	many = append(many, high(52, msgHookOmitted+rules.ExperimentalNote, "wget x"))
+
 	tests := []struct {
 		name string
 		diff string
@@ -690,6 +700,12 @@ func TestRunAGT006Scripts(t *testing.T) {
 			diff: "diff --git a/.husky/pre-push b/.husky/pre-push\nold mode 100644\nnew mode 100755\n",
 			head: rules.MapTree{".husky/pre-push": "#!/bin/sh\nwget x\n"},
 			want: []ruleGot{high(2, msgHook+cueNet+rules.ExperimentalNote, "wget x")},
+		},
+		{
+			name: "past 50 findings the rest of a script is one finding",
+			diff: "diff --git a/.husky/pre-push b/.husky/pre-push\nold mode 100644\nnew mode 100755\n",
+			head: rules.MapTree{".husky/pre-push": "#!/bin/sh\n" + strings.Repeat("wget x\n", 60)},
+			want: many,
 		},
 	}
 

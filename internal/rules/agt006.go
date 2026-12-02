@@ -20,6 +20,8 @@ const (
 	hookParse  = "Hook configuration: file could not be parsed"
 	hookScript = "Hook configuration: runs a lefthook script this change does not include, " +
 		"so the script could not be checked"
+	hookOmitted = "Hook script: more than 50 lines run network or shell commands; " +
+		"the rest of the file is not reported"
 	hookUnchecked = "Hook configuration: the file uses a form this rule does not read " +
 		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, a top-level key " +
 		"that is not a git hook such as templates, rc, source_dir, lefthook, extends or remotes, " +
@@ -29,6 +31,11 @@ const (
 // maxHooks caps the commands read from one file; past it the file is
 // reported as unchecked instead of scanned.
 const maxHooks = 256
+
+// maxScriptFindings caps the findings of one script; the first cue line past
+// it is one more finding, hookOmitted, and the rest of the file is not read.
+// hookOmitted names the number, so the two change together.
+const maxScriptFindings = 50
 
 // hookRead is how a hook file read went.
 type hookRead int
@@ -241,7 +248,7 @@ func scriptFindings(f changeset.File, head Tree) []review.Finding {
 }
 
 // scriptLines are the findings of a script's lines: each that is not a
-// comment and holds a cue.
+// comment and holds a cue, up to maxScriptFindings, then one for the rest.
 func scriptLines(p review.Untrusted, lines []textLine) []review.Finding {
 	var out []review.Finding
 
@@ -251,9 +258,16 @@ func scriptLines(p review.Untrusted, lines []textLine) []review.Finding {
 			continue
 		}
 
-		if cues := hookCues(s); len(cues) > 0 {
-			out = append(out, citeFinding(AGT006ID, hookMessage(cues), p, []textLine{l}, 0, -1))
+		cues := hookCues(s)
+		if len(cues) == 0 {
+			continue
 		}
+
+		if len(out) == maxScriptFindings {
+			return append(out, citeFinding(AGT006ID, hookOmitted, p, []textLine{l}, 0, -1))
+		}
+
+		out = append(out, citeFinding(AGT006ID, hookMessage(cues), p, []textLine{l}, 0, -1))
 	}
 
 	return out
