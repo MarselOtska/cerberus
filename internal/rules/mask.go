@@ -168,7 +168,17 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 		tools.mysql = true
 	}
 
-	if i == 0 || reference(v) {
+	if i == 0 {
+		return nil
+	}
+
+	// A $ user may come with a literal password ("$USER:pw"); flagPassword
+	// refuses only a $ password.
+	if userFlag(units[i-1].val) {
+		return flagPassword(v)
+	}
+
+	if reference(v) {
 		return nil
 	}
 
@@ -189,10 +199,6 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 
 	if name := strings.TrimRight(strings.TrimLeft(prev, "-"), ":="); credentialKey(name) && literalSecret(name, v) {
 		out = append(out, v)
-	}
-
-	if userFlag(prev) {
-		out = append(out, flagPassword(v)...)
 	}
 
 	return append(out, authSecrets(units, i)...)

