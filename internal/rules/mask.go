@@ -225,8 +225,9 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 	v, prev := units[i].val, units[i-1].val
 
 	// A $ user may come with a literal password ("$USER:pw"); flagPassword
-	// refuses only a $ password.
-	if userFlag(prev) {
+	// refuses only a $ password. --user="admin:pw" splits at the quote into
+	// --user= and the quoted value.
+	if userFlag(prev) || userFlag(strings.TrimSuffix(prev, "=")) && units[i].gluedByQuote() {
 		return flagPassword(v)
 	}
 
