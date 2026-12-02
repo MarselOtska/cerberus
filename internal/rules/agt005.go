@@ -449,20 +449,42 @@ func (s server) lineSecrets(line string) []review.Untrusted {
 			continue
 		}
 
-		if s.secret(v) {
+		inner := s.valueSecrets(v)
+
+		switch {
+		case s.secret(v):
 			hide = append(hide, review.NewUntrusted(raw))
-
-			continue
-		}
-
-		for _, part := range strings.FieldsFunc(v, valueSep) {
-			if s.secret(part) {
+		case len(inner) > 0 && strings.ContainsRune(raw, '\\'):
+			// Escapes (\/, \u0040) may write a secret in a form no part of
+			// the raw text matches, so the whole string is hidden.
+			hide = append(hide, review.NewUntrusted(raw))
+		default:
+			for _, part := range inner {
 				hide = append(hide, review.NewUntrusted(part), review.NewUntrusted(bare(part)))
 			}
 		}
 	}
 
 	return hide
+}
+
+// valueSecrets are the secrets inside a decoded string value: each part
+// between separators that is a secret, and each URL password or query
+// secret, whole.
+func (s server) valueSecrets(v string) []string {
+	var out []string
+
+	for _, part := range strings.FieldsFunc(v, valueSep) {
+		if s.secret(part) {
+			out = append(out, part)
+		}
+	}
+
+	for _, word := range strings.FieldsFunc(v, urlSep) {
+		out = append(out, querySecrets(word)...)
+	}
+
+	return out
 }
 
 func (s server) secret(v string) bool { return s.secrets[v] || literalSecret("", v) }

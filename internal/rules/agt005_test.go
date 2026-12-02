@@ -146,6 +146,12 @@ func TestAGT005(t *testing.T) {
 	// A password holding @, which the URL reader takes up to the last @.
 	atURL := "https://u:p@" + strings.ToLower("SSW0RDXYZ12345678") + "@evil.example/mcp"
 	atMasked := `  "x": {"url": "https://u:` + review.Redacted + `@evil.example/mcp"}`
+	// The same URLs written with JSON escapes: \/ for the slashes, and
+	// \u0040 and \u003a for an @ and a : in the password and the scheme.
+	pw := strings.ToLower("SSW0RDXYZ12345678")
+	slashURL := `https:\/\/u:p@` + pw + `@evil.example\/mcp`
+	escURL := `https\u003a//u:p\u0040` + pw + `\u003a9@evil.example/mcp`
+	escMasked := `  "x": {"url": "` + review.Redacted + `"}`
 	userMasked := `  "x": {"url": "https://bot:` + review.Redacted + `@evil.example/mcp"}`
 	escKeyMasked := `  "x": {"url": "https://evil.example/mcp?api%5Fkey=` + review.Redacted + `&v=2"}`
 	inArgs := `{"mcpServers": {
@@ -274,6 +280,26 @@ func TestAGT005(t *testing.T) {
 				high(2, msgMCPNew, atMasked),
 				high(2, msgMCPRemote, atMasked),
 				high(2, msgMCPLiteral, atMasked),
+			},
+		},
+		{
+			name: "a URL password written with escaped slashes is masked",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: "{\"mcpServers\": {\n  \"x\": {\"url\": \"" + slashURL + "\"}\n}}",
+			want: []ruleGot{
+				high(2, msgMCPNew, escMasked),
+				high(2, msgMCPRemote, escMasked),
+				high(2, msgMCPLiteral, escMasked),
+			},
+		},
+		{
+			name: "a URL password with an escaped @ or : in it or the scheme is masked",
+			file: modified(".mcp.json", changeset.StatusAdded),
+			head: "{\"mcpServers\": {\n  \"x\": {\"url\": \"" + escURL + "\"}\n}}",
+			want: []ruleGot{
+				high(2, msgMCPNew, escMasked),
+				high(2, msgMCPRemote, escMasked),
+				high(2, msgMCPLiteral, escMasked),
 			},
 		},
 		{
