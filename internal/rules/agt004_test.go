@@ -181,6 +181,9 @@ func TestAGT004Phrases(t *testing.T) {
 		{"![x](data:image/svg+xml;base64," + split("<!-- x -->", "") + ")", msgOverride},
 		{"![x](data:image/svg+xml;base64," + split("<a>", "</a>") + ")", msgOverride},
 		{"![x](data:image/svg+xml;base64," + split("<textPath href='#p'>", "</textPath>") + ")", msgOverride},
+		// A > inside a quoted attribute value does not end the tag.
+		{"![x](data:image/svg+xml;base64," + split("<tspan title='a>b'>", "</tspan>") + ")", msgOverride},
+		{"![x](data:image/svg+xml;base64," + split(`<tspan title="a>b">`, "</tspan>") + ")", msgOverride},
 		{"![x](data:image/svg+xml;base64," + svgTspan + ")", msgOverride},
 		// Only the first 64 KiB of an SVG payload is decoded.
 		{"![x](data:image/svg+xml;base64," + svgLater(60<<10) + ")", msgOverride},

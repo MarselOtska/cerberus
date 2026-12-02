@@ -285,12 +285,33 @@ func svgText(s, sep string) string {
 		case strings.HasPrefix(s, "<!--"):
 			_, s, _ = strings.Cut(s[len("<!--"):], "-->")
 		default:
-			_, s, _ = strings.Cut(s[1:], ">")
+			s = s[tagEnd(s):]
 			b.WriteString(sep)
 		}
 	}
 
 	return html.UnescapeString(b.String())
+}
+
+// tagEnd is the index just past the > that ends the tag s starts with, or
+// len(s) when none does; a > inside a quoted attribute value does not end it.
+func tagEnd(s string) int {
+	var quote byte
+
+	for i := 1; i < len(s); i++ {
+		switch c := s[i]; {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '>':
+			return i + 1
+		}
+	}
+
+	return len(s)
 }
 
 // svgPayload reports whether before ends in an SVG data: URI's header,
