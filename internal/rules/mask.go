@@ -10,33 +10,66 @@ import (
 // maskFindings hides the secrets in the evidence of every finding of fs, so
 // a rule that returns its findings through it cannot quote a secret on any
 // path. known are literal secrets the rule read from the file, hidden
-// wherever they appear.
+// wherever they appear. Each distinct evidence line is masked once, however
+// many findings cite it.
 func maskFindings(fs []review.Finding, known map[string]bool) []review.Finding {
+	masked := map[string]string{}
+
 	for i := range fs {
-		fs[i].Evidence = maskEvidence(fs[i].Evidence, known)
+		lines := strings.Split(fs[i].Evidence.Raw(), "\n")
+
+		for j, line := range lines {
+			m, ok := masked[line]
+			if !ok {
+				m = maskLine(line, known)
+				masked[line] = m
+			}
+
+			lines[j] = m
+		}
+
+		fs[i].Evidence = review.NewUntrusted(strings.Join(lines, "\n"))
 	}
 
 	return fs
 }
 
-// maskEvidence hides every secret in ev. Each line is read as a list of JSON
-// strings, decoded, and as a list of words with \/ read as /, both on the
-// line as written and with JSONC comments blanked, so a quote in a comment
-// cannot shift which text is a string. A string or word written with an
-// escape is hidden whole when its decoded form holds a secret, since no part
-// of the text as written may match it; one with no escape has only its
-// secrets hidden. The work is linear in the evidence.
-func maskEvidence(ev review.Untrusted, known map[string]bool) review.Untrusted {
+// maxLineSecrets bounds the distinct secrets hidden in one line. Past it
+// the whole line is one placeholder: failing closed shows nothing.
+const maxLineSecrets = 64
+
+// maskLine hides every secret in line. The line is read as a list of JSON
+// strings, decoded, and as a list of words with \/ read as /, both as
+// written and with JSONC comments blanked, so a quote in a comment cannot
+// shift which text is a string. A string or word written with an escape is
+// hidden whole when its decoded form holds a secret, since no part of the
+// text as written may match it; one with no escape has only its secrets
+// hidden. Reading the units is linear in the line, and at most
+// maxLineSecrets distinct secrets are then searched for in it, so the cost
+// is linear in the line.
+func maskLine(line string, known map[string]bool) string {
+	seen := map[string]bool{}
+
 	var hide []review.Untrusted
 
-	for _, line := range strings.Split(ev.Raw(), "\n") {
-		for _, text := range []string{line, string(stripJSONC([]byte(line)))} {
-			hide = append(hide, unitSecrets(jsonUnits(text), known)...)
-			hide = append(hide, unitSecrets(wordUnits(text), known)...)
+	for _, text := range []string{line, string(stripJSONC([]byte(line)))} {
+		for _, units := range [][]unit{jsonUnits(text), wordUnits(text)} {
+			for _, h := range unitSecrets(units, known) {
+				if seen[h.Raw()] {
+					continue
+				}
+
+				if len(hide) == maxLineSecrets {
+					return review.Redacted
+				}
+
+				seen[h.Raw()] = true
+				hide = append(hide, h)
+			}
 		}
 	}
 
-	return ev.Mask(hide)
+	return review.NewUntrusted(line).Mask(hide).Raw()
 }
 
 // unit is a JSON string or a word as written on a line and as decoded.

