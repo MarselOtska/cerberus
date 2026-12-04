@@ -3,6 +3,7 @@ package rules
 import (
 	"encoding/json"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/MarselOtska/cerberus/internal/review"
@@ -84,7 +85,8 @@ func lineSecrets(line string, known map[string]bool, limit int) ([]review.Untrus
 
 	for _, text := range []string{line, string(stripJSONC([]byte(line)))} {
 		strs := jsonUnits(text)
-		if !add(unitSecrets(strs, known)) || !add(unitSecrets(wordUnits(text), known)) || !add(escapedWords(strs, known)) {
+		if !add(unitSecrets(strs, known)) || !add(unitSecrets(wordUnits(text), known)) || !add(escapedWords(strs, known)) ||
+			!add(ruleSecrets(text, known)) {
 			return nil, false
 		}
 	}
@@ -93,17 +95,38 @@ func lineSecrets(line string, known map[string]bool, limit int) ([]review.Untrus
 }
 
 // escapedWords are the JSON strings written with an escape whose decoded
-// text, read as words, holds a secret: a shell command in a JSON string
-// (mysql -p\"pw\"), whose quotes the line as written escapes. Each is hidden
-// whole, since no part of the text as written may match the decoded secret.
-// Each string is decoded and split once, so the cost stays linear.
+// text, read as words or as tool rules, holds a secret: a shell command in a
+// JSON string (mysql -p\"pw\", "Bash(mysql -p\"pw\")"), whose quotes the
+// line as written escapes. Each is hidden whole, since no part of the text
+// as written may match the decoded secret. Each string is decoded and split
+// once, so the cost stays linear.
 func escapedWords(strs []unit, known map[string]bool) []review.Untrusted {
 	var hide []review.Untrusted
 
 	for _, u := range strs {
-		if u.raw != u.val && len(unitSecrets(wordUnits(u.val), known)) > 0 {
+		if u.raw != u.val && (len(unitSecrets(wordUnits(u.val), known)) > 0 || len(ruleSecrets(u.val, known)) > 0) {
 			hide = append(hide, review.NewUntrusted(u.raw))
 		}
+	}
+
+	return hide
+}
+
+// toolRule is a tool permission rule, a name and the text inside its
+// parentheses, up to the closing one or the end: Bash(mysql -ppw:*) in
+// Claude Code settings or allowed-tools, run_shell_command(git push) in
+// Gemini CLI's. RE2, so a scan is linear and its matches do not overlap.
+var toolRule = regexp.MustCompile(`[A-Za-z][\w-]*\(([^()]*)`)
+
+// ruleSecrets are the secrets of the commands inside the tool rules of s,
+// each read as a shell command of its own, without the :* that ends a
+// prefix rule: as one word, Bash(mysql is no tool that takes -p.
+func ruleSecrets(s string, known map[string]bool) []review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, m := range toolRule.FindAllStringSubmatchIndex(s, -1) {
+		cmd := strings.TrimSuffix(s[m[2]:m[3]], ":*")
+		hide = append(hide, unitSecrets(wordUnits(cmd), known)...)
 	}
 
 	return hide
