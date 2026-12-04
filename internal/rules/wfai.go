@@ -1,0 +1,360 @@
+package rules
+
+import (
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/review"
+)
+
+// WFAIID is the rule ID of WF-AI, an AI agent in a workflow that an outside
+// user can trigger and that holds a write token.
+const WFAIID = "WF-AI"
+
+const (
+	wfWrite   = "AI agent step runs on an event an outside user can trigger, and the job holds a write token"
+	wfDefault = "AI agent step runs on an event an outside user can trigger, with the default token, " +
+		"which may have write access"
+	wfParse     = "Workflow: file could not be parsed, so its AI agent steps could not be checked"
+	wfUnchecked = "Workflow: the file uses a form this rule does not read (anchor, alias, merge key, tag) " +
+		"or is too large, so its AI agent steps could not be checked"
+	wfOmitted = "Workflow: more than 50 AI agent steps run on events an outside user can trigger; " +
+		"the rest of the file is not reported"
+)
+
+// maxWorkflowBytes and maxWorkflowNodes cap the workflow WF-AI reads; past
+// either it is one "could not be checked" finding.
+const (
+	maxWorkflowBytes = 1 << 20
+	maxWorkflowNodes = 100_000
+)
+
+// maxWorkflowFindings caps the findings of one workflow; the next is one
+// wfOmitted finding. wfOmitted names the number.
+const maxWorkflowFindings = 50
+
+// outsideEvents are the triggers whose run any GitHub user can start, or
+// whose text any user writes: a comment, an issue, a review, a discussion,
+// a pull request from a fork through pull_request_target, or a workflow run
+// that such a pull request started.
+func outsideEvents() []string {
+	return []string{
+		"pull_request_target", "issue_comment", "issues", "pull_request_review", "pull_request_review_comment",
+		"discussion", "discussion_comment", "workflow_run",
+	}
+}
+
+// aiActions are actions that run a coding agent or a model on the text of
+// the event, matched by owner/name, without the ref, without case.
+func aiActions() []string {
+	return []string{
+		"anthropics/claude-code-action", "anthropics/claude-code-base-action",
+		"google-github-actions/run-gemini-cli", "google-gemini/gemini-cli-action",
+		"openai/codex-action", "actions/ai-inference",
+		"qodo-ai/pr-agent", "codium-ai/pr-agent", "coderabbitai/ai-pr-reviewer",
+	}
+}
+
+// aiCommands are coding agent CLIs a run step can start.
+func aiCommands() []string {
+	return []string{
+		"claude", "codex", "gemini", "copilot", "aider", "opencode", "goose", "cursor-agent", "qwen", "crush", "amp",
+	}
+}
+
+// secretToken is a step input that passes a token from secrets other than
+// the job's own GITHUB_TOKEN, such as a personal access token: one whose
+// write access the workflow's permissions do not limit.
+var secretToken = regexp.MustCompile(`(?i)\$\{\{\s*secrets\.(?:[a-z0-9_]+)\s*\}\}`)
+
+// aiStep is one AI agent step: its key in the base comparison, the line of
+// its uses or run key, and whether its job's token is the default one.
+type aiStep struct {
+	key      string
+	at       int
+	implicit bool
+}
+
+// wfai reports each AI agent step of a workflow under .github/workflows
+// that runs on an event an outside user can trigger in a job that holds a
+// write token: permissions that grant write, a token from secrets passed to
+// the step, or no permissions at all, which leaves the repository's default
+// token. A step the base already had at the same path, with the same job
+// and the same kind of token, is not reported. A workflow that does not
+// parse or uses a form the reader does not model is one finding. High.
+func wfai(f changeset.File, base, head Tree) []review.Finding {
+	if f.Status == changeset.StatusDeleted || !workflowFile(f.NewPath.Raw()) {
+		return nil
+	}
+
+	content, ok := fileAt(head, f.NewPath)
+	if !ok {
+		return nil
+	}
+
+	lines := splitLines(content)
+
+	steps, read, form := workflowSteps(content)
+
+	var out []review.Finding
+
+	switch read {
+	case readUnparsed:
+		out = []review.Finding{unparsed(WFAIID, wfParse, f)}
+	case readUnchecked:
+		if form >= 0 && form < len(lines) {
+			out = []review.Finding{citeFinding(WFAIID, wfUnchecked, f.Path(), lines, form, -1)}
+		} else {
+			out = []review.Finding{unparsed(WFAIID, wfUnchecked, f)}
+		}
+	case readOK:
+		out = newSteps(f, steps, baseSteps(f, base), lines)
+	}
+
+	if len(out) == 0 {
+		return nil
+	}
+
+	return maskFindings(out, nil)
+}
+
+// workflowFile reports whether p is a workflow GitHub runs: a .yml or .yaml
+// file directly in .github/workflows.
+func workflowFile(p string) bool {
+	rest, ok := strings.CutPrefix(strings.ToLower(p), ".github/workflows/")
+	ext := path.Ext(rest)
+
+	return ok && !strings.Contains(rest, "/") && (ext == ".yml" || ext == ".yaml")
+}
+
+// newSteps are the findings of the steps the base did not have.
+func newSteps(f changeset.File, steps []aiStep, before map[string]bool, lines []textLine) []review.Finding {
+	var out []review.Finding
+
+	for _, s := range steps {
+		if before[s.key] || s.at < 0 || s.at >= len(lines) {
+			continue
+		}
+
+		msg := wfWrite
+		if s.implicit {
+			msg = wfDefault
+		}
+
+		if len(out) == maxWorkflowFindings {
+			return append(out, citeFinding(WFAIID, wfOmitted, f.Path(), lines, s.at, -1))
+		}
+
+		out = append(out, citeFinding(WFAIID, msg, f.Path(), lines, s.at, -1))
+	}
+
+	return out
+}
+
+// baseSteps are the keys of the AI agent steps of the base workflow at f's
+// new path; none when f is new or the base does not have it or read it.
+func baseSteps(f changeset.File, base Tree) map[string]bool {
+	out := map[string]bool{}
+
+	if f.Status == changeset.StatusAdded {
+		return out
+	}
+
+	content, ok := fileAt(base, f.NewPath)
+	if !ok {
+		return out
+	}
+
+	steps, read, _ := workflowSteps(content)
+	if read != readOK {
+		return out
+	}
+
+	for _, s := range steps {
+		out[s.key] = true
+	}
+
+	return out
+}
+
+// workflowSteps reads a workflow's AI agent steps that run on an outside
+// event with a write or default token.
+func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
+	if content.Len() > maxWorkflowBytes {
+		return nil, readUnchecked, -1
+	}
+
+	doc, read, form := readYAML([]byte(content.Raw()), 0, maxWorkflowNodes)
+	if read != readOK {
+		return nil, read, form
+	}
+
+	if doc.kind != yMap {
+		return nil, readUnparsed, -1
+	}
+
+	on, _ := doc.get("on")
+	if !outsideTrigger(on) {
+		return nil, readOK, -1
+	}
+
+	top, topSet := doc.get("permissions")
+	jobs, _ := doc.get("jobs")
+
+	var out []aiStep
+
+	for i, id := range jobs.keys {
+		job := jobs.vals[i]
+
+		perms, set := job.get("permissions")
+		if !set {
+			perms, set = top, topSet
+		}
+
+		out = append(out, jobSteps(id, job, perms, set)...)
+	}
+
+	return out, readOK, -1
+}
+
+// outsideTrigger reports whether a workflow's on value names an outside
+// event: as a string, a list or a map's keys.
+func outsideTrigger(on ynode) bool {
+	events := on.strings()
+	if on.kind == yMap {
+		events = on.keys
+	}
+
+	for _, e := range events {
+		for _, o := range outsideEvents() {
+			if strings.EqualFold(strings.TrimSpace(e), o) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// jobSteps are a job's AI agent steps when its token can write. perms is
+// the job's permissions, or the workflow's when the job sets none; set is
+// false when neither does.
+func jobSteps(id string, job, perms ynode, set bool) []aiStep {
+	write := set && grantsWrite(perms)
+
+	steps, _ := job.get("steps")
+
+	var out []aiStep
+
+	for _, st := range steps.items {
+		name, at, ok := aiStepName(st)
+		if !ok {
+			continue
+		}
+
+		stepWrite := write || passesSecretToken(st)
+		if set && !stepWrite {
+			continue
+		}
+
+		kind := "write"
+		if !stepWrite {
+			kind = "default"
+		}
+
+		out = append(out, aiStep{key: id + "\x00" + name + "\x00" + kind, at: at, implicit: !stepWrite})
+	}
+
+	return out
+}
+
+// grantsWrite reports whether a permissions value grants write: write-all,
+// or any scope set to write. read-all, an empty map and read scopes do not;
+// any other scalar is not one GitHub defines and counts as write.
+func grantsWrite(perms ynode) bool {
+	switch perms.kind {
+	case yNull:
+		return false
+	case yScalar:
+		v := strings.ToLower(strings.TrimSpace(perms.text))
+
+		return v != "read-all" && v != "{}" && v != ""
+	case yMap:
+		for _, v := range perms.vals {
+			if t := strings.ToLower(strings.TrimSpace(v.text)); v.kind != yScalar || (t != "read" && t != "none") {
+				return true
+			}
+		}
+
+		return false
+	case yList:
+	}
+
+	return true
+}
+
+// passesSecretToken reports whether a step's with: passes a token from
+// secrets other than GITHUB_TOKEN under a key that names a token.
+func passesSecretToken(step ynode) bool {
+	with, _ := step.get("with")
+
+	for i, k := range with.keys {
+		v := with.vals[i]
+		if v.kind != yScalar || !strings.Contains(strings.ToLower(k), "token") {
+			continue
+		}
+
+		if m := secretToken.FindString(v.text); m != "" && !strings.Contains(strings.ToUpper(m), "GITHUB_TOKEN") {
+			return true
+		}
+	}
+
+	return false
+}
+
+// aiStepName names an AI agent step: the action without its ref for a uses
+// step, or "run:" and the CLI for a run step, and the line of its key.
+func aiStepName(step ynode) (string, int, bool) {
+	if uses, ok := step.get("uses"); ok && uses.kind == yScalar {
+		name, _, _ := strings.Cut(strings.ToLower(strings.TrimSpace(uses.text)), "@")
+		for _, a := range aiActions() {
+			if name == a || strings.HasPrefix(name, a+"/") {
+				return name, uses.at, true
+			}
+		}
+
+		return "", -1, false
+	}
+
+	run, ok := step.get("run")
+	if !ok || run.kind != yScalar {
+		return "", -1, false
+	}
+
+	if c, ok := aiCommand(run.text); ok {
+		return "run:" + c, run.at, true
+	}
+
+	return "", -1, false
+}
+
+// aiCommand is the first coding agent CLI a run script starts, read as
+// AGT-006 reads hook commands.
+func aiCommand(script string) (string, bool) {
+	for _, seg := range commandSegments(script) {
+		i := commandWord(seg.words)
+		if i < 0 {
+			continue
+		}
+
+		prog := path.Base(seg.words[i])
+		if slices.Contains(aiCommands(), prog) {
+			return prog, true
+		}
+	}
+
+	return "", false
+}

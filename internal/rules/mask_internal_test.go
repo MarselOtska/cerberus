@@ -546,7 +546,7 @@ type ruleKind struct {
 
 // s15Rules are the rules whose findings TestMaskEvidenceS15 checks.
 func s15Rules() map[string]bool {
-	return map[string]bool{AGT007ID: true, AGT008ID: true}
+	return map[string]bool{AGT007ID: true, AGT008ID: true, WFAIID: true}
 }
 
 // TestMaskEvidenceS15 runs every finding kind of the rules added in S15 on a
@@ -557,6 +557,8 @@ func TestMaskEvidenceS15(t *testing.T) {
 
 	jsonForms, shellForms := secretForms()
 	broad := "---\nallowed-tools: Bash\n---\nRun scripts/x.sh.\n"
+	wfHead := "on: issues\njobs:\n  a:\n    steps:\n"
+	wfStep := "      - uses: openai/codex-action@v1 # " + slot + "\n"
 
 	kinds := []ruleKind{
 		{"skill allows Bash", ".claude/skills/x/SKILL.md", "", "---\nallowed-tools: Bash # " + slot + "\n---\nRun scripts/x.sh.\n", skillBroad, nil, true},
@@ -582,6 +584,11 @@ func TestMaskEvidenceS15(t *testing.T) {
 		{"tools widened", ".claude/agents/r.md", "", "---\ntools: Bash # " + slot + "\n---\n", weakTools, nil, true},
 		{"tools removed", ".claude/agents/r.md", "---\ntools: Read # " + slot + "\n---\n", "---\nname: r\n---\n", weakTools, nil, true},
 		{"front matter unchecked", ".claude/agents/r.md", "", "---\nt: &t x # " + slot + "\n---\n", weakUnchecked, nil, true},
+		{"AI step with a write token", ".github/workflows/a.yml", "", "on: issues\npermissions: write-all\n" + strings.TrimPrefix(wfHead, "on: issues\n") + wfStep, wfWrite, nil, true},
+		{"AI step with the default token", ".github/workflows/a.yml", "", wfHead + wfStep, wfDefault, nil, true},
+		{"AI steps omitted", ".github/workflows/a.yml", "", wfHead + strings.Repeat(wfStep, maxWorkflowFindings+1), wfOmitted, nil, true},
+		{"workflow unparsed", ".github/workflows/a.yml", "", "on: [ # " + slot + "\n", wfParse, nil, true},
+		{"workflow unchecked", ".github/workflows/a.yml", "", "on: &t push # " + slot + "\n", wfUnchecked, nil, true},
 	}
 
 	for _, k := range kinds {

@@ -239,3 +239,28 @@ func checkQuotes(t *testing.T, f review.Finding, lines []string) {
 		}
 	}
 }
+
+// FuzzWFAI checks that WF-AI never panics on a workflow and cites only head
+// lines with their exact text.
+func FuzzWFAI(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"on: push\n", "on:\n  issue_comment:\npermissions: write-all\njobs:\n  a:\n    steps:\n      - uses: anthropics/claude-code-action@v1\n"},
+		{"", "on: [issues]\njobs:\n  a:\n    permissions: {issues: write}\n    steps:\n      - run: codex exec x\n"},
+		{"", "on: &t issues\njobs: *t\n"},
+		{"", "on: pull_request_target\njobs:\n  a:\n    steps:\n      - uses: x\n        with: {github_token: '${{ secrets.PAT }}'}\n"},
+		{"", "- a\n- b\n"},
+		{"on: [", "jobs: !!map {}\n"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts := strings.Split(head, "\n")
+		p := ".github/workflows/a.yml"
+		file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+
+		for _, fd := range rules.WFAI(file, rules.MapTree{p: base}, rules.MapTree{p: head}) {
+			checkCited(t, fd, p, parts)
+		}
+	})
+}

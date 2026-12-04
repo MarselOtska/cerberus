@@ -56,6 +56,7 @@ func Run(in Input) []review.Finding {
 		out = append(out, agt006(f, in.Base, in.Head, changed)...)
 		out = append(out, agt007(f, added, in.Base, in.Head, scripts)...)
 		out = append(out, agt008(f, added, in.Base, in.Head)...)
+		out = append(out, wfai(f, in.Base, in.Head)...)
 	}
 
 	for _, t := range in.Text {

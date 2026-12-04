@@ -247,3 +247,23 @@ func TestAGT008Scale(t *testing.T) { //nolint:paralleltest // timing; a parallel
 		rules.Run(rules.Input{Diff: parse(t, newFileDiff("run.sh", content))})
 	})
 }
+
+// TestWFAIScale compares workflows of n and 4n jobs, each with an AI step
+// and a long run step, on base and head: every step is read and compared
+// once.
+func TestWFAIScale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	linear(t, "WF-AI on many jobs", 500, func(n int) {
+		var b strings.Builder
+
+		b.WriteString("on: [issue_comment]\npermissions: write-all\njobs:\n")
+
+		for i := range n {
+			fmt.Fprintf(&b, "  j%d:\n    steps:\n      - uses: anthropics/claude-code-action@v1\n      - run: |\n", i)
+			b.WriteString(strings.Repeat("          echo a; echo b | cat\n", 10))
+		}
+
+		p := ".github/workflows/a.yml"
+		tree := rules.MapTree{p: b.String()}
+		rules.WFAI(modified(p, changeset.StatusModified), tree, tree)
+	})
+}

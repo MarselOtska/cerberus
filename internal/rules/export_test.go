@@ -63,3 +63,5 @@ func UnrestrictedShell(entry string) bool { return unrestrictedShell(entry) }
 func AGT008(f changeset.File, base, head Tree) []review.Finding {
 	return agt008(f, addedLines(f), base, head)
 }
+
+func WFAI(f changeset.File, base, head Tree) []review.Finding { return wfai(f, base, head) }
