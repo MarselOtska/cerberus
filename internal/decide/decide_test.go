@@ -187,6 +187,8 @@ func TestExperimental(t *testing.T) {
 		{"AGT-008", true},
 		{"WF-AI", true},
 		{"wf-ai", false},
+		{"DEP-001", true},
+		{"DEP-002", false},
 		{"agt-004", false},
 		{"AGT-0040", false},
 		{"", false},

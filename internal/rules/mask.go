@@ -65,24 +65,48 @@ func lineSecrets(line string, known map[string]bool, limit int) ([]review.Untrus
 
 	var hide []review.Untrusted
 
-	for _, text := range []string{line, string(stripJSONC([]byte(line)))} {
-		for _, units := range [][]unit{jsonUnits(text), wordUnits(text)} {
-			for _, h := range unitSecrets(units, known) {
-				if seen[h.Raw()] {
-					continue
-				}
-
-				if len(hide) == limit {
-					return nil, false
-				}
-
-				seen[h.Raw()] = true
-				hide = append(hide, h)
+	add := func(hs []review.Untrusted) bool {
+		for _, h := range hs {
+			if seen[h.Raw()] {
+				continue
 			}
+
+			if len(hide) == limit {
+				return false
+			}
+
+			seen[h.Raw()] = true
+			hide = append(hide, h)
+		}
+
+		return true
+	}
+
+	for _, text := range []string{line, string(stripJSONC([]byte(line)))} {
+		strs := jsonUnits(text)
+		if !add(unitSecrets(strs, known)) || !add(unitSecrets(wordUnits(text), known)) || !add(escapedWords(strs, known)) {
+			return nil, false
 		}
 	}
 
 	return hide, true
+}
+
+// escapedWords are the JSON strings written with an escape whose decoded
+// text, read as words, holds a secret: a shell command in a JSON string
+// (mysql -p\"pw\"), whose quotes the line as written escapes. Each is hidden
+// whole, since no part of the text as written may match the decoded secret.
+// Each string is decoded and split once, so the cost stays linear.
+func escapedWords(strs []unit, known map[string]bool) []review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, u := range strs {
+		if u.raw != u.val && len(unitSecrets(wordUnits(u.val), known)) > 0 {
+			hide = append(hide, review.NewUntrusted(u.raw))
+		}
+	}
+
+	return hide
 }
 
 // unit is a JSON string or a word as written on a line and as decoded. For
@@ -502,7 +526,8 @@ func valueSep(r rune) bool {
 }
 
 // jsonStrings are the contents, as written, of the double-quoted strings in
-// a line, comments included; an unterminated string ends the scan.
+// a line, comments included; an unterminated string runs to the end of the
+// line and ends the scan.
 func jsonStrings(line string) []string {
 	var out []string
 
@@ -511,16 +536,14 @@ func jsonStrings(line string) []string {
 			continue
 		}
 
-		j := i + 1
-		for j < len(line) && line[j] != '"' {
-			if line[j] == '\\' {
-				j++
+		j := stringEnd(line, i+1)
+		if j >= len(line) {
+			// A string the line does not close runs to its end: a JSON
+			// string cannot span lines.
+			if len(line) > i+1 {
+				out = append(out, line[i+1:])
 			}
 
-			j++
-		}
-
-		if j >= len(line) {
 			break
 		}
 
@@ -532,4 +555,19 @@ func jsonStrings(line string) []string {
 	}
 
 	return out
+}
+
+// stringEnd is the index of the quote that closes a JSON string whose text
+// starts at i, past its escapes; len(line) or more when the line does not
+// close it.
+func stringEnd(line string, i int) int {
+	for i < len(line) && line[i] != '"' {
+		if line[i] == '\\' {
+			i++
+		}
+
+		i++
+	}
+
+	return i
 }

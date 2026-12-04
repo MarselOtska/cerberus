@@ -264,3 +264,30 @@ func FuzzWFAI(f *testing.F) {
 		}
 	})
 }
+
+// FuzzDEP001 checks that DEP-001 never panics on npm and pnpm lockfiles and
+// cites only head lines with their exact text.
+func FuzzDEP001(f *testing.F) {
+	for _, seed := range [][2]string{
+		{`{"packages": {"node_modules/a": {"version": "1"}}}`, `{"packages": {"": {}, "node_modules/a": {"version": "1", "hasInstallScript": true}}}`},
+		{"", `{"packages": {"x": "y"}}`},
+		{"packages:\n  /a@1.0.0:\n    requiresBuild: true\n", "packages:\n\n  /a@1.0.0:\n    requiresBuild: true\n  /b@1.0.0:\n    requiresBuild: yes # c\n"},
+		{"", "packages:\n  /a@1: {requiresBuild: true}\n"},
+		{"", "packages:\n  'a@1':\n    <<: *x\n\t\n"},
+		{"", "{\"packages\": {\"a\": {}, \"a\": {\"hasInstallScript\": true}}}"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts := strings.Split(head, "\n")
+
+		for _, p := range []string{"package-lock.json", "pnpm-lock.yaml"} {
+			file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+
+			for _, fd := range rules.DEP001(file, rules.MapTree{p: base}, rules.MapTree{p: head}) {
+				checkCited(t, fd, p, parts)
+			}
+		}
+	})
+}

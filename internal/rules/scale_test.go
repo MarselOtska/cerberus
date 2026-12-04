@@ -267,3 +267,35 @@ func TestWFAIScale(t *testing.T) { //nolint:paralleltest // timing; a parallel n
 		rules.WFAI(modified(p, changeset.StatusModified), tree, tree)
 	})
 }
+
+// TestDEP001Scale compares lockfiles of n and 4n packages, every one with
+// an install script, on base and head.
+func TestDEP001Scale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	linear(t, "DEP-001 on npm packages", 10_000, func(n int) {
+		var b strings.Builder
+
+		b.WriteString("{\"lockfileVersion\": 3, \"packages\": {\n  \"\": {},\n")
+
+		for i := range n {
+			fmt.Fprintf(&b, "  \"node_modules/p%d\": {\"version\": \"1.0.%d\", \"hasInstallScript\": true},\n", i, i)
+		}
+
+		b.WriteString("  \"node_modules/last\": {}\n}}\n")
+
+		tree := rules.MapTree{"package-lock.json": b.String()}
+		rules.DEP001(modified("package-lock.json", changeset.StatusModified), tree, tree)
+	})
+
+	linear(t, "DEP-001 on pnpm packages", 10_000, func(n int) {
+		var b strings.Builder
+
+		b.WriteString("lockfileVersion: '6.0'\n\npackages:\n")
+
+		for i := range n {
+			fmt.Fprintf(&b, "\n  /p%d@1.0.0:\n    resolution: {integrity: sha512-x}\n    requiresBuild: true\n", i)
+		}
+
+		tree := rules.MapTree{"pnpm-lock.yaml": b.String()}
+		rules.DEP001(modified("pnpm-lock.yaml", changeset.StatusModified), tree, tree)
+	})
+}
