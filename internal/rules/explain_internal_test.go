@@ -1,7 +1,13 @@
 package rules
 
 import (
+	"go/ast"
+	"go/parser"
+	gotoken "go/token"
+	"os"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -104,4 +110,116 @@ func TestExplainNamesRegistered(t *testing.T) {
 	if _, ok := Explain("AGT-999"); ok {
 		t.Errorf("Explain gave a page for an unknown ID")
 	}
+}
+
+// TestIDsRegistered checks that IDs is every rule ID the package emits: the
+// string constants named *ID in its source are exactly IDs, and no other
+// string literal in its source has the shape of a rule ID, so a finding can
+// carry only an ID that IDs lists.
+func TestIDsRegistered(t *testing.T) {
+	t.Parallel()
+
+	consts, stray := ruleIDLiterals(t)
+
+	ids := slices.Clone(IDs())
+	slices.Sort(ids)
+	slices.Sort(consts)
+
+	if diff := cmp.Diff(consts, ids); diff != "" {
+		t.Errorf("IDs (-rule ID constants +IDs):\n%s", diff)
+	}
+
+	if len(stray) > 0 {
+		t.Errorf("rule IDs written as literals, not through a constant: %v", stray)
+	}
+}
+
+// ruleIDLiterals are the values of the string constants named *ID that
+// have the shape of a rule ID in the package's non-test source, and every
+// other string literal of that shape, with its position.
+func ruleIDLiterals(t *testing.T) ([]string, []string) {
+	t.Helper()
+
+	shape := regexp.MustCompile(`^[A-Z]{2,4}-(?:[0-9]{3}|[A-Z]{2,})$`)
+	fset := gotoken.NewFileSet()
+
+	entries, err := os.ReadDir(".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var consts, stray []string
+
+	for _, e := range entries {
+		if !strings.HasSuffix(e.Name(), ".go") || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+
+		file, err := parser.ParseFile(fset, e.Name(), nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		c, l := fileIDLiterals(fset, file, shape)
+		consts, stray = append(consts, c...), append(stray, l...)
+	}
+
+	return consts, stray
+}
+
+// fileIDLiterals are ruleIDLiterals for one file.
+func fileIDLiterals(fset *gotoken.FileSet, file *ast.File, shape *regexp.Regexp) ([]string, []string) {
+	var consts, stray []string
+
+	ast.Inspect(file, func(n ast.Node) bool {
+		if vs, ok := n.(*ast.ValueSpec); ok {
+			consts = append(consts, specIDs(vs, shape)...)
+
+			return false
+		}
+
+		if lit, ok := literal([]ast.Expr{expr(n)}, 0); ok && shape.MatchString(lit) {
+			stray = append(stray, fset.Position(n.Pos()).String()+" "+lit)
+		}
+
+		return true
+	})
+
+	return consts, stray
+}
+
+// specIDs are the rule IDs a const or var spec gives names ending in ID.
+func specIDs(vs *ast.ValueSpec, shape *regexp.Regexp) []string {
+	var out []string
+
+	for i, name := range vs.Names {
+		if lit, ok := literal(vs.Values, i); ok && strings.HasSuffix(name.Name, "ID") && shape.MatchString(lit) {
+			out = append(out, lit)
+		}
+	}
+
+	return out
+}
+
+// expr is n when it is an expression, else nil.
+func expr(n ast.Node) ast.Expr {
+	e, _ := n.(ast.Expr)
+
+	return e
+}
+
+// literal is the string value of values[i] when it is a string literal.
+func literal(values []ast.Expr, i int) (string, bool) {
+	if i >= len(values) {
+		return "", false
+	}
+
+	bl, ok := values[i].(*ast.BasicLit)
+	if !ok || bl.Kind != gotoken.STRING {
+		return "", false
+	}
+
+	v, err := strconv.Unquote(bl.Value)
+
+	return v, err == nil
 }
