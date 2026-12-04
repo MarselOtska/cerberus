@@ -1,0 +1,15 @@
+# gitleaks configuration for this repository's own scans (`just secrets`, CI and
+# the pre-commit hook). Cerberus never reads this file when it reviews a pull
+# request: it passes its own config (internal/scanners/secrets.go).
+
+[extend]
+useDefault = true
+
+# graphify-out/ is a local cache of a code graph, ignored in .gitignore. Its
+# index holds content hashes that match generic-api-key, so only that rule is
+# skipped there. Any depth, because worktrees under .claude/worktrees/ hold
+# their own copy when the scan runs in the main checkout.
+[[allowlists]]
+description = "Local graphify cache, never committed"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)graphify-out/''']

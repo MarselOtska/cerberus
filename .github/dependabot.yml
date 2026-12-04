@@ -1,0 +1,27 @@
+# Weekly dependency updates. Workflows pin every action by full commit SHA with
+# the version in a trailing comment; Dependabot keeps that form and updates the
+# SHA and the comment together. The cooldown holds back a release until it is a
+# week old, so a compromised release has time to be found and pulled first.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      gomod:
+        patterns:
+          - "*"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"

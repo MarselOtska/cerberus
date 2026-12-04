@@ -1,0 +1,25 @@
+# Code owners. GitHub uses the last pattern that matches a path. Every path has
+# the same owner today; the explicit entries below mark the security core (the
+# T3 paths in AGENTS.md) and the files that configure the gates, so a reviewer
+# can be added there without touching the rest.
+
+*                               @MarselOtska
+
+# T3 paths (AGENTS.md, "Tiers").
+/internal/reason/               @MarselOtska
+/internal/report/               @MarselOtska
+/internal/verify/               @MarselOtska
+/internal/forge/                @MarselOtska
+/internal/scanners/sandbox/     @MarselOtska
+/internal/review/untrusted.go   @MarselOtska
+/.golangci.yml                  @MarselOtska
+
+# Workflows, including review.yml and post-fork.yml (T3).
+/.github/workflows/             @MarselOtska
+
+# Configuration of the gates.
+/.cerberus.yaml                 @MarselOtska
+/.github/CODEOWNERS             @MarselOtska
+/.github/dependabot.yml         @MarselOtska
+/.gitleaks.toml                 @MarselOtska
+/.gitleaksignore                @MarselOtska

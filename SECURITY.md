@@ -4,8 +4,6 @@
 
 Report vulnerabilities privately through GitHub private vulnerability reporting: open the repository's **Security** tab and choose **Report a vulnerability**. Do not open a public issue, pull request or discussion.
 
-Maintainers: enable private vulnerability reporting in the repository settings before the repository goes public.
-
 Include what you found, how to reproduce it, and the Cerberus version or commit. We aim to acknowledge a report within seven days and will keep you informed while we work on a fix. We credit reporters in the advisory unless you ask us not to.
 
 ## Scope

@@ -15,7 +15,7 @@ Three questions need one answer: whether a scanner runs inside our process or be
 
 zizmor and actionlint run as separate binaries through `internal/scanners/sandbox`.
 
-zizmor is written in Rust, so a subprocess is the only option. The addendum (section 12.9) suggested linking actionlint as a Go library. We deviate from that: actionlint runs through the sandbox as well. In-process, a crash or runaway parse in actionlint would take the scan with it and could not be limited or killed, and its large dependency tree would join our build. One path for every scanner also means one set of limits to test.
+zizmor is written in Rust, so a subprocess is the only option. The [plan addendum](../plan/aegis-plan-addendum.md) (section 12.9) suggested linking actionlint as a Go library. We deviate from that: actionlint runs through the sandbox as well. In-process, a crash or runaway parse in actionlint would take the scan with it and could not be limited or killed, and its large dependency tree would join our build. One path for every scanner also means one set of limits to test.
 
 ### Sandbox model
 
