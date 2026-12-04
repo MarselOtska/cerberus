@@ -232,6 +232,48 @@ func TestAGT007ScriptsScale(t *testing.T) { //nolint:paralleltest // timing; a p
 	})
 }
 
+// TestAGT007LargeSkillScale gives many skill directories, each with a
+// changed script, one shared SKILL.md of a single long line. Each directory
+// reads its SKILL.md, so the read must stop within the front matter caps:
+// a 32 MiB line must cost about what a 1 MiB one does, not 32 times it.
+func TestAGT007LargeSkillScale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	const dirs = 400
+
+	for name, prefix := range map[string]string{"no line break": "---", "after the fence": "---\n"} {
+		took := func(size int) time.Duration {
+			skill := prefix + strings.Repeat("a", size)
+			head := rules.MapTree{}
+
+			var files []changeset.File
+
+			for i := range dirs {
+				d := fmt.Sprintf("s%d", i)
+				head[d+"/SKILL.md"] = skill
+				head[d+"/scripts/x.sh"] = "echo\n"
+				files = append(files, changeset.File{NewPath: u(d + "/scripts/x.sh"), OldPath: u(""), Status: changeset.StatusAdded})
+			}
+
+			best := time.Duration(0)
+
+			for range 2 {
+				start := time.Now()
+				rules.Run(rules.Input{Diff: changeset.Diff{Files: files}, Base: head, Head: head})
+
+				if d := time.Since(start); best == 0 || d < best {
+					best = d
+				}
+			}
+
+			return best
+		}
+
+		small, large := took(1<<20), took(32<<20)
+		if large > 2*small+100*time.Millisecond {
+			t.Errorf("%s: %d skills of 1 MiB took %v, of 32 MiB %v; the read should not grow with the line", name, dirs, small, large)
+		}
+	}
+}
+
 // TestAGT008Scale compares files of n and 4n lines: safety rules a change
 // removes, deny rules it removes and allow rules it adds, and added lines
 // that each carry a permission flag after the finding cap.

@@ -27,25 +27,28 @@ type frontMatter struct {
 	form int
 }
 
-// readFrontMatter reads the front matter of lines, the whole file.
+// readFrontMatter reads the front matter of lines, the whole file. A line
+// longer than maxFrontBytes is never a fence, so the read never needs more
+// of a line than that: a first line that starts as a fence and runs past it
+// is unchecked, since only white space after the cap would make it one, and
+// a later one passes the byte cap.
 func readFrontMatter(lines []textLine) frontMatter {
 	out := frontMatter{doc: ynode{kind: yNull, text: "", items: nil, keys: nil, vals: nil, at: -1}, read: readOK, form: -1}
 
-	if len(lines) == 0 || fenceLine(lines[0].Text.Raw(), true) != "---" {
+	if len(lines) == 0 {
 		return out
 	}
 
-	end, size := -1, 0
+	switch first := lines[0].Text.Raw(); {
+	case len(first) > maxFrontBytes && fenceLine(first[:maxFrontBytes], true) == "---":
+		out.read, out.form = readUnchecked, 0
 
-	for i := 1; i < len(lines) && i <= maxFrontLines+1 && size <= maxFrontBytes; i++ {
-		if f := fenceLine(lines[i].Text.Raw(), false); f == "---" || f == "..." {
-			end = i
-
-			break
-		}
-
-		size += lines[i].Text.Len() + 1
+		return out
+	case len(first) > maxFrontBytes || fenceLine(first, true) != "---":
+		return out
 	}
+
+	end, size := closingFence(lines)
 
 	switch {
 	case size > maxFrontBytes, end < 0 && len(lines) > maxFrontLines+1:
@@ -71,31 +74,59 @@ func readFrontMatter(lines []textLine) frontMatter {
 	return out
 }
 
+// closingFence is the index of the line that closes the front matter
+// opened at lines[0], or -1, and the bytes of the lines before it, read up
+// to maxFrontLines+1 lines or until they pass maxFrontBytes.
+func closingFence(lines []textLine) (int, int) {
+	size := 0
+
+	for i := 1; i < len(lines) && i <= maxFrontLines+1 && size <= maxFrontBytes; i++ {
+		if l := lines[i].Text.Raw(); len(l) <= maxFrontBytes {
+			if f := fenceLine(l, false); f == "---" || f == "..." {
+				return i, size
+			}
+		}
+
+		size += lines[i].Text.Len() + 1
+	}
+
+	return -1, size
+}
+
 // frontLines is the lines of content that readFrontMatter reads: the first
 // line, then lines until maxFrontLines+1 more or until they pass
-// maxFrontBytes. readFrontMatter reads them as it reads the whole file, at a
-// cost bounded by the caps plus the last line, not by the file.
+// maxFrontBytes. A line is cut after maxFrontBytes+1 bytes, which
+// readFrontMatter reads as it reads the whole line, so it reads the lines as
+// it reads the whole file, at a cost bounded by the caps, not by the file
+// or its longest line.
 func frontLines(content review.Untrusted) []textLine {
 	s := content.Raw()
 
-	first := strings.IndexByte(s, '\n')
-	if first < 0 {
-		return splitLines(content)
-	}
-
-	end := first + 1
-	for n := 1; n <= maxFrontLines+1 && end < len(s) && end-first-1 <= maxFrontBytes; n++ {
-		i := strings.IndexByte(s[end:], '\n')
-		if i < 0 {
-			end = len(s)
-
-			break
+	end, body := 0, 0
+	for n := 0; n <= maxFrontLines+1 && end < len(s) && body <= maxFrontBytes; n++ {
+		next := lineEnd(s, end)
+		if n > 0 {
+			body += next - end
 		}
 
-		end += i + 1
+		end = next
+		if s[end-1] != '\n' {
+			break // cut, or the end of s
+		}
 	}
 
 	return splitLines(review.NewUntrusted(s[:end]))
+}
+
+// lineEnd is the offset past the line of s that starts at start, its line
+// break included, or past its first maxFrontBytes+1 bytes when it is longer.
+func lineEnd(s string, start int) int {
+	window := s[start:min(len(s), start+maxFrontBytes+1)]
+	if i := strings.IndexByte(window, '\n'); i >= 0 {
+		return start + i + 1
+	}
+
+	return start + len(window)
 }
 
 // fenceLine is a line without its line ending and trailing spaces, and on

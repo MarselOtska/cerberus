@@ -226,6 +226,11 @@ func TestFrontLines(t *testing.T) {
 		"over the byte cap":     "---\n" + lines(70, "a: "+strings.Repeat("v", 1<<10)+"\n") + "---\n",
 		"one long line":         "---\nname: " + strings.Repeat("v", 70<<10) + "\n---\n",
 		"long first line":       "---" + strings.Repeat(" ", 70<<10) + "\nname: x\n---\n",
+		"long first line, text": "---" + strings.Repeat(" ", 70<<10) + "x\nname: x\n---\n",
+		"long fence":            "---\nname: x\n---" + strings.Repeat(" ", 70<<10) + "\n",
+		"one 1 MiB line":        "---" + strings.Repeat("a", 1<<20),
+		"cap+1 bytes":           "---\n" + strings.Repeat("a", maxFrontBytes+1),
+		"cap bytes":             "---\n" + strings.Repeat("a", maxFrontBytes-1) + "\n---\n",
 		"no final newline":      "---\nname: x\n---",
 	} {
 		t.Run(name, func(t *testing.T) {
