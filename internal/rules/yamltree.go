@@ -76,11 +76,12 @@ type yamlReader struct {
 // YAML document. It is unparsed when src does not parse or holds more than
 // one document, and unchecked, with the index of the first such line, when
 // it uses a form the reader does not model or has more than maxNodes nodes.
-// Nesting deeper than yamldepth.MaxDepth is unchecked at the line where it
-// goes past the cap, before the parser runs: goccy's parser allocates memory
-// quadratic in the depth of nested flow collections. Past that check each
-// node is visited once and an alias is never followed, so the cost is linear
-// in src.
+// Nesting deeper than yamldepth.MaxDepth, or more than yamldepth.MaxTokens
+// tokens, is unchecked at the line where src passed the cap, before the
+// parser runs. goccy's parser is not linear: it costs time and memory
+// quadratic in depth and in the entries of a flat map, so the parse is
+// bounded by the two caps, not by src. The walk after it visits each node
+// once and never follows an alias.
 func readYAML(src []byte, offset, maxNodes int) (ynode, hookRead, int) {
 	none := ynode{kind: yNull, text: "", items: nil, keys: nil, vals: nil, at: -1}
 
