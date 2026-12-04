@@ -66,10 +66,20 @@ func aiCommands() []string {
 	}
 }
 
-// secretToken is a step input that passes a token from secrets other than
-// the job's own GITHUB_TOKEN, such as a personal access token: one whose
-// write access the workflow's permissions do not limit.
+// secretToken is a value that passes a token from secrets other than the
+// job's own GITHUB_TOKEN, such as a personal access token: one whose write
+// access the workflow's permissions do not limit.
 var secretToken = regexp.MustCompile(`(?i)\$\{\{\s*secrets\.(?:[a-z0-9_]+)\s*\}\}`)
+
+// githubInput is an action input that takes a GitHub token: token,
+// github_token, github-token, gh_token, repo_token, a PAT. A model
+// credential, such as claude_code_oauth_token or anthropic_api_key, is not.
+var githubInput = regexp.MustCompile(`(?i)^(?:token|pat|repo[_-]token|personal[_-]access[_-]token|(?:github|gh)[_-](?:[a-z0-9_-]*[_-])?(?:token|pat)|[a-z0-9_-]*[_-]pat)$`)
+
+// githubEnv is an environment variable the gh CLI, git credential helpers
+// and agent CLIs read a GitHub token from: GH_TOKEN, GITHUB_TOKEN,
+// GH_ENTERPRISE_TOKEN, GITHUB_PAT and the like.
+var githubEnv = regexp.MustCompile(`(?i)^(?:(?:github|gh)_(?:[a-z0-9_]*_)?(?:token|pat)|[a-z0-9_]*_pat)$`)
 
 // aiStep is one AI agent step: its key in the base comparison, the line of
 // its uses or run key, and whether its job's token is the default one.
@@ -256,7 +266,8 @@ func jobSteps(id string, job, perms ynode, set bool) []aiStep {
 			continue
 		}
 
-		stepWrite := write || passesSecretToken(st)
+		stepWrite := write || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env") ||
+			passesGitHubToken(job, githubEnv, "env")
 		if set && !stepWrite {
 			continue
 		}
@@ -297,14 +308,15 @@ func grantsWrite(perms ynode) bool {
 	return true
 }
 
-// passesSecretToken reports whether a step's with: passes a token from
-// secrets other than GITHUB_TOKEN under a key that names a token.
-func passesSecretToken(step ynode) bool {
-	with, _ := step.get("with")
+// passesGitHubToken reports whether node's key section (a step's with:, a
+// step's or a job's env:) passes a token from secrets other than
+// GITHUB_TOKEN under a name that takes a GitHub token.
+func passesGitHubToken(node ynode, name *regexp.Regexp, key string) bool {
+	section, _ := node.get(key)
 
-	for i, k := range with.keys {
-		v := with.vals[i]
-		if v.kind != yScalar || !strings.Contains(strings.ToLower(k), "token") {
+	for i, k := range section.keys {
+		v := section.vals[i]
+		if v.kind != yScalar || !name.MatchString(k) {
 			continue
 		}
 

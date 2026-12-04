@@ -49,6 +49,13 @@ jobs:
 	pushOnly := strings.Replace(comment, "on:\n  issue_comment:\n    types: [created]\n", "on: push\n", 1)
 	jobRead := strings.Replace(comment, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    permissions: read-all\n", 1)
 	pat := strings.Replace(readOnly, "          anthropic_api_key:", "          github_token: ${{ secrets.BOT_PAT }}\n          anthropic_api_key:", 1)
+	with := func(line string) string {
+		return strings.Replace(readOnly, "          anthropic_api_key:", "          "+line+"\n          anthropic_api_key:", 1)
+	}
+	stepEnv := func(line string) string {
+		return strings.Replace(readOnly, "        with:\n", "        env:\n          "+line+"\n        with:\n", 1)
+	}
+	jobEnv := strings.Replace(readOnly, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    env:\n      GH_TOKEN: ${{ secrets.BOT_PAT }}\n", 1)
 	cli := `on: [pull_request_target]
 permissions: write-all
 jobs:
@@ -82,6 +89,18 @@ jobs:
 		{"job overrides with read-all", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: jobRead}, nil},
 		{"no permissions: the default token", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: noPerms}, []ruleGot{high(10, msgWFDefault+note, "      - uses: anthropics/claude-code-action@v1")}},
 		{"a token from secrets", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: pat}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		// A model credential is not a GitHub token (N3); only a GitHub token or
+		// PAT from secrets, passed under a GitHub token's input or env name,
+		// can write whatever the job's permissions say.
+		{"a model OAuth token", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}")}, nil},
+		{"a model API token", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("openai_token: ${{ secrets.OPENAI_TOKEN }}")}, nil},
+		{"the job's own token", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("github_token: ${{ secrets.GITHUB_TOKEN }}")}, nil},
+		{"github-token input", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("github-token: ${{ secrets.BOT_PAT }}")}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		{"token input", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("token: ${{ secrets.RELEASE }}")}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		{"a PAT input", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("bot_pat: ${{ secrets.BOT }}")}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		{"GH_TOKEN in the step env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: stepEnv("GH_TOKEN: ${{ secrets.BOT_PAT }}")}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		{"a model key in the step env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: stepEnv("ANTHROPIC_API_KEY: ${{ secrets.KEY }}")}, nil},
+		{"GH_TOKEN in the job env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: jobEnv}, []ruleGot{high(14, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
 		{"push only", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: pushOnly}, nil},
 		{"CLI in a run step", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: cli}, []ruleGot{high(7, msgWFWrite+note, "      - run: |")}},
 		{"job-level write", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: gemini}, []ruleGot{high(9, msgWFWrite+note, "      - uses: google-github-actions/run-gemini-cli@v0")}},
