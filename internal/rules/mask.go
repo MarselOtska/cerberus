@@ -277,15 +277,23 @@ func endsCommand(w string) bool {
 // password of -u or --user user:password, an Authorization header's
 // credential, and -p's value after a tool that takes a password there
 // (sshpass -p pw, docker login -p pw, mysql -ppw or -p'pw'). A $ reference
-// is not a secret, and neither is the unit after one.
+// is not a secret, and neither is the unit after one. A YAML anchor, alias
+// or tag may stand between a key and its value (password: &a !!str pw), so
+// the context of a unit is the unit before any of them. Such a word is still
+// read as a value too: a password may start with !, & or *.
 func contextSecrets(units []unit, i int, tools *credTools) []string {
 	tools.note(units, i)
 
-	if i == 0 {
+	j := i - 1
+	for j > 0 && yamlProperty(units, j) {
+		j--
+	}
+
+	if j < 0 {
 		return nil
 	}
 
-	v, prev := units[i].val, units[i-1].val
+	v, prev := units[i].val, units[j].val
 
 	// A $ user may come with a literal password ("$USER:pw"); flagPassword
 	// refuses only a $ password. --user="admin:pw" splits at the quote into
@@ -313,6 +321,17 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 	}
 
 	return append(out, authSecrets(units, i)...)
+}
+
+// yamlNode is a YAML anchor (&name), alias (*name) or tag (!, !name,
+// !!name, !prefix!name) as one word.
+var yamlNode = regexp.MustCompile(`^(?:[&*][\w.-]+|!(?:[\w.-]*!)?[\w.:/%-]*)$`)
+
+// yamlProperty reports whether unit j is a YAML anchor, alias or tag; a
+// verbatim tag (!<tag:yaml.org,2002:str>) splits at its angle brackets into
+// ! and the unit after it.
+func yamlProperty(units []unit, j int) bool {
+	return yamlNode.MatchString(units[j].val) || units[j].gap == "<" && j > 0 && units[j-1].val == "!"
 }
 
 // gluedSecrets are the values glued to a short flag: the password of
