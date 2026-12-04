@@ -293,7 +293,7 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 		return nil
 	}
 
-	v, prev := units[i].val, units[j].val
+	v, prev := units[i].val, quotedKey(units, j)
 
 	// A $ user may come with a literal password ("$USER:pw"); flagPassword
 	// refuses only a $ password. --user="admin:pw" splits at the quote into
@@ -323,9 +323,22 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 	return append(out, authSecrets(units, i)...)
 }
 
+// quotedKey is unit j, or the key and unit j when unit j is the : or =
+// right after a quoted key ("password": or 'password'=), which the quote
+// splits from its name.
+func quotedKey(units []unit, j int) string {
+	if v := units[j].val; (v == ":" || v == "=") && j > 0 && units[j].gluedByQuote() {
+		return units[j-1].val + v
+	}
+
+	return units[j].val
+}
+
 // yamlNode is a YAML anchor (&name), alias (*name) or tag (!, !name,
-// !!name, !prefix!name) as one word.
-var yamlNode = regexp.MustCompile(`^(?:[&*][\w.-]+|!(?:[\w.-]*!)?[\w.:/%-]*)$`)
+// !!name, !prefix!name) as one word. An anchor's name is any run of
+// non-space characters, Unicode and brackets included, as lenient parsers
+// read it.
+var yamlNode = regexp.MustCompile(`^(?:[&*]\S+|!(?:[\w.-]*!)?[\w.:/%-]*)$`)
 
 // yamlProperty reports whether unit j is a YAML anchor, alias or tag; a
 // verbatim tag (!<tag:yaml.org,2002:str>) splits at its angle brackets into

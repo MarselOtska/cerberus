@@ -219,6 +219,11 @@ func yamlPropertyForms(cmd string) []secretForm {
 		{"YAML anchor and tag before a value", `password: &a !!str ` + value, value},
 		{"YAML verbatim tag before a value", `password: !<tag:yaml.org,2002:str> ` + value, value},
 		{"YAML local tag before a value", `secret_key: !secret ` + value, value},
+		{"YAML anchor after a quoted key", `"password": &a ` + value, value},
+		{"YAML anchor after a single-quoted key", `'password': &a ` + value, value},
+		{"YAML Unicode anchor before a value", `password: &ä ` + value, value},
+		{"YAML anchor with brackets before a value", `password: &a[x] ` + value, value},
+		{"YAML alias-like anchor before a value", `password: &a{x},y ` + value, value},
 	}
 
 	for i := range forms {
