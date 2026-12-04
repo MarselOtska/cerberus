@@ -30,7 +30,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/changeset/` | Collect: the PR diff and changed files |
 | `internal/gitrepo/` | Local repository reads through the git binary: diff, commits, trees by object ID |
 | `internal/classify/` | Classify changed files (agent instructions, workflows, manifests) |
-| `internal/rules/` | Deterministic rules, including AGT-001..008; also parses MCP configuration (AGT-005, `jsonc.go`, `jsonspan.go`) and hook files (AGT-006), so no separate `internal/mcp/` is planned |
+| `internal/rules/` | Deterministic rules AGT-001..008, WF-AI and DEP-001; also parses MCP configuration (AGT-005, `jsonc.go`, `jsonspan.go`), hook files (AGT-006), YAML front matter and workflows (`yamltree.go`, `frontmatter.go`) and npm and pnpm lockfiles (DEP-001), so no separate `internal/mcp/` is planned; `doc/` holds one page per rule for `cerberus explain` (exists) |
 | `internal/imagetext/` | Text from PNG and JPEG metadata (tEXt, zTXt, iTXt, EXIF, XMP, comments); pure and fuzzed |
 | `internal/render/` | Terminal output of findings, with T10 escaping of every string |
 | `internal/scanners/` | Wrappers for zizmor, actionlint, gitleaks and osv-scanner; reports only what the change adds and masks every secret gitleaks finds |
