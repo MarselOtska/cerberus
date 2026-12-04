@@ -288,6 +288,35 @@ func TestWFAIScale(t *testing.T) { //nolint:paralleltest // timing; a parallel n
 	})
 }
 
+// TestWFAIParseScale compares workflows of 256 KiB and 1 MiB whose YAML
+// goccy's parser pays for quadratically in its entries: a wide top-level
+// map and an unclosed flow list (4.75 s and 13 s at 1 MiB before the token
+// cap).
+func TestWFAIParseScale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	shapes := map[string]func(int) string{
+		"wide map": func(size int) string {
+			var b strings.Builder
+
+			b.WriteString("on: issue_comment\n")
+
+			for i := 0; b.Len() < size; i++ {
+				fmt.Fprintf(&b, "k%d: v\n", i)
+			}
+
+			return b.String()
+		},
+		"unclosed flow list": func(size int) string { return "on: issue_comment\nx: [" + strings.Repeat("1, ", size/3) },
+	}
+
+	for name, gen := range shapes {
+		linear(t, "WF-AI on a "+name, 256<<10, func(n int) {
+			p := ".github/workflows/a.yml"
+			tree := rules.MapTree{p: gen(n)}
+			rules.WFAI(modified(p, changeset.StatusModified), tree, tree)
+		})
+	}
+}
+
 // TestDEP001Scale compares lockfiles of n and 4n packages, every one with
 // an install script, on base and head.
 func TestDEP001Scale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it

@@ -1,7 +1,6 @@
 package rules
 
 import (
-	"errors"
 	"strconv"
 	"strings"
 
@@ -69,10 +68,8 @@ func lefthookCommands(content review.Untrusted, lines []textLine) ([]hookCmd, ho
 	}
 
 	file, err := yamldepth.Parse([]byte(content.Raw()))
-
-	var deep *yamldepth.TooDeepError
-	if errors.As(err, &deep) {
-		form := deep.Line - 1
+	if line, ok := yamlLimit(err); ok {
+		form := line - 1
 		if form >= len(lines) {
 			form = -1
 		}

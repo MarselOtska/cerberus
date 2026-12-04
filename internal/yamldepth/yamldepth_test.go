@@ -3,8 +3,10 @@ package yamldepth_test
 import (
 	"errors"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -135,6 +137,91 @@ func TestParseMemoryLinear(t *testing.T) { //nolint:paralleltest // measures all
 
 		if large > 8*small || large > 64<<20 {
 			t.Errorf("%s: 16 KiB allocated %d MiB, 64 KiB allocated %d MiB", name, small>>20, large>>20)
+		}
+	}
+}
+
+// wideMap is a block mapping of n keys after a first line: 3n+3 tokens.
+func wideMap(n int) string {
+	var b strings.Builder
+
+	b.WriteString("on: push\n")
+
+	for i := range n {
+		b.WriteString("k" + strconv.Itoa(i) + ": v\n")
+	}
+
+	return b.String()
+}
+
+// TestParseTokens checks the token cap: goccy's parser costs time and
+// memory quadratic in the entries of a flat map too, so Parse refuses more
+// than MaxTokens tokens before the parser runs.
+func TestParseTokens(t *testing.T) {
+	t.Parallel()
+
+	keys := (yamldepth.MaxTokens - 3) / 3
+
+	tests := []struct {
+		name string
+		src  string
+		// line is the 1-based line of the too-many-tokens error, 0 when the
+		// source is within the cap.
+		line int
+	}{
+		{"wide map at the cap", wideMap(keys), 0},
+		{"wide map past the cap", wideMap(keys + 1), keys + 2},
+		{"long flow list past the cap", "x: [" + strings.Repeat("1, ", yamldepth.MaxTokens) + "\n", 1},
+		{"documents past the cap", strings.Repeat("---\nk: 1\n", yamldepth.MaxTokens/4+1), yamldepth.MaxTokens/2 + 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := yamldepth.Parse([]byte(tt.src))
+
+			var many *yamldepth.TooManyTokensError
+
+			line := 0
+			if errors.As(err, &many) {
+				line = many.Line
+			}
+
+			if diff := cmp.Diff(tt.line, line); diff != "" {
+				t.Errorf("too-many-tokens line (-want +got):\n%s\nerr: %v", diff, err)
+			}
+		})
+	}
+}
+
+// TestParseTimeLinear checks that Parse costs about 4x the time on 4x the
+// input for a wide block map and an unclosed flow list: goccy's parser took
+// 0.37 s on a 256 KiB wide map and 4.75 s on 1 MiB, and 13 s on a 1 MiB
+// unclosed list.
+func TestParseTimeLinear(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	took := func(src string) time.Duration {
+		best := time.Duration(0)
+
+		for range 2 {
+			start := time.Now()
+			_, _ = yamldepth.Parse([]byte(src))
+
+			if d := time.Since(start); best == 0 || d < best {
+				best = d
+			}
+		}
+
+		return best
+	}
+
+	for name, gen := range map[string]func(int) string{
+		"wide map":      func(n int) string { return wideMap(n / 8) },
+		"unclosed list": func(n int) string { return "x: [" + strings.Repeat("1, ", n/3) },
+	} {
+		a, b := took(gen(256<<10)), took(gen(1<<20))
+		if b > 8*a+100*time.Millisecond {
+			t.Errorf("%s: 256 KiB took %v, 1 MiB took %v; linear is about 4x", name, a, b)
 		}
 	}
 }

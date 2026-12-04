@@ -77,6 +77,9 @@ var (
 	// ErrTooDeep means the file nests deeper than yamldepth.MaxDepth levels,
 	// past which goccy's parser allocates memory quadratic in the depth.
 	ErrTooDeep = errors.New("config nests too deep")
+	// ErrTooManyTokens means the file has more than yamldepth.MaxTokens
+	// YAML tokens, past which goccy's parser costs time quadratic in them.
+	ErrTooManyTokens = errors.New("config has too many YAML tokens")
 	// ErrDocuments means the file holds more than one YAML document.
 	ErrDocuments = errors.New("config must be one YAML document")
 	// ErrAnchor means the file uses an anchor or an alias. They are refused
@@ -200,6 +203,11 @@ func parse(data []byte) (Config, error) {
 	var deep *yamldepth.TooDeepError
 	if errors.As(err, &deep) {
 		return Config{}, fmt.Errorf("line %d: %w", deep.Line, ErrTooDeep)
+	}
+
+	var many *yamldepth.TooManyTokensError
+	if errors.As(err, &many) {
+		return Config{}, fmt.Errorf("line %d: %w", many.Line, ErrTooManyTokens)
 	}
 
 	if err != nil {

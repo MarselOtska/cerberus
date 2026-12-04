@@ -27,8 +27,17 @@ func nestingCases(depth int) []struct {
 	src  string
 	run  func(f changeset.File, tree Tree) []review.Finding
 } {
-	deep := deepList(depth)
+	return yamlCases(deepList(depth))
+}
 
+// yamlCases are files with deep as a YAML value, for each rule that parses
+// YAML, with the rule run on them as head and base alike.
+func yamlCases(deep string) []struct {
+	name string
+	path string
+	src  string
+	run  func(f changeset.File, tree Tree) []review.Finding
+} {
 	return []struct {
 		name string
 		path string
@@ -84,6 +93,44 @@ func TestNestingUnchecked(t *testing.T) {
 
 			w := want[tc.name]
 			if diff := cmp.Diff([]finding{{w.msg, w.line}}, gotF); diff != "" {
+				t.Errorf("findings (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// TestTokensUnchecked checks that YAML of more tokens than goccy's parser
+// can afford is one "could not be checked" finding, with the line of the
+// first token past the cap when the rule cites one.
+func TestTokensUnchecked(t *testing.T) {
+	t.Parallel()
+
+	want := map[string]struct {
+		msg  string
+		line int
+	}{
+		"WF-AI":   {wfUnchecked, 4},
+		"AGT-007": {skillUnchecked, 3},
+		"AGT-006": {hookUnchecked, 2},
+		"AGT-008": {weakUnchecked, 0},
+	}
+
+	for _, tc := range yamlCases("[" + strings.Repeat("a, ", 6_000) + "a]") {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			type finding struct {
+				Msg  string
+				Line int
+			}
+
+			var got []finding
+			for _, f := range tc.run(changed(tc.path), MapTree{tc.path: tc.src}) {
+				got = append(got, finding{f.Message, f.Line})
+			}
+
+			w := want[tc.name]
+			if diff := cmp.Diff([]finding{{w.msg, w.line}}, got); diff != "" {
 				t.Errorf("findings (-want +got):\n%s", diff)
 			}
 		})

@@ -115,6 +115,7 @@ func TestParse(t *testing.T) {
 		{name: "syntax", in: "version: 1\nfail_on: [high\n", want: Default(), wantErr: ErrSyntax},
 		{name: "tab indent", in: "version: 1\n\tfail_on: high\n", want: Default(), wantErr: ErrSyntax},
 		{name: "deep flow nesting", in: "version: 1\nreason: " + strings.Repeat("[", 100) + strings.Repeat("]", 100) + "\n", want: Default(), wantErr: ErrTooDeep},
+		{name: "too many tokens", in: "version: 1\nreason: [" + strings.Repeat("1, ", 6000) + "1]\n", want: Default(), wantErr: ErrTooManyTokens},
 		{name: "deep block nesting", in: "version: 1\nreason:\n" + nestedKeys(100), want: Default(), wantErr: ErrTooDeep},
 		{name: "reason model", in: "version: 1\nreason:\n  model: claude-sonnet-5-5\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-sonnet-5-5", Provider: ProviderAnthropic}, wantErr: nil},
 		{name: "reason flow", in: "version: 1\nreason: {model: claude-opus-5-5-20261101}\n", want: Config{FailOn: review.SeverityHigh, Model: "claude-opus-5-5-20261101", Provider: ProviderAnthropic}, wantErr: nil},

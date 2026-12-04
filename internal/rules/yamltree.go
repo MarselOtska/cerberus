@@ -85,10 +85,8 @@ func readYAML(src []byte, offset, maxNodes int) (ynode, hookRead, int) {
 	none := ynode{kind: yNull, text: "", items: nil, keys: nil, vals: nil, at: -1}
 
 	file, err := yamldepth.Parse(src)
-
-	var deep *yamldepth.TooDeepError
-	if errors.As(err, &deep) {
-		return none, readUnchecked, offset + deep.Line - 1
+	if line, ok := yamlLimit(err); ok {
+		return none, readUnchecked, offset + line - 1
 	}
 
 	if err != nil || len(file.Docs) > 1 {
@@ -107,6 +105,22 @@ func readYAML(src []byte, offset, maxNodes int) (ynode, hookRead, int) {
 	}
 
 	return doc, readOK, -1
+}
+
+// yamlLimit is the 1-based line where src passed a yamldepth cap, nesting
+// or tokens, when err reports one.
+func yamlLimit(err error) (int, bool) {
+	var deep *yamldepth.TooDeepError
+	if errors.As(err, &deep) {
+		return deep.Line, true
+	}
+
+	var many *yamldepth.TooManyTokensError
+	if errors.As(err, &many) {
+		return many.Line, true
+	}
+
+	return 0, false
 }
 
 // lineOf is the line index of n, or fallback when n has no position.
