@@ -715,14 +715,18 @@ type ruleKind struct {
 	shell                        bool
 }
 
-// s15Rules are the rules whose findings TestMaskEvidenceS15 checks.
-func s15Rules() map[string]bool {
-	return map[string]bool{AGT007ID: true, AGT008ID: true, WFAIID: true, DEP001ID: true}
+// maskedRules are the rules whose findings TestMaskEvidenceS15 checks: the
+// S15 rules, and AGT-002, which quotes an added line of any agent file.
+func maskedRules() map[string]bool {
+	return map[string]bool{AGT002ID: true, AGT007ID: true, AGT008ID: true, WFAIID: true, DEP001ID: true}
 }
 
-// TestMaskEvidenceS15 runs every finding kind of the rules added in S15 on a
-// line that carries each secret form, and checks no finding of those rules
-// shows the secret.
+// agt002Changed is the start of every AGT-002 message.
+const agt002Changed = "Agent configuration changed"
+
+// TestMaskEvidenceS15 runs every finding kind of the rules added in S15, and
+// AGT-002's, on a line that carries each secret form, and checks no finding
+// of those rules shows the secret.
 func TestMaskEvidenceS15(t *testing.T) {
 	t.Parallel()
 
@@ -767,6 +771,9 @@ func TestMaskEvidenceS15(t *testing.T) {
 		{"npm unparsed", "package-lock.json", "", `{"x": "` + jsonSlot + "\n", depParse, nil, true},
 		{"pnpm unchecked", "pnpm-lock.yaml", "", "packages:\n  /x@1.0.0:\n    <<: *b # " + slot + "\n", depUnchecked, nil, true},
 		{"pnpm unparsed", "pnpm-lock.yaml", "", "\tx: " + slot + "\n", depParse, nil, true},
+		{"agent script changed", ".claude/skills/x/scripts/a.sh", "", slot + "\n", agt002Changed, nil, true},
+		{"agent instructions changed", "CLAUDE.md", "", slot + "\n", agt002Changed, nil, true},
+		{"agent settings changed", ".claude/settings.json", "", `{"x": ` + slot + "\n}", agt002Changed, nil, false},
 	}
 
 	for _, k := range kinds {
@@ -801,7 +808,7 @@ func checkRuleMasked(t *testing.T, k ruleKind, form secretForm) {
 	}
 
 	f := addedFile(k.path, status, head)
-	ids := s15Rules()
+	ids := maskedRules()
 
 	var leaks []string
 

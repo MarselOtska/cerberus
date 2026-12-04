@@ -135,7 +135,9 @@ const maxParentLines = 200
 // code owner reviews it: these files steer what an agent does with the
 // repository. It is High when the change adds a capability, touches the file
 // as a whole, or comes from a fork, and Medium for a wording change. head is
-// read only to find the key an added list item sits under.
+// read only to find the key an added list item sits under. Its evidence, an
+// added line of an agent file, goes through maskFindings: settings, skill
+// scripts and instructions can hold a secret.
 func agt002(f changeset.File, added []textLine, head Tree, fork bool, owners codeowners.Ruleset) []review.Finding {
 	kind, ok := agentKind(f)
 	if !ok {
@@ -186,7 +188,8 @@ func agt002(f changeset.File, added []textLine, head Tree, fork bool, owners cod
 		msg.WriteString("; no code owner covers this path")
 	}
 
-	return []review.Finding{{
+	out := make([]review.Finding, 0, 1)
+	out = append(out, review.Finding{
 		RuleID:    AGT002ID,
 		Severity:  sev,
 		Path:      f.Path(),
@@ -194,7 +197,9 @@ func agt002(f changeset.File, added []textLine, head Tree, fork bool, owners cod
 		Message:   msg.String(),
 		Evidence:  evidence,
 		Reviewers: reviewers,
-	}}
+	})
+
+	return maskFindings(out, nil)
 }
 
 // agentKind is the kind that puts f under AGT-002. A rename is checked on
