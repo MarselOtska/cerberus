@@ -67,9 +67,11 @@ func aiCommands() []string {
 }
 
 // secretToken is a value that passes a token from secrets other than the
-// job's own GITHUB_TOKEN, such as a personal access token: one whose write
-// access the workflow's permissions do not limit.
-var secretToken = regexp.MustCompile(`(?i)\$\{\{\s*secrets\.(?:[a-z0-9_]+)\s*\}\}`)
+// job's own GITHUB_TOKEN, such as a personal access token, or the token
+// output of an earlier step, such as a GitHub App token from
+// actions/create-github-app-token: one whose write access the workflow's
+// permissions do not limit.
+var secretToken = regexp.MustCompile(`(?i)\$\{\{\s*(?:secrets\.[a-z0-9_]+|steps\.[a-z0-9_-]+\.outputs\.[a-z0-9_-]*token)\s*\}\}`)
 
 // githubInput is an action input that takes a GitHub token: token,
 // github_token, github-token, gh_token, repo_token, a PAT. A model
@@ -214,6 +216,7 @@ func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
 
 	top, topSet := doc.get("permissions")
 	jobs, _ := doc.get("jobs")
+	inherited := passesGitHubToken(doc, githubEnv, "env")
 
 	var out []aiStep
 
@@ -225,7 +228,7 @@ func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
 			perms, set = top, topSet
 		}
 
-		out = append(out, jobSteps(id, job, perms, set)...)
+		out = append(out, jobSteps(id, job, perms, set, inherited)...)
 	}
 
 	return out, readOK, -1
@@ -252,9 +255,10 @@ func outsideTrigger(on ynode) bool {
 
 // jobSteps are a job's AI agent steps when its token can write. perms is
 // the job's permissions, or the workflow's when the job sets none; set is
-// false when neither does.
-func jobSteps(id string, job, perms ynode, set bool) []aiStep {
-	write := set && grantsWrite(perms)
+// false when neither does. inherited is whether the workflow's env passes a
+// GitHub token, which every step sees, as it sees the job's env.
+func jobSteps(id string, job, perms ynode, set, inherited bool) []aiStep {
+	write := set && grantsWrite(perms) || inherited || passesGitHubToken(job, githubEnv, "env")
 
 	steps, _ := job.get("steps")
 
@@ -266,8 +270,7 @@ func jobSteps(id string, job, perms ynode, set bool) []aiStep {
 			continue
 		}
 
-		stepWrite := write || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env") ||
-			passesGitHubToken(job, githubEnv, "env")
+		stepWrite := write || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env")
 		if set && !stepWrite {
 			continue
 		}

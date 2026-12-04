@@ -56,6 +56,7 @@ jobs:
 		return strings.Replace(readOnly, "        with:\n", "        env:\n          "+line+"\n        with:\n", 1)
 	}
 	jobEnv := strings.Replace(readOnly, "    runs-on: ubuntu-latest\n", "    runs-on: ubuntu-latest\n    env:\n      GH_TOKEN: ${{ secrets.BOT_PAT }}\n", 1)
+	wfEnv := strings.Replace(readOnly, "jobs:\n", "env:\n  GH_TOKEN: ${{ secrets.BOT_PAT }}\njobs:\n", 1)
 	cli := `on: [pull_request_target]
 permissions: write-all
 jobs:
@@ -101,6 +102,12 @@ jobs:
 		{"GH_TOKEN in the step env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: stepEnv("GH_TOKEN: ${{ secrets.BOT_PAT }}")}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
 		{"a model key in the step env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: stepEnv("ANTHROPIC_API_KEY: ${{ secrets.KEY }}")}, nil},
 		{"GH_TOKEN in the job env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: jobEnv}, []ruleGot{high(14, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		{"GH_TOKEN in the workflow env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: wfEnv}, []ruleGot{high(14, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		// A GitHub App token from an earlier step writes what the app may.
+		{"an app token input", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("github_token: ${{ steps.app.outputs.token }}")}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		{"an app token in the step env", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: stepEnv("GH_TOKEN: ${{ steps.app-token.outputs.token }}")}, []ruleGot{high(12, msgWFWrite+note, "      - uses: anthropics/claude-code-action@v1")}},
+		{"a step output that is no token", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("github_token: ${{ steps.x.outputs.result }}")}, nil},
+		{"an app token under a model input", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: with("openai_api_key: ${{ steps.app.outputs.token }}")}, nil},
 		{"push only", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: pushOnly}, nil},
 		{"CLI in a run step", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: cli}, []ruleGot{high(7, msgWFWrite+note, "      - run: |")}},
 		{"job-level write", modified(wf, changeset.StatusAdded), nil, rules.MapTree{wf: gemini}, []ruleGot{high(9, msgWFWrite+note, "      - uses: google-github-actions/run-gemini-cli@v0")}},
