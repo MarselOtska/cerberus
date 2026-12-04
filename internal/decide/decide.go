@@ -81,7 +81,7 @@ func Decide(findings []review.Finding, failOn review.Severity) Outcome {
 // is not taken for the rule's own.
 func Experimental(ruleID string) bool {
 	switch ruleID {
-	case "AGT-004", "AGT-005", "AGT-006", "AGT-007":
+	case "AGT-004", "AGT-005", "AGT-006", "AGT-007", "AGT-008":
 		return true
 	default:
 		return false

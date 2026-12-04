@@ -211,3 +211,39 @@ func TestAGT007Scale(t *testing.T) { //nolint:paralleltest // timing; a parallel
 		rules.AGT007(f, rules.MapTree{}, rules.MapTree{".claude/skills/x/SKILL.md": skill}, changeset.Diff{})
 	})
 }
+
+// TestAGT008Scale compares files of n and 4n lines: safety rules a change
+// removes, deny rules it removes and allow rules it adds, and added lines
+// that each carry a permission flag after the finding cap.
+func TestAGT008Scale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	linear(t, "AGT-008 on removed safety rules", 5_000, func(n int) {
+		var b strings.Builder
+		for i := range n {
+			fmt.Fprintf(&b, "Never do thing %d.\n", i)
+		}
+
+		base := rules.MapTree{"CLAUDE.md": b.String()}
+		rules.AGT008(modified("CLAUDE.md", changeset.StatusModified), base, rules.MapTree{"CLAUDE.md": "# Rules\n"})
+	})
+
+	linear(t, "AGT-008 on settings lists", 5_000, func(n int) {
+		list := func(prefix string) string {
+			items := make([]string, n)
+			for i := range items {
+				items[i] = fmt.Sprintf("%q", fmt.Sprintf("Bash(%s %d)", prefix, i))
+			}
+
+			return strings.Join(items, ",\n")
+		}
+
+		base := `{"permissions": {"deny": [` + list("d") + `]}}`
+		head := `{"permissions": {"allow": [` + list("a") + `]}}`
+		rules.AGT008(modified(".claude/settings.json", changeset.StatusModified),
+			rules.MapTree{".claude/settings.json": base}, rules.MapTree{".claude/settings.json": head})
+	})
+
+	linear(t, "AGT-008 on flag lines", 5_000, func(n int) {
+		content := strings.Repeat("echo --yolo-ish --dangerously-skip-permission\n", n)
+		rules.Run(rules.Input{Diff: parse(t, newFileDiff("run.sh", content))})
+	})
+}

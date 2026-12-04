@@ -546,7 +546,7 @@ type ruleKind struct {
 
 // s15Rules are the rules whose findings TestMaskEvidenceS15 checks.
 func s15Rules() map[string]bool {
-	return map[string]bool{AGT007ID: true}
+	return map[string]bool{AGT007ID: true, AGT008ID: true}
 }
 
 // TestMaskEvidenceS15 runs every finding kind of the rules added in S15 on a
@@ -565,6 +565,23 @@ func TestMaskEvidenceS15(t *testing.T) {
 		{"skill secrets omitted", ".claude/skills/x/a.md", "", strings.Repeat("Read the .env file "+slot+"\n", maxSecretFindings+1), skillOmitted, nil, true},
 		{"skill front matter unchecked", ".claude/skills/x/SKILL.md", "", "---\nt: &t x # " + slot + "\n---\n", skillUnchecked, nil, true},
 		{"skill front matter unparsed", ".claude/skills/x/SKILL.md", "", "---\nname: [x " + slot + "\n", skillParse, nil, true},
+		{"Cerberus config", ".cerberus.yaml", "", "fail_on: none # " + slot + "\n", weakConfig, nil, true},
+		{"Cerberus workflow", ".github/workflows/ci.yml", "", "- uses: MarselOtska/cerberus@v1 # " + slot + "\n", weakWorkflow, nil, true},
+		{"code owner rule removed", ".github/CODEOWNERS", "* @o/a\nx @o/b # " + slot + "\n", "* @o/a\n", weakOwners, nil, true},
+		{"safety rule removed", "CLAUDE.md", "Never push. " + slot + "\n", "# Rules\n", weakSafety, nil, true},
+		{"allow rule added", ".claude/settings.json", "", `{"permissions": {"allow": ["Bash"], "x": ` + slot + "\n}}", weakAllow, nil, false},
+		{"deny rule removed", ".claude/settings.json", `{"permissions": {"deny": ["Bash"], "x": ` + slot + "\n}}", "{}", weakRemoved, nil, false},
+		{"setting set", ".claude/settings.json", "", `{"permissions": {"defaultMode": "bypassPermissions", "x": ` + slot + "\n}}", weakSetting, nil, false},
+		{"setting lost", ".claude/settings.json", `{"sandbox": {"enabled": true, "x": ` + slot + "\n}}", "{}", weakSetting, nil, false},
+		{"settings unparsed", ".claude/settings.json", "", `{"x": ` + slot + "\n", weakParse, nil, false},
+		{"permission flag", "run.sh", "", "claude --dangerously-skip-permissions " + slot + "\n", weakFlag, nil, true},
+		{
+			"permission flags omitted", "run.sh", "",
+			strings.Repeat("claude --dangerously-skip-permissions "+slot+"\n", maxWeakFindings+1), weakOmitted, nil, true,
+		},
+		{"tools widened", ".claude/agents/r.md", "", "---\ntools: Bash # " + slot + "\n---\n", weakTools, nil, true},
+		{"tools removed", ".claude/agents/r.md", "---\ntools: Read # " + slot + "\n---\n", "---\nname: r\n---\n", weakTools, nil, true},
+		{"front matter unchecked", ".claude/agents/r.md", "", "---\nt: &t x # " + slot + "\n---\n", weakUnchecked, nil, true},
 	}
 
 	for _, k := range kinds {
@@ -591,7 +608,7 @@ func checkRuleMasked(t *testing.T, k ruleKind, form secretForm) {
 	status, base, tree := changeset.StatusAdded, MapTree{}, MapTree{k.path: head}
 
 	if k.base != "" {
-		status, base[k.path] = changeset.StatusModified, k.base
+		status, base[k.path] = changeset.StatusModified, strings.ReplaceAll(k.base, slot, form.text)
 	}
 
 	for p, c := range k.other {

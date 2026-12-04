@@ -59,3 +59,7 @@ func AGT007(f changeset.File, base, head Tree, diff changeset.Diff) []review.Fin
 func ToolEntries(values []string) []string { return toolEntries(values) }
 
 func UnrestrictedShell(entry string) bool { return unrestrictedShell(entry) }
+
+func AGT008(f changeset.File, base, head Tree) []review.Finding {
+	return agt008(f, addedLines(f), base, head)
+}

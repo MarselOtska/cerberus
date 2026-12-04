@@ -189,3 +189,53 @@ func FuzzAGT007(f *testing.F) {
 		}
 	})
 }
+
+// FuzzAGT008 checks that AGT-008 never panics, that a finding with a line
+// cites that head line, and that one without a line quotes only base lines.
+func FuzzAGT008(f *testing.F) {
+	for _, seed := range [][2]string{
+		{`{"permissions": {"deny": ["Read(.env)"]}, "sandbox": {"enabled": true}}`, `{"permissions": {"allow": ["Bash"], "defaultMode": "bypassPermissions"}}`},
+		{"# Rules\nNever push.\nDo not read .env.\n", "# Rules\nNever push.\n"},
+		{"---\ntools: Read\n---\n", "---\ntools: [Read, Bash]\n---\n"},
+		{"* @o/a\nx @o/b\n", "* @o/a\n"},
+		{"", "{"},
+		{`{"autoAccept": false, "tools": {"exclude": ["a"]}}`, `{"autoAccept": true}`},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts, baseParts := strings.Split(head, "\n"), strings.Split(base, "\n")
+
+		for _, p := range []string{".claude/settings.json", ".gemini/settings.json", "CLAUDE.md", ".claude/agents/r.md", ".github/CODEOWNERS"} {
+			file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+
+			for _, fd := range rules.AGT008(file, rules.MapTree{p: base}, rules.MapTree{p: head}) {
+				if fd.Line > 0 {
+					checkCited(t, fd, p, parts)
+
+					continue
+				}
+
+				checkQuotes(t, fd, baseParts)
+			}
+		}
+	})
+}
+
+// checkQuotes fails unless every evidence line is a line of the file, or a
+// line masked to hide a secret.
+func checkQuotes(t *testing.T, f review.Finding, lines []string) {
+	t.Helper()
+
+	have := map[string]bool{}
+	for _, l := range lines {
+		have[l] = true
+	}
+
+	for _, e := range strings.Split(f.Evidence.Raw(), "\n") {
+		if e != "" && !have[e] && !strings.Contains(e, review.Redacted) {
+			t.Fatalf("evidence line is not a line of the file")
+		}
+	}
+}
