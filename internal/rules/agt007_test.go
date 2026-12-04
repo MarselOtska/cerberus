@@ -19,7 +19,7 @@ const (
 	msgSkillOmitted   = "Skill: more than 50 lines read secrets; the rest of the file is not reported"
 	msgSkillParse     = "Skill: front matter could not be parsed"
 	msgSkillUnchecked = "Skill: front matter uses a form this rule does not read (anchor, alias, merge key, tag, " +
-		"or more than 500 lines), so its tools could not be checked"
+		"nesting deeper than 64 levels, or more than 500 lines or 64 KiB), so its tools could not be checked"
 )
 
 // newFileDiff is the diff that adds p with content, every line added.

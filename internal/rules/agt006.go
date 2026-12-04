@@ -24,7 +24,8 @@ const (
 	hookOmitted = "Hook script: more than 50 lines run network or shell commands; " +
 		"the rest of the file is not reported"
 	hookUnchecked = "Hook configuration: the file uses a form this rule does not read " +
-		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, a top-level key " +
+		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, nesting deeper than 64 levels, " +
+		"a top-level key " +
 		"that is not a git hook such as templates, rc, source_dir, lefthook, extends or remotes, " +
 		"or too many hooks), so its hooks could not be fully checked"
 )

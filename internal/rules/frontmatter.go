@@ -4,11 +4,12 @@ import (
 	"strings"
 )
 
-// maxFrontLines and maxFrontNodes cap the front matter of a markdown file:
-// a skill or agent file opens with a few lines of YAML. Past either cap the
-// front matter is unchecked.
+// maxFrontLines, maxFrontBytes and maxFrontNodes cap the front matter of a
+// markdown file: a skill or agent file opens with a few lines of YAML. Past
+// any cap the front matter is unchecked.
 const (
 	maxFrontLines = 500
+	maxFrontBytes = 64 << 10
 	maxFrontNodes = 2_000
 )
 
@@ -16,8 +17,8 @@ const (
 // line of "---" and the next line of "---" or "...". read is readOK with
 // doc the block's root when there is no block or it parses; readUnparsed
 // when the block is not closed or does not parse; readUnchecked, with form
-// the index of the line, when it uses a form readYAML does not model or is
-// longer than maxFrontLines.
+// the index of the line, when it uses a form readYAML does not model, and
+// with form 0 when it is longer than maxFrontLines or maxFrontBytes.
 type frontMatter struct {
 	doc  ynode
 	read hookRead
@@ -32,18 +33,20 @@ func readFrontMatter(lines []textLine) frontMatter {
 		return out
 	}
 
-	end := -1
+	end, size := -1, 0
 
-	for i := 1; i < len(lines) && i <= maxFrontLines+1; i++ {
+	for i := 1; i < len(lines) && i <= maxFrontLines+1 && size <= maxFrontBytes; i++ {
 		if f := fenceLine(lines[i].Text.Raw(), false); f == "---" || f == "..." {
 			end = i
 
 			break
 		}
+
+		size += lines[i].Text.Len() + 1
 	}
 
 	switch {
-	case end < 0 && len(lines) > maxFrontLines+1:
+	case size > maxFrontBytes, end < 0 && len(lines) > maxFrontLines+1:
 		out.read, out.form = readUnchecked, 0
 
 		return out

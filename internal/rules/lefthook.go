@@ -1,13 +1,14 @@
 package rules
 
 import (
+	"errors"
 	"strconv"
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 
 	"github.com/MarselOtska/cerberus/internal/review"
+	"github.com/MarselOtska/cerberus/internal/yamldepth"
 )
 
 // maxYAMLBytes caps a lefthook file, as config.MaxBytes caps .cerberus.yaml.
@@ -67,7 +68,18 @@ func lefthookCommands(content review.Untrusted, lines []textLine) ([]hookCmd, ho
 		return nil, readUnparsed, -1
 	}
 
-	file, err := parser.ParseBytes([]byte(content.Raw()), 0)
+	file, err := yamldepth.Parse([]byte(content.Raw()))
+
+	var deep *yamldepth.TooDeepError
+	if errors.As(err, &deep) {
+		form := deep.Line - 1
+		if form >= len(lines) {
+			form = -1
+		}
+
+		return nil, readUnchecked, form
+	}
+
 	if err != nil {
 		return nil, readUnparsed, -1
 	}

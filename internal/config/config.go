@@ -8,11 +8,11 @@ import (
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
 	"github.com/goccy/go-yaml/token"
 
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/suppress"
+	"github.com/MarselOtska/cerberus/internal/yamldepth"
 )
 
 // MaxBytes caps the file before it is parsed. v1 needs a few dozen bytes; the
@@ -74,6 +74,9 @@ var (
 	ErrTooLarge = errors.New("config is larger than 64 KiB")
 	// ErrSyntax means the file is not valid YAML.
 	ErrSyntax = errors.New("invalid YAML")
+	// ErrTooDeep means the file nests deeper than yamldepth.MaxDepth levels,
+	// past which goccy's parser allocates memory quadratic in the depth.
+	ErrTooDeep = errors.New("config nests too deep")
 	// ErrDocuments means the file holds more than one YAML document.
 	ErrDocuments = errors.New("config must be one YAML document")
 	// ErrAnchor means the file uses an anchor or an alias. They are refused
@@ -192,7 +195,13 @@ func parse(data []byte) (Config, error) {
 
 	// Duplicate keys are allowed through the parser so that Parse reports them
 	// itself, with a line and without the parser's quote of the source.
-	file, err := parser.ParseBytes(data, 0, parser.AllowDuplicateMapKey())
+	file, err := yamldepth.Parse(data, yamldepth.AllowDuplicateMapKey())
+
+	var deep *yamldepth.TooDeepError
+	if errors.As(err, &deep) {
+		return Config{}, fmt.Errorf("line %d: %w", deep.Line, ErrTooDeep)
+	}
+
 	if err != nil {
 		return Config{}, syntaxError(err)
 	}

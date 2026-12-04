@@ -21,7 +21,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`, `docs/zero-egress.md`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/yamldepth/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`, `docs/zero-egress.md`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -31,6 +31,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/gitrepo/` | Local repository reads through the git binary: diff, commits, trees by object ID |
 | `internal/classify/` | Classify changed files (agent instructions, workflows, manifests) |
 | `internal/rules/` | Deterministic rules AGT-001..008, WF-AI and DEP-001; also parses MCP configuration (AGT-005, `jsonc.go`, `jsonspan.go`), hook files (AGT-006), YAML front matter and workflows (`yamltree.go`, `frontmatter.go`) and npm and pnpm lockfiles (DEP-001), so no separate `internal/mcp/` is planned; `doc/` holds one page per rule for `cerberus explain` (exists) |
+| `internal/yamldepth/` | goccy YAML parse behind a linear check of nesting depth, which goccy's parser pays for quadratically; every YAML parse in `internal/rules` and `internal/config` goes through it (exists) |
 | `internal/imagetext/` | Text from PNG and JPEG metadata (tEXt, zTXt, iTXt, EXIF, XMP, comments); pure and fuzzed |
 | `internal/render/` | Terminal output of findings, with T10 escaping of every string |
 | `internal/scanners/` | Wrappers for zizmor, actionlint, gitleaks and osv-scanner; reports only what the change adds and masks every secret gitleaks finds |

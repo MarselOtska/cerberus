@@ -15,7 +15,8 @@ const (
 	msgWFDefault = "AI agent step runs on an event an outside user can trigger, with the default token, " +
 		"which may have write access"
 	msgWFParse     = "Workflow: file could not be parsed, so its AI agent steps could not be checked"
-	msgWFUnchecked = "Workflow: the file uses a form this rule does not read (anchor, alias, merge key, tag) " +
+	msgWFUnchecked = "Workflow: the file uses a form this rule does not read (anchor, alias, merge key, tag, " +
+		"nesting deeper than 64 levels) " +
 		"or is too large, so its AI agent steps could not be checked"
 	msgWFOmitted = "Workflow: more than 50 AI agent steps run on events an outside user can trigger; " +
 		"the rest of the file is not reported"

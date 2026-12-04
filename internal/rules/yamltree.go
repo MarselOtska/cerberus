@@ -1,8 +1,11 @@
 package rules
 
 import (
+	"errors"
+
 	"github.com/goccy/go-yaml/ast"
-	"github.com/goccy/go-yaml/parser"
+
+	"github.com/MarselOtska/cerberus/internal/yamldepth"
 )
 
 // ykind is the kind of a ynode.
@@ -73,12 +76,21 @@ type yamlReader struct {
 // YAML document. It is unparsed when src does not parse or holds more than
 // one document, and unchecked, with the index of the first such line, when
 // it uses a form the reader does not model or has more than maxNodes nodes.
-// Each node is visited once, and an alias is never followed, so the cost is
-// linear in src.
+// Nesting deeper than yamldepth.MaxDepth is unchecked at the line where it
+// goes past the cap, before the parser runs: goccy's parser allocates memory
+// quadratic in the depth of nested flow collections. Past that check each
+// node is visited once and an alias is never followed, so the cost is linear
+// in src.
 func readYAML(src []byte, offset, maxNodes int) (ynode, hookRead, int) {
 	none := ynode{kind: yNull, text: "", items: nil, keys: nil, vals: nil, at: -1}
 
-	file, err := parser.ParseBytes(src, 0)
+	file, err := yamldepth.Parse(src)
+
+	var deep *yamldepth.TooDeepError
+	if errors.As(err, &deep) {
+		return none, readUnchecked, offset + deep.Line - 1
+	}
+
 	if err != nil || len(file.Docs) > 1 {
 		return none, readUnparsed, -1
 	}

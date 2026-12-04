@@ -1,0 +1,44 @@
+package yamldepth_test
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/goccy/go-yaml/parser"
+
+	"github.com/MarselOtska/cerberus/internal/yamldepth"
+)
+
+// FuzzParse checks that Parse agrees with goccy's ParseBytes on every input
+// it does not refuse as too deep, and that it refuses only input nested
+// deeper than MaxDepth, which needs at least MaxDepth+1 bytes.
+func FuzzParse(f *testing.F) {
+	for _, s := range []string{
+		"a: 1\n", "x: [[1], {a: [2]}]\n", "- - - x\n", "a:\n  b:\n    - c\n", "x: \"[[[\" # ]]]\n",
+		"x: |\n  [[[\n", "a: [\n", "%YAML 1.2\n---\na: 1\n", "a: &x 1\nb: *x\n",
+	} {
+		f.Add([]byte(s))
+	}
+
+	f.Fuzz(func(t *testing.T, src []byte) {
+		file, err := yamldepth.Parse(src)
+
+		var deep *yamldepth.TooDeepError
+		if errors.As(err, &deep) {
+			if file != nil || deep.Line < 1 || len(src) <= yamldepth.MaxDepth {
+				t.Fatalf("too deep at line %d with %d bytes, file %v", deep.Line, len(src), file != nil)
+			}
+
+			return
+		}
+
+		want, wantErr := parser.ParseBytes(src, 0)
+		if (err == nil) != (wantErr == nil) || (file == nil) != (want == nil) {
+			t.Fatalf("Parse err %v, ParseBytes err %v", err, wantErr)
+		}
+
+		if err == nil && len(file.Docs) != len(want.Docs) {
+			t.Fatalf("Parse gave %d documents, ParseBytes %d", len(file.Docs), len(want.Docs))
+		}
+	})
+}
