@@ -1,0 +1,32 @@
+# cerberus explain prints a rule's page from the binary, lists the rule IDs
+# when given none, and exits 2 on an ID it does not know.
+
+exits 0 cerberus explain
+stdout '^AGT-001  stable$'
+stdout '^AGT-008  experimental$'
+stdout '^WF-AI    experimental$'
+stdout '^DEP-001  experimental$'
+! stderr .
+
+exits 0 cerberus explain AGT-008
+stdout '^id: AGT-008$'
+stdout '^stage: experimental$'
+stdout '^# AGT-008: weakened agent or Cerberus configuration$'
+! stderr .
+
+exits 0 cerberus explain AGT-001
+stdout '^stage: stable$'
+
+exits 2 cerberus explain AGT-999
+! stdout .
+stderr '^cerberus: explain: unknown rule ID; run cerberus explain for the list$'
+
+exits 2 cerberus explain agt-001
+stderr '^cerberus: explain: unknown rule ID'
+
+exits 2 cerberus explain AGT-001 AGT-002
+! stdout .
+stderr '^usage:'
+
+exits 0 cerberus help
+stdout '^  cerberus explain \[RULE-ID\]$'

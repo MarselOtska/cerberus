@@ -198,27 +198,26 @@ func TestDecodeTraceSuppressions(t *testing.T) {
 func TestSuppressRuleIDs(t *testing.T) {
 	t.Parallel()
 
-	agt := map[string]bool{
-		rules.AGT001ID: true, rules.AGT002ID: true, rules.AGT003ID: true,
-		rules.AGT004ID: true, rules.AGT005ID: true, rules.AGT006ID: true,
+	agt := map[string]bool{}
+	for _, id := range rules.IDs() {
+		agt[id] = true
 	}
 
-	ids := []string{
-		rules.AGT001ID, rules.AGT002ID, rules.AGT003ID, rules.AGT004ID, rules.AGT005ID, rules.AGT006ID, "AGT-999", "AGT-01", "AGT-0001",
+	ids := append(rules.IDs(), "AGT-999", "AGT-01", "AGT-0001", "DEP-999", "DEP-01", "WF-AI2", "wf-ai", "WF-",
 		"deps/no-lockfile", "deps/unsupported", "deps/other",
-		"osv/GHSA-abcd-1234", "osv/" + strings.Repeat("A", 64), "osv/" + strings.Repeat("A", 65), "osv/a_b",
+		"osv/GHSA-abcd-1234", "osv/"+strings.Repeat("A", 64), "osv/"+strings.Repeat("A", 65), "osv/a_b",
 		"zizmor/unpinned-uses", "actionlint/expression", "gitleaks/aws-access-token",
-		"zizmor/" + strings.Repeat("a", 64), "zizmor/" + strings.Repeat("a", 65), "zizmor/A", "zizmor/",
-		"actionlint/" + strings.Repeat("a", 64), "gitleaks/a.b", "model/x", "other/x", "",
-	}
+		"zizmor/"+strings.Repeat("a", 64), "zizmor/"+strings.Repeat("a", 65), "zizmor/A", "zizmor/",
+		"actionlint/"+strings.Repeat("a", 64), "gitleaks/a.b", "model/x", "other/x", "",
+	)
 
 	for _, id := range ids {
 		emitted := agt[id] || scanners.ValidRuleID(id)
 		accepted := suppress.ValidRule(id) == nil
 
-		// AGT-999 is a shape no rule emits yet; ValidRule accepts any
-		// AGT-NNN so a new rule needs no change here.
-		if strings.HasPrefix(id, "AGT-") && len(id) == len("AGT-000") && accepted {
+		// AGT-999 and DEP-999 are shapes no rule emits yet; ValidRule
+		// accepts any AGT-NNN and DEP-NNN so a new rule needs no change here.
+		if (strings.HasPrefix(id, "AGT-") || strings.HasPrefix(id, "DEP-")) && len(id) == len("AGT-000") && accepted {
 			continue
 		}
 

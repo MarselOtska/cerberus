@@ -31,6 +31,13 @@ func TestValidRule(t *testing.T) {
 	}{
 		{"AGT-001", nil},
 		{"AGT-006", nil},
+		{"AGT-008", nil},
+		{"WF-AI", nil},
+		{"DEP-001", nil},
+		{"wf-ai", suppress.ErrRule},
+		{"WF-AI2", suppress.ErrRule},
+		{"DEP-1", suppress.ErrRule},
+		{"DEP-0001", suppress.ErrRule},
 		{"deps/no-lockfile", nil},
 		{"deps/unsupported", nil},
 		{"osv/GHSA-abcd-1234", nil},
