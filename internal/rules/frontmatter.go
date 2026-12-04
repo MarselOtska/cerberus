@@ -2,6 +2,8 @@ package rules
 
 import (
 	"strings"
+
+	"github.com/MarselOtska/cerberus/internal/review"
 )
 
 // maxFrontLines, maxFrontBytes and maxFrontNodes cap the front matter of a
@@ -67,6 +69,33 @@ func readFrontMatter(lines []textLine) frontMatter {
 	}
 
 	return out
+}
+
+// frontLines is the lines of content that readFrontMatter reads: the first
+// line, then lines until maxFrontLines+1 more or until they pass
+// maxFrontBytes. readFrontMatter reads them as it reads the whole file, at a
+// cost bounded by the caps plus the last line, not by the file.
+func frontLines(content review.Untrusted) []textLine {
+	s := content.Raw()
+
+	first := strings.IndexByte(s, '\n')
+	if first < 0 {
+		return splitLines(content)
+	}
+
+	end := first + 1
+	for n := 1; n <= maxFrontLines+1 && end < len(s) && end-first-1 <= maxFrontBytes; n++ {
+		i := strings.IndexByte(s[end:], '\n')
+		if i < 0 {
+			end = len(s)
+
+			break
+		}
+
+		end += i + 1
+	}
+
+	return splitLines(review.NewUntrusted(s[:end]))
 }
 
 // fenceLine is a line without its line ending and trailing spaces, and on

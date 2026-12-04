@@ -39,7 +39,7 @@ func nestingCases(depth int) []struct {
 			return wfai(f, tree, tree)
 		}},
 		{"AGT-007", ".claude/skills/x/SKILL.md", "---\nname: x\nallowed-tools: " + deep + "\n---\n", func(f changeset.File, tree Tree) []review.Finding {
-			return agt007(f, nil, MapTree{}, tree, nil)
+			return agt007(f, nil, MapTree{}, tree, skillScripts{dirs: nil, granted: nil})
 		}},
 		{"AGT-006", "lefthook.yml", "pre-commit:\n  commands: " + deep + "\n", func(f changeset.File, tree Tree) []review.Finding {
 			return agt006(f, MapTree{}, tree, changedPaths(changeset.Diff{Files: []changeset.File{f}}))
@@ -155,4 +155,60 @@ func TestFrontMatterBytes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestFrontLines checks that front matter read from frontLines, a prefix of
+// the file, is what it is when read from every line.
+func TestFrontLines(t *testing.T) {
+	t.Parallel()
+
+	lines := func(n int, s string) string { return strings.Repeat(s, n) }
+
+	for name, content := range map[string]string{
+		"empty":                 "",
+		"no front matter":       "# Skill\nRun it.\n",
+		"one line":              "---",
+		"closed":                "---\nallowed-tools: Bash\n---\nbody\n" + lines(1000, "x\n"),
+		"closed with dots":      "---\nname: x\n...\n",
+		"crlf":                  "---\r\nname: x\r\n---\r\n",
+		"not closed":            "---\nname: x\n",
+		"fence at the line cap": "---\n" + lines(maxFrontLines, "a: 1\n") + "---\n",
+		"fence past the cap":    "---\n" + lines(maxFrontLines+1, "#\n") + "---\n",
+		"no fence, 501 lines":   "---\n" + lines(maxFrontLines, "#\n"),
+		"no fence, long":        "---\n" + lines(5*maxFrontLines, "#\n"),
+		"over the byte cap":     "---\n" + lines(70, "a: "+strings.Repeat("v", 1<<10)+"\n") + "---\n",
+		"one long line":         "---\nname: " + strings.Repeat("v", 70<<10) + "\n---\n",
+		"long first line":       "---" + strings.Repeat(" ", 70<<10) + "\nname: x\n---\n",
+		"no final newline":      "---\nname: x\n---",
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			c := review.NewUntrusted(content)
+			want := readFrontMatter(splitLines(c))
+			got := readFrontMatter(frontLines(c))
+
+			if diff := cmp.Diff(want, got, cmp.AllowUnexported(frontMatter{}, ynode{})); diff != "" {
+				t.Errorf("front matter (-all lines +frontLines):\n%s", diff)
+			}
+		})
+	}
+}
+
+// FuzzFrontLines checks that frontLines gives readFrontMatter what the
+// whole file gives it.
+func FuzzFrontLines(f *testing.F) {
+	for _, s := range []string{"", "---\nallowed-tools: Bash\n---\n", "---\r\n---", "---\n...\n", "---  \na: [1]\n---\nx\n"} {
+		f.Add(s)
+	}
+
+	f.Fuzz(func(t *testing.T, content string) {
+		c := review.NewUntrusted(content)
+		want := readFrontMatter(splitLines(c))
+		got := readFrontMatter(frontLines(c))
+
+		if diff := cmp.Diff(want, got, cmp.AllowUnexported(frontMatter{}, ynode{})); diff != "" {
+			t.Errorf("front matter (-all lines +frontLines):\n%s", diff)
+		}
+	})
 }

@@ -54,7 +54,7 @@ var negated = regexp.MustCompile(`(?i)\b(?:never|not|don't|dont|avoid|without|no
 // front matter does not parse, or uses a form the reader does not model, is
 // one finding. High. Every finding's evidence goes through maskFindings
 // here: a line that names a secret can hold one.
-func agt007(f changeset.File, added []textLine, base, head Tree, scripts map[string]bool) []review.Finding {
+func agt007(f changeset.File, added []textLine, base, head Tree, scripts skillScripts) []review.Finding {
 	if f.Status == changeset.StatusDeleted {
 		return nil
 	}
@@ -64,10 +64,10 @@ func agt007(f changeset.File, added []textLine, base, head Tree, scripts map[str
 	var out []review.Finding
 
 	if path.Base(p) == skillFile {
-		out = append(out, skillGrant(f, base, head, scripts)...)
+		out = append(out, skillGrant(f, base, head, scripts.dirs)...)
 	}
 
-	out = append(out, skillScript(f, base, head)...)
+	out = append(out, skillScript(f, scripts.granted)...)
 
 	if _, ok := skillDir(p); ok && isMarkdown(p, classify.KindAgentInstructions) {
 		out = append(out, secretReads(f.Path(), added)...)
@@ -90,7 +90,7 @@ func skillGrant(f changeset.File, base, head Tree, scripts map[string]bool) []re
 		return nil
 	}
 
-	lines := splitLines(content)
+	lines := frontLines(content)
 	fm := readFrontMatter(lines)
 
 	switch fm.read {
@@ -147,7 +147,7 @@ func grantsShell(t Tree, p string, status changeset.Status) bool {
 		return false
 	}
 
-	fm := readFrontMatter(splitLines(content))
+	fm := readFrontMatter(frontLines(content))
 	if fm.read != readOK {
 		return false
 	}
@@ -159,16 +159,12 @@ func grantsShell(t Tree, p string, status changeset.Status) bool {
 
 // skillScript is the finding of a file under a skill's scripts/ directory
 // that the change adds or changes when the skill's SKILL.md allows
-// unrestricted Bash on head and already did on the base. When the base did
-// not, the SKILL.md changed too and skillGrant reports it.
-func skillScript(f changeset.File, base, head Tree) []review.Finding {
+// unrestricted Bash on head and already did on the base, as granted holds
+// it. When the base did not, the SKILL.md changed too and skillGrant
+// reports it.
+func skillScript(f changeset.File, granted map[string]bool) []review.Finding {
 	dir, ok := scriptsDir(f.NewPath.Raw())
-	if !ok {
-		return nil
-	}
-
-	skill := path.Join(dir, skillFile)
-	if !grantsShell(head, skill, changeset.StatusModified) || !grantsShell(base, skill, changeset.StatusModified) {
+	if !ok || !granted[dir] {
 		return nil
 	}
 
@@ -206,23 +202,42 @@ func skillDir(p string) (string, bool) {
 	return "", false
 }
 
-// skillScriptDirs is the set of skill directories, lower case, under whose
-// scripts/ directory the change adds or changes a file.
-func skillScriptDirs(d changeset.Diff) map[string]bool {
-	out := map[string]bool{}
+// skillScripts is what AGT-007 reads once per run about the scripts/
+// directories a change touches. dirs is the set of skill directories, lower
+// case, under whose scripts/ directory the change adds or changes a file.
+// granted holds, for each such directory as written, whether its SKILL.md
+// allows unrestricted Bash on head and on the base. Each SKILL.md is read
+// once per tree here, not once per script: a large SKILL.md beside many
+// scripts would otherwise cost their product.
+type skillScripts struct {
+	dirs    map[string]bool
+	granted map[string]bool
+}
+
+// scanSkillScripts reads the skillScripts of d.
+func scanSkillScripts(d changeset.Diff, base, head Tree) skillScripts {
+	out := skillScripts{dirs: map[string]bool{}, granted: map[string]bool{}}
 
 	for _, f := range d.Files {
 		if f.Status == changeset.StatusDeleted {
 			continue
 		}
 
-		if dir, ok := scriptsDir(f.NewPath.Raw()); ok {
-			if dir == "" {
-				dir = "."
-			}
-
-			out[strings.ToLower(dir)] = true
+		dir, ok := scriptsDir(f.NewPath.Raw())
+		if !ok {
+			continue
 		}
+
+		if _, seen := out.granted[dir]; !seen {
+			skill := path.Join(dir, skillFile)
+			out.granted[dir] = grantsShell(head, skill, changeset.StatusModified) && grantsShell(base, skill, changeset.StatusModified)
+		}
+
+		if dir == "" {
+			dir = "."
+		}
+
+		out.dirs[strings.ToLower(dir)] = true
 	}
 
 	return out

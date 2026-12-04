@@ -212,6 +212,26 @@ func TestAGT007Scale(t *testing.T) { //nolint:paralleltest // timing; a parallel
 	})
 }
 
+// TestAGT007ScriptsScale grows a SKILL.md that allows Bash on both trees
+// and the number of changed scripts beside it together: the grant must be
+// read once per skill, not once per script, so 4x both is about 4x the time.
+func TestAGT007ScriptsScale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	linear(t, "AGT-007 on the scripts of a large skill", 256, func(n int) {
+		skill := "---\nallowed-tools: Bash\n---\n" + strings.Repeat("Run the scripts.\n", n*256)
+		head, base := rules.MapTree{"s/SKILL.md": skill}, rules.MapTree{"s/SKILL.md": skill}
+
+		var files []changeset.File
+
+		for i := range n / 4 {
+			p := fmt.Sprintf("s/scripts/f%d.sh", i)
+			head[p] = "echo\n"
+			files = append(files, changeset.File{NewPath: u(p), OldPath: u(""), Status: changeset.StatusAdded})
+		}
+
+		rules.Run(rules.Input{Diff: changeset.Diff{Files: files}, Base: base, Head: head})
+	})
+}
+
 // TestAGT008Scale compares files of n and 4n lines: safety rules a change
 // removes, deny rules it removes and allow rules it adds, and added lines
 // that each carry a permission flag after the finding cap.

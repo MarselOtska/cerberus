@@ -53,7 +53,7 @@ func HookCues(cmd string) []string {
 
 // AGT007 runs AGT-007 on f with the skill script directories of diff.
 func AGT007(f changeset.File, base, head Tree, diff changeset.Diff) []review.Finding {
-	return agt007(f, addedLines(f), base, head, skillScriptDirs(diff))
+	return agt007(f, addedLines(f), base, head, scanSkillScripts(diff, base, head))
 }
 
 func ToolEntries(values []string) []string { return toolEntries(values) }

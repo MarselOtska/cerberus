@@ -38,7 +38,7 @@ func Run(in Input) []review.Finding {
 	agent := agentLines(in.Diff, in.Head)
 
 	changed := changedPaths(in.Diff)
-	scripts := skillScriptDirs(in.Diff)
+	scripts := scanSkillScripts(in.Diff, in.Base, in.Head)
 
 	var out []review.Finding
 
