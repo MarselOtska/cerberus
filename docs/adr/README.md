@@ -14,3 +14,4 @@ Each record follows the Nygard format: status, date, context, decision, conseque
 | [0008](0008-in-house-github-client.md) | An in-house GitHub client | Accepted |
 | [0009](0009-suppressions-and-owner-override.md) | Suppressions and the code owner override | Accepted |
 | [0010](0010-openai-compatible-provider.md) | An OpenAI-compatible provider | Accepted |
+| [0011](0011-agent-rules-s14.md) | Experimental agent rules AGT-004, AGT-005 and AGT-006 | Accepted |

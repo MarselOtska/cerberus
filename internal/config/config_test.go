@@ -1,6 +1,7 @@
 package config
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -157,6 +158,35 @@ func TestParse(t *testing.T) {
 		{name: "openai model with space", in: "version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n  model: \"llama 3\"\n", want: Default(), wantErr: ErrModel},
 		{name: "openai model too long", in: "version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n  model: " + strings.Repeat("a", 129) + "\n", want: Default(), wantErr: ErrModel},
 		{name: "anthropic keeps the claude check", in: "version: 1\nreason:\n  provider: anthropic\n  model: llama3.1:8b\n", want: Default(), wantErr: ErrModel},
+
+		{
+			name: "allow_remote_mcp",
+			in:   "version: 1\nrules:\n  AGT-005:\n    allow_remote_mcp:\n      - api.githubcopilot.com\n      - mcp.example.org\n      - \"10.0.0.7\"\n",
+			want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, AllowRemoteMCP: []string{"api.githubcopilot.com", "mcp.example.org", "10.0.0.7"}},
+		},
+		{name: "allow_remote_mcp empty", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: []}}\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, AllowRemoteMCP: []string{}}},
+		{name: "rules empty", in: "version: 1\nrules: {}\n", want: Default()},
+		{name: "allow_remote_mcp at the cap", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [" + hosts(MaxHosts) + "]}}\n", want: Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, AllowRemoteMCP: hostList(MaxHosts)}},
+		{name: "allow_remote_mcp over the cap", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [" + hosts(MaxHosts+1) + "]}}\n", want: Default(), wantErr: ErrAllowRemoteMCP},
+		{name: "rules scalar", in: "version: 1\nrules: AGT-005\n", want: Default(), wantErr: ErrNotMapping},
+		{name: "rule not configurable", in: "version: 1\nrules: {AGT-001: {}}\n", want: Default(), wantErr: ErrUnknownKey},
+		{name: "rule scalar", in: "version: 1\nrules: {AGT-005: x}\n", want: Default(), wantErr: ErrNotMapping},
+		{name: "rule unknown key", in: "version: 1\nrules: {AGT-005: {allow_remote: [a.example]}}\n", want: Default(), wantErr: ErrUnknownKey},
+		{name: "rule duplicate", in: "version: 1\nrules:\n  AGT-005: {}\n  AGT-005: {}\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "allow_remote_mcp duplicate key", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [], allow_remote_mcp: []}}\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "rules duplicate", in: "version: 1\nrules: {}\nrules: {}\n", want: Default(), wantErr: ErrDuplicateKey},
+		{name: "allow_remote_mcp scalar", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: a.example}}\n", want: Default(), wantErr: ErrAllowRemoteMCP},
+		{name: "allow_remote_mcp null", in: "version: 1\nrules:\n  AGT-005:\n    allow_remote_mcp:\n", want: Default(), wantErr: ErrAllowRemoteMCP},
+		{name: "host uppercase", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [MCP.example.org]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host wildcard", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [\"*.example.org\"]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host with port", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [\"mcp.example.org:443\"]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host with scheme", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [\"https://mcp.example.org\"]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host trailing dot", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [mcp.example.org.]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host leading hyphen", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [-mcp.example.org]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host empty label", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [mcp..example.org]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host label too long", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [" + strings.Repeat("a", 64) + ".example]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host number", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [1]}}\n", want: Default(), wantErr: ErrHost},
+		{name: "host listed twice", in: "version: 1\nrules: {AGT-005: {allow_remote_mcp: [a.example, a.example]}}\n", want: Default(), wantErr: ErrHost},
 	}
 
 	for _, tc := range tests {
@@ -217,6 +247,10 @@ func TestParseErrorsDoNotQuote(t *testing.T) {
 		"suppression reason":  "version: 1\nsuppressions:\n  - {rule: AGT-001, path: a, reason: \"" + planted + "\\nx\"}\n",
 		"suppression key":     "version: 1\nsuppressions:\n  - {" + planted + ": x}\n",
 		"suppression scalar":  "version: 1\nsuppressions:\n  - " + planted + "\n",
+		"rules key":           "version: 1\nrules: {" + planted + ": {}}\n",
+		"AGT-005 key":         "version: 1\nrules: {AGT-005: {" + planted + ": []}}\n",
+		"host":                "version: 1\nrules: {AGT-005: {allow_remote_mcp: [" + planted + "]}}\n",
+		"host list scalar":    "version: 1\nrules: {AGT-005: {allow_remote_mcp: " + planted + "}}\n",
 	}
 
 	for name, in := range inputs {
@@ -342,4 +376,53 @@ func repeated(n int) []suppress.Entry {
 	}
 
 	return out
+}
+
+// hosts is n distinct host names as a YAML flow list body.
+func hosts(n int) string {
+	return strings.Join(hostList(n), ", ")
+}
+
+func hostList(n int) []string {
+	out := make([]string, 0, n)
+	for i := range n {
+		out = append(out, "h"+strconv.Itoa(i)+".example")
+	}
+
+	return out
+}
+
+func TestValidHost(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		in   string
+		want bool
+	}{
+		{"api.githubcopilot.com", true},
+		{"localhost", true},
+		{"a-b.example", true},
+		{"10.0.0.7", true},
+		{strings.Repeat("a", 63) + ".example", true},
+		{strings.Repeat("a.", 126) + "a", true},
+		{strings.Repeat("a.", 126) + "ab", false}, // 254 characters
+		{"", false},
+		{"A.example", false},
+		{"*.example", false},
+		{"a.example:443", false},
+		{"https://a.example", false},
+		{"a.example.", false},
+		{".a.example", false},
+		{"a-.example", false},
+		{"a_b.example", false},
+		{"[::1]", false},
+		{"a .example", false},
+		{"\u00e9.example", false},
+	}
+
+	for _, tc := range tests {
+		if got := ValidHost(tc.in); got != tc.want {
+			t.Errorf("ValidHost(%q) = %v, want %v", tc.in, got, tc.want)
+		}
+	}
 }

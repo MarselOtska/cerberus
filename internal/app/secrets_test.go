@@ -356,7 +356,7 @@ func TestTraceWithholdsUnscanned(t *testing.T) {
 		"diff --git a/b.txt b/b.txt\nindex 1111111..2222222 100644\n--- a/b.txt\n+++ b/b.txt\n@@ -1 +1 @@\n-old\n+new\n"
 
 	tr := trace{
-		meta:    traceMeta{Format: traceFormat, Cerberus: "test", Base: sha, Head: sha, FailOn: "high", Fork: false, Suppressions: traceSuppressions(nil)},
+		meta:    traceMeta{Format: traceFormat, Cerberus: "test", Base: sha, Head: sha, FailOn: "high", Fork: false, Suppressions: traceSuppressions(nil), AllowRemoteMCP: traceAllowRemoteMCP(nil)},
 		diff:    []byte(diff),
 		commits: []changeset.Commit{{SHA: sha, Message: review.NewUntrusted("PK\x03\x04 " + secret)}},
 		reads: []traceRead{

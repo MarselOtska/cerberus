@@ -168,3 +168,76 @@ func TestRisk(t *testing.T) {
 		})
 	}
 }
+
+// D12: a rule ships experimental and only advises for one minor release.
+func TestExperimental(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		rule string
+		want bool
+	}{
+		{"AGT-001", false},
+		{"AGT-002", false},
+		{"AGT-003", false},
+		{"AGT-004", true},
+		{"AGT-005", true},
+		{"AGT-006", true},
+		{"agt-004", false},
+		{"AGT-0040", false},
+		{"", false},
+		{"model/AGT-004", false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.rule, func(t *testing.T) {
+			t.Parallel()
+
+			if got := decide.Experimental(tc.rule); got != tc.want {
+				t.Errorf("Experimental(%q) = %v, want %v", tc.rule, got, tc.want)
+			}
+		})
+	}
+}
+
+// An experimental rule's finding advises at any severity, in every entry
+// point, while a stable one next to it still fails.
+func TestDecideExperimental(t *testing.T) {
+	t.Parallel()
+
+	high := review.SeverityHigh
+	rule := func(id string, s review.Severity) review.Finding { return review.Finding{RuleID: id, Severity: s} }
+
+	cases := []struct {
+		name   string
+		det    []review.Finding
+		failOn review.Severity
+		want   decide.Outcome
+	}{
+		{"experimental high advises", []review.Finding{rule("AGT-005", high)}, high, decide.Advise},
+		{"experimental critical advises", []review.Finding{rule("AGT-006", review.SeverityCritical)}, review.SeverityLow, decide.Advise},
+		{"experimental unknown severity advises", []review.Finding{rule("AGT-004", 0)}, high, decide.Advise},
+		{"experimental in advise mode", []review.Finding{rule("AGT-004", high)}, 0, decide.Advise},
+		{"stable next to experimental fails", []review.Finding{rule("AGT-004", high), rule("AGT-001", high)}, high, decide.Fail},
+		{"stable below threshold", []review.Finding{rule("AGT-004", high), rule("AGT-001", review.SeverityLow)}, high, decide.Advise},
+		{"corrupt failOn still fails", []review.Finding{rule("AGT-004", high)}, 9, decide.Fail},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if diff := cmp.Diff(tc.want, decide.Decide(tc.det, tc.failOn)); diff != "" {
+				t.Errorf("Decide (-want +got):\n%s", diff)
+			}
+
+			if diff := cmp.Diff(tc.want, decide.WithModel(tc.det, nil, tc.failOn)); diff != "" {
+				t.Errorf("WithModel (-want +got):\n%s", diff)
+			}
+
+			if diff := cmp.Diff(tc.want, decide.WithOverrides(tc.det, nil, nil, tc.failOn)); diff != "" {
+				t.Errorf("WithOverrides (-want +got):\n%s", diff)
+			}
+		})
+	}
+}

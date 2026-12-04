@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/goccy/go-yaml/ast"
@@ -33,7 +34,14 @@ const (
 	keySuppressions = "suppressions"
 	keyRule         = "rule"
 	keyPath         = "path"
+
+	keyRules          = "rules"
+	keyAGT005         = "AGT-005"
+	keyAllowRemoteMCP = "allow_remote_mcp"
 )
+
+// MaxHosts bounds rules.AGT-005.allow_remote_mcp.
+const MaxHosts = 100
 
 // DefaultModel is the model Reason asks when the file names none.
 const DefaultModel = "claude-opus-5-5"
@@ -107,6 +115,12 @@ var (
 	// them is not a plain string. A bad value wraps suppress.ErrRule,
 	// suppress.ErrPath or suppress.ErrReason instead.
 	ErrSuppression = errors.New("needs rule, path and reason, each a string")
+	// ErrAllowRemoteMCP means rules.AGT-005.allow_remote_mcp is not a list,
+	// or holds more than MaxHosts entries.
+	ErrAllowRemoteMCP = errors.New("must be a list of at most 100 host names")
+	// ErrHost means an entry of allow_remote_mcp is not a host name ValidHost
+	// accepts, or is listed twice.
+	ErrHost = errors.New("must be a lowercase host name without scheme, port, wildcard or trailing dot, listed once")
 )
 
 // Config is the parsed .cerberus.yaml.
@@ -126,11 +140,15 @@ type Config struct {
 	// Suppressions are the entries of suppressions, in file order, each
 	// reason trimmed. They come from the base branch only (ADR 0004, 0009).
 	Suppressions []suppress.Entry
+	// AllowRemoteMCP is rules.AGT-005.allow_remote_mcp: the hosts a remote
+	// MCP server may be on without an AGT-005 finding, matched exactly. It
+	// comes from the base branch only (ADR 0004, 0011).
+	AllowRemoteMCP []string
 }
 
 // Default is the config of a repository without .cerberus.yaml.
 func Default() Config {
-	return Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, BaseURL: "", Suppressions: nil}
+	return Config{FailOn: review.SeverityHigh, Model: DefaultModel, Provider: ProviderAnthropic, BaseURL: "", Suppressions: nil, AllowRemoteMCP: nil}
 }
 
 // ParseFailOn reads a severity threshold, as fail_on and --fail-on give it.
@@ -255,6 +273,10 @@ func field(cfg *Config, key string, n ast.Node) error {
 		cfg.Suppressions, err = suppressions(n)
 
 		return err
+	case keyRules:
+		cfg.AllowRemoteMCP, err = rulesSection(n)
+
+		return err
 	}
 
 	if err != nil {
@@ -267,7 +289,7 @@ func field(cfg *Config, key string, n ast.Node) error {
 // topKey reports whether k is a top-level key of schema v1.
 func topKey(k string) bool {
 	switch k {
-	case keyVersion, keyFailOn, keyReason, keySuppressions:
+	case keyVersion, keyFailOn, keyReason, keySuppressions, keyRules:
 		return true
 	default:
 		return false
@@ -350,6 +372,126 @@ var validators = map[string]func(string) error{
 	keyRule:   suppress.ValidRule,
 	keyPath:   suppress.ValidPath,
 	keyReason: suppress.ValidReason,
+}
+
+// rulesSection reads the rules mapping. AGT-005 is the only rule with
+// settings, and allow_remote_mcp its only key. It returns the allowlist, nil
+// when the file does not set it.
+func rulesSection(n ast.Node) ([]string, error) {
+	pairs, err := sectionPairs(n, keyRules)
+	if err != nil {
+		return nil, err
+	}
+
+	var hosts []string
+
+	for i, rule := range pairs {
+		key, ok := rule.Key.(*ast.StringNode)
+		if !ok || key.Value != keyAGT005 {
+			return nil, fmt.Errorf("line %d: %s: %w", line(rule.Key), keyRules, ErrUnknownKey)
+		}
+
+		if i > 0 {
+			return nil, fmt.Errorf("line %d: %s.%s: %w", line(rule.Key), keyRules, keyAGT005, ErrDuplicateKey)
+		}
+
+		if hosts, err = agt005Section(rule.Value); err != nil {
+			return nil, err
+		}
+	}
+
+	return hosts, nil
+}
+
+// agt005Section reads rules.AGT-005: allow_remote_mcp at most once.
+func agt005Section(n ast.Node) ([]string, error) {
+	const at = keyRules + "." + keyAGT005
+
+	pairs, err := sectionPairs(n, at)
+	if err != nil {
+		return nil, err
+	}
+
+	var hosts []string
+
+	for i, pair := range pairs {
+		key, ok := pair.Key.(*ast.StringNode)
+		if !ok || key.Value != keyAllowRemoteMCP {
+			return nil, fmt.Errorf("line %d: %s: %w", line(pair.Key), at, ErrUnknownKey)
+		}
+
+		if i > 0 {
+			return nil, fmt.Errorf("line %d: %s.%s: %w", line(pair.Key), at, keyAllowRemoteMCP, ErrDuplicateKey)
+		}
+
+		if hosts, err = allowRemoteMCP(pair.Value); err != nil {
+			return nil, err
+		}
+	}
+
+	return hosts, nil
+}
+
+// allowRemoteMCP reads the host list. An empty list is allowed; a missing
+// value is not. Errors name the entry by index, never its text.
+func allowRemoteMCP(n ast.Node) ([]string, error) {
+	const at = keyRules + "." + keyAGT005 + "." + keyAllowRemoteMCP
+
+	seq, ok := n.(*ast.SequenceNode)
+	if !ok || len(seq.Values) > MaxHosts {
+		return nil, fmt.Errorf("line %d: %s %w", line(n), at, ErrAllowRemoteMCP)
+	}
+
+	hosts := make([]string, 0, len(seq.Values))
+
+	for i, item := range seq.Values {
+		v, ok := item.(*ast.StringNode)
+		if !ok || !ValidHost(v.Value) || slices.Contains(hosts, v.Value) {
+			return nil, fmt.Errorf("line %d: %s[%d] %w", line(item), at, i, ErrHost)
+		}
+
+		hosts = append(hosts, v.Value)
+	}
+
+	return hosts, nil
+}
+
+// sectionPairs is the pairs of a mapping value, which the parser gives as a
+// single pair when the mapping holds one key. at names the section in errors.
+func sectionPairs(n ast.Node, at string) ([]*ast.MappingValueNode, error) {
+	switch m := n.(type) {
+	case *ast.MappingNode:
+		return m.Values, nil
+	case *ast.MappingValueNode:
+		return []*ast.MappingValueNode{m}, nil
+	default:
+		return nil, fmt.Errorf("line %d: %s %w", line(n), at, ErrNotMapping)
+	}
+}
+
+// ValidHost reports whether s is a host name allow_remote_mcp can hold:
+// dot-separated labels of lowercase letters, digits and inner hyphens, each
+// 1 to 63 characters, 253 in all. There is no scheme, port, wildcard or
+// trailing dot, so a match against a URL's lowercased host is exact.
+// decodeTrace runs it again on the trace.
+func ValidHost(s string) bool {
+	if s == "" || len(s) > 253 {
+		return false
+	}
+
+	for label := range strings.SplitSeq(s, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+
+		for _, c := range []byte(label) {
+			if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' {
+				return false
+			}
+		}
+	}
+
+	return true
 }
 
 // version accepts the plain integer 1 and nothing else: not "1", 0x1 or 1.0.

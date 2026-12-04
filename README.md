@@ -106,6 +106,25 @@ An inline comment counts only when the pull request added neither the comment li
 
 What a reader sees: the summary comment lists each suppressed finding with its rule, place, whether config or an inline comment suppressed it, and the reason. The check run and the terminal show the count only. In SARIF, suppressed results carry a `suppressions` entry, so Code Scanning can show them as suppressed rather than open.
 
+## Experimental rules
+
+AGT-004 (instruction-like text aimed at an agent or reviewer), AGT-005 (MCP server configuration) and AGT-006 (hooks that run network or shell commands) are experimental: their findings are shown with "(experimental rule: advises only, never fails)" and never fail a change, whatever their severity and `fail_on` (ADR 0011).
+
+AGT-005 reports a remote MCP server whose host is not on an allowlist. The allowlist is read from the base branch's `.cerberus.yaml` only, so a pull request cannot allow its own server:
+
+```yaml
+rules:
+  AGT-005:
+    allow_remote_mcp:
+      - api.githubcopilot.com
+```
+
+Each entry is a lowercase host name, matched exactly: no scheme, port, wildcard or trailing dot, each listed once, at most 100. A listed host is allowed over `https` only; plain `http` to it is still reported.
+
+AGT-005 also reports, in Claude settings, `enableAllProjectMcpServers: true` and each server name `enabledMcpjsonServers` adds, since Claude Code starts those servers without a prompt. A file with more than 256 servers, or more than 256 `enabledMcpjsonServers` names, is reported as unchecked. A secret-looking value in a URL query parameter named like a key, token, secret or password (the name read percent-decoded), and a password in a URL's userinfo (`https://user:pw@host`), count as literal secrets. An unpinned launch is also found behind `env`, `nice`, `nohup`, `timeout`, `sudo` and `stdbuf`. Each finding quotes one line, with every literal secret on it replaced by `[REDACTED]`; a JSON string that holds a secret and is written with escapes (`\/`, `\u0040`) is replaced whole.
+
+The phrase list of AGT-004 and the command cues of AGT-006 are heuristics. AGT-004 reads whole added lines, test fixtures and string literals included. A base64 `data:` URI payload is decoded like any other run, and an SVG payload whose root element is `<svg` is decoded, up to 64 KiB, and its markup and its text are read for the phrases: the text twice, once with tags read as spaces and once with tags removed, with comments dropped and character entities decoded, so an icon with no text gives no finding. Unicode spaces such as NBSP are read as spaces between phrase words. AGT-006 reports a hook file it cannot read in full (a symbolic link, a TOML lefthook file, YAML tags, aliases or merge keys, a top-level lefthook key that is neither a git hook nor an inert setting such as `templates`, `rc`, `source_dir`, `extends` or `remotes`, or more than 256 commands) as one unchecked finding on the line of the first such form, and reads a hook script renamed or copied in from another path as wholly new. Scripts under `.husky/`, `.lefthook/<hook>/` and `.lefthook-local/<hook>/` are read line by line, with at most 50 findings per script and one more for the rest; a lefthook `scripts:` entry or job `script:` whose file is not in the change is reported as unchecked.
+
 ## Code owner approvals
 
 When a code owner approves the pull request's head commit, a failing finding on a path they own no longer fails the change. It stays shown, marked "Approved by code owner @login at" and the short commit, and the result is advise instead of fail.

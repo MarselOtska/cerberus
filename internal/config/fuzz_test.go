@@ -27,6 +27,10 @@ func FuzzParse(f *testing.F) {
 		"version: 1\nreason:\n  provider: openai\n  base_url: http://localhost:11434/v1\n  model: llama3.1:8b\n",
 		"version: 1\nreason: {provider: openai, base_url: \"https://api.openai.com/v1\", model: gpt-5}\n",
 		"version: 1\nreason: {provider: anthropic, model: claude-a}\n", "version: 1\nreason: {base_url: \"http://[::1]/\"}\n",
+		"version: 1\nrules:\n  AGT-005:\n    allow_remote_mcp:\n      - api.githubcopilot.com\n",
+		"version: 1\nrules: {AGT-005: {allow_remote_mcp: [a.example, b-1.example, 10.0.0.7]}}\n",
+		"version: 1\nrules: {AGT-005: {allow_remote_mcp: []}}\n", "version: 1\nrules: {}\n",
+		"version: 1\nrules: {AGT-005: {allow_remote_mcp: [\"*.a.example\", A.example, \"a.example:1\"]}}\n",
 	} {
 		f.Add([]byte(seed))
 	}
@@ -51,7 +55,7 @@ func FuzzParse(f *testing.F) {
 		}
 
 		name, ok := names[cfg.FailOn]
-		if !ok || !validReason(cfg) || suppress.Validate(cfg.Suppressions) != nil {
+		if !ok || !validReason(cfg) || suppress.Validate(cfg.Suppressions) != nil || !validHosts(cfg.AllowRemoteMCP) {
 			t.Fatalf("Parse() = %+v, not a threshold, a model and suppressions the file can set", cfg)
 		}
 
@@ -85,7 +89,37 @@ func render(failOn string, cfg Config) string {
 			"\n    reason: " + strconv.Quote(e.Reason) + "\n")
 	}
 
+	if cfg.AllowRemoteMCP != nil {
+		b.WriteString("rules:\n  AGT-005:\n    allow_remote_mcp: [")
+
+		for i, h := range cfg.AllowRemoteMCP {
+			if i > 0 {
+				b.WriteString(", ")
+			}
+
+			b.WriteString(strconv.Quote(h))
+		}
+
+		b.WriteString("]\n")
+	}
+
 	return b.String()
+}
+
+// validHosts reports whether hosts is a list allow_remote_mcp can set: at
+// most MaxHosts distinct names that ValidHost accepts.
+func validHosts(hosts []string) bool {
+	seen := map[string]bool{}
+
+	for _, h := range hosts {
+		if !ValidHost(h) || seen[h] {
+			return false
+		}
+
+		seen[h] = true
+	}
+
+	return len(hosts) <= MaxHosts
 }
 
 // validReason reports whether cfg's reason settings are ones the file can
@@ -122,7 +156,7 @@ func isSentinel(err error) bool {
 	for _, s := range []error{
 		ErrTooLarge, ErrSyntax, ErrDocuments, ErrAnchor, ErrTag, ErrNotMapping,
 		ErrUnknownKey, ErrDuplicateKey, ErrMissingVersion, ErrVersion, ErrFailOn, ErrModel, ErrProvider, ErrBaseURL, ErrEndpoint,
-		ErrSuppressions, ErrSuppression, suppress.ErrRule, suppress.ErrPath, suppress.ErrReason,
+		ErrSuppressions, ErrSuppression, ErrAllowRemoteMCP, ErrHost, suppress.ErrRule, suppress.ErrPath, suppress.ErrReason,
 	} {
 		if errors.Is(err, s) {
 			return true

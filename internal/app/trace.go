@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/review"
@@ -74,6 +75,10 @@ type (
 		// refused rather than read as none; a trace of S12 lacks it, and an
 		// S12 decoder refuses this key, so the format number stays.
 		Suppressions *[]traceSuppression `json:"suppressions"`
+		// AllowRemoteMCP is the base config's rules.AGT-005.allow_remote_mcp,
+		// required like Suppressions. Each host is ASCII that
+		// config.ValidHost accepts, so it is written as it is.
+		AllowRemoteMCP *[]string `json:"allow_remote_mcp"`
 	}
 
 	// traceSuppression is a suppress.Entry. The rule is one of a fixed set
@@ -518,4 +523,32 @@ func decodeSuppressions(raw *[]traceSuppression) ([]suppress.Entry, error) {
 	}
 
 	return entries, nil
+}
+
+// traceAllowRemoteMCP encodes the config's allowlist for meta.json. None is
+// an empty list, never null, which replay refuses.
+func traceAllowRemoteMCP(hosts []string) *[]string {
+	out := make([]string, 0, len(hosts))
+	out = append(out, hosts...)
+
+	return &out
+}
+
+// decodeAllowRemoteMCP reads it back and holds it to the config's checks:
+// at most config.MaxHosts distinct hosts that config.ValidHost accepts (T4).
+func decodeAllowRemoteMCP(raw *[]string) ([]string, error) {
+	if raw == nil || len(*raw) > config.MaxHosts {
+		return nil, ErrTraceMalformed
+	}
+
+	hosts := make([]string, 0, len(*raw))
+	for _, h := range *raw {
+		if !config.ValidHost(h) || slices.Contains(hosts, h) {
+			return nil, ErrTraceMalformed
+		}
+
+		hosts = append(hosts, h)
+	}
+
+	return hosts, nil
 }
