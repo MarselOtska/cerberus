@@ -1,0 +1,16 @@
+# Fake values in test fixtures in git history. Each line is a gitleaks fingerprint
+# (commit:file:rule:line); every one was checked by hand to be a test value.
+
+# internal/pack/pack_test.go at 64974e5: a made-up AWS key id (AKIA then ABCD...) in a masking test.
+64974e5a2545c812fe8f4eb79575b7669d07c395:internal/pack/pack_test.go:aws-access-token:254
+64974e5a2545c812fe8f4eb79575b7669d07c395:internal/pack/pack_test.go:aws-access-token:256
+64974e5a2545c812fe8f4eb79575b7669d07c395:internal/pack/pack_test.go:aws-access-token:257
+64974e5a2545c812fe8f4eb79575b7669d07c395:internal/pack/pack_test.go:aws-access-token:260
+64974e5a2545c812fe8f4eb79575b7669d07c395:internal/pack/pack_test.go:aws-access-token:262
+64974e5a2545c812fe8f4eb79575b7669d07c395:internal/pack/pack_test.go:aws-access-token:265
+
+# internal/rules/run_test.go at 88c2b6b: A_TOKEN and B_TOKEN in an MCP config fixture.
+88c2b6b2b790f7a53fa9f61c1d828d61465c9b92:internal/rules/run_test.go:generic-api-key:254
+
+# internal/rules/mask_internal_test.go at e750cde: a curl -u case built from a test value.
+e750cde0882c52ea26df232b1aa4eedd1a7d93d5:internal/rules/mask_internal_test.go:curl-auth-user:103

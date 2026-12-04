@@ -1,3 +1,5 @@
+> Historical planning note from before the project was renamed from Aegis to Cerberus (ADR 0002); kept for the decision ids (D1 to D17) that other documents cite. It is not maintained.
+
 # Aegis — Build Plan Addendum (section 12)
 
 Nov 16, 2026 · extends the Aegis Build Plan. Where this addendum and the plan disagree, the addendum wins.

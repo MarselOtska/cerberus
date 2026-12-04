@@ -143,6 +143,14 @@ The pipeline that would enforce it does not exist yet, so this is a goal, not a 
 
 Design goal: prompt injection in a pull request cannot suppress Cerberus's deterministic findings, cannot read its secrets, and cannot make it write anything except a finding whose quote exists verbatim in the diff. It can still make the model miss something, or report a false finding that quotes real text from the diff; the deterministic rules are the floor.
 
+## Install
+
+```sh
+go install github.com/MarselOtska/cerberus/cmd/cerberus@v0.2.0
+```
+
+This builds from source with Go 1.26 or later. Releases are not signed yet; signed binaries with provenance are planned (S19).
+
 ## Run it locally
 
 Inside a git repository, `cerberus scan` checks what the current branch adds on top of `main`. It reads committed history only, so commit the change first:
