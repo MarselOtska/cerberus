@@ -146,10 +146,10 @@ Design goal: prompt injection in a pull request cannot suppress Cerberus's deter
 ## Install
 
 ```sh
-go install github.com/MarselOtska/cerberus/cmd/cerberus@v0.2.0
+go install github.com/MarselOtska/cerberus/cmd/cerberus@latest
 ```
 
-This builds from source with Go 1.26 or later. Releases are not signed yet; signed binaries with provenance are planned (S19).
+This builds from source with Go 1.26.11 or later. Releases are not signed yet; signed binaries with provenance are planned (S19).
 
 ## Run it locally
 
