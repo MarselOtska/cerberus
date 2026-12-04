@@ -38,6 +38,7 @@ func Run(in Input) []review.Finding {
 	agent := agentLines(in.Diff, in.Head)
 
 	changed := changedPaths(in.Diff)
+	scripts := skillScriptDirs(in.Diff)
 
 	var out []review.Finding
 
@@ -53,6 +54,7 @@ func Run(in Input) []review.Finding {
 		out = append(out, agt004(path, added, markdownHead(in.Head, f))...)
 		out = append(out, agt005(f, in.Base, in.Head, in.AllowRemoteMCP)...)
 		out = append(out, agt006(f, in.Base, in.Head, changed)...)
+		out = append(out, agt007(f, added, in.Base, in.Head, scripts)...)
 	}
 
 	for _, t := range in.Text {

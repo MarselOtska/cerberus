@@ -165,3 +165,49 @@ func TestAGT006Scale(t *testing.T) {
 		rules.AGT006(modified(".claude/settings.json", changeset.StatusAdded), rules.MapTree{}, head)
 	})
 }
+
+// linear fails when run on four times the input takes more than eight times
+// as long as on the smaller one: linear is about 4x, a rescan per line or
+// per finding about 16x (T8). A ratio, unlike a wall-clock budget, holds on
+// a slow or busy runner under the race detector; each size takes its best
+// of two runs.
+func linear(t *testing.T, name string, small int, run func(n int)) {
+	t.Helper()
+
+	took := func(n int) time.Duration {
+		best := time.Duration(0)
+
+		for range 2 {
+			start := time.Now()
+			run(n)
+
+			if d := time.Since(start); best == 0 || d < best {
+				best = d
+			}
+		}
+
+		return best
+	}
+
+	a, b := took(small), took(4*small)
+	if b > 8*a+100*time.Millisecond {
+		t.Errorf("%s took %v on %d and %v on %d; linear is about 4x", name, b, 4*small, a, small)
+	}
+}
+
+// TestAGT007Scale reads skill markdown whose every line has a verb and then
+// 80 characters with no secret, the most the secret pattern reads per line,
+// and a SKILL.md with a long allowed-tools list.
+func TestAGT007Scale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	linear(t, "AGT-007 on near-miss lines", 2_000, func(n int) {
+		line := "Read " + strings.Repeat("the docs ", 9) + "\n"
+		d := parse(t, newFileDiff(".claude/skills/x/notes.md", strings.Repeat(line, n)))
+		rules.Run(rules.Input{Diff: d})
+	})
+
+	linear(t, "AGT-007 on a long allowed-tools list", 2_000, func(n int) {
+		skill := "---\nallowed-tools: " + strings.Repeat("Bash(git status:*), ", n) + "Bash\n---\nscripts/\n"
+		f := changeset.File{NewPath: u(".claude/skills/x/SKILL.md"), OldPath: u(""), Status: changeset.StatusAdded}
+		rules.AGT007(f, rules.MapTree{}, rules.MapTree{".claude/skills/x/SKILL.md": skill}, changeset.Diff{})
+	})
+}

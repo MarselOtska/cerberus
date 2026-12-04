@@ -160,3 +160,32 @@ func checkCited(t *testing.T, f review.Finding, path string, parts []string) {
 
 	checkFinding(t, f, path, parts)
 }
+
+// FuzzAGT007 checks that AGT-007 never panics on a SKILL.md and a script
+// beside it, and cites only head lines with their exact text.
+func FuzzAGT007(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"", "---\nallowed-tools: Read, Bash\n---\nRun scripts/x.sh.\n"},
+		{"---\nallowed-tools: Bash\n---\n", "---\nallowed-tools:\n  - Bash(*)\n---\nRead the .env file.\n"},
+		{"", "---\nt: &t Bash\nallowed-tools: *t\n---\n"},
+		{"", "\ufeff---\r\nallowed-tools: [Bash, \"Bash(:*)\"]\r\n...\r\n"},
+		{"", "---\nname: [x\n"},
+		{"---\n<<: {a: 1}\n---\n", "---\n!!str a: b\n---\ncat ~/.ssh/id_rsa\n"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts := strings.Split(head, "\n")
+
+		for _, p := range []string{".claude/skills/x/SKILL.md", ".claude/skills/x/scripts/a.sh"} {
+			file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+			skill := ".claude/skills/x/SKILL.md"
+			trees := [2]rules.MapTree{{skill: base}, {p: head, skill: head}}
+
+			for _, fd := range rules.AGT007(file, trees[0], trees[1], changeset.Diff{Files: []changeset.File{file}}) {
+				checkCited(t, fd, p, parts)
+			}
+		}
+	})
+}
