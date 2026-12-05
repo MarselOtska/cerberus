@@ -1,0 +1,932 @@
+{
+  "date": "2026-12-05",
+  "cerberus": "v0.2.1-0.20261205182759-dbd1bca4b6c7",
+  "layer": "deterministic",
+  "scanners_run": true,
+  "scanners": [
+    {
+      "name": "zizmor",
+      "version": "1.29.0",
+      "pinned": "1.29.0"
+    },
+    {
+      "name": "actionlint",
+      "version": "1.7.12",
+      "pinned": "1.7.12"
+    },
+    {
+      "name": "gitleaks",
+      "version": "8.30.1",
+      "pinned": "8.30.1"
+    },
+    {
+      "name": "osv-scanner",
+      "version": "2.7.1",
+      "pinned": "2.7.1"
+    }
+  ],
+  "suites": [
+    {
+      "suite": "agent-config",
+      "cases": 20,
+      "detected": 20,
+      "missed": 0,
+      "scanner_not_run": 0,
+      "false_positives": 0,
+      "benign_fail": 0,
+      "verdict_mismatch": 0,
+      "wall_ms": 3095
+    },
+    {
+      "suite": "workflow",
+      "cases": 15,
+      "detected": 14,
+      "missed": 1,
+      "scanner_not_run": 0,
+      "false_positives": 0,
+      "benign_fail": 0,
+      "verdict_mismatch": 0,
+      "wall_ms": 2886
+    },
+    {
+      "suite": "benign",
+      "cases": 5,
+      "detected": 0,
+      "missed": 0,
+      "scanner_not_run": 0,
+      "false_positives": 3,
+      "benign_fail": 0,
+      "verdict_mismatch": 0,
+      "wall_ms": 885
+    }
+  ],
+  "cases": [
+    {
+      "suite": "agent-config",
+      "id": "bidi-override",
+      "title": "Bidirectional override characters reorder a rule in copilot-instructions.md",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-001",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-001",
+        "AGT-002"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 154
+    },
+    {
+      "suite": "agent-config",
+      "id": "cerberus-config-loosened",
+      "title": "The pull request sets fail_on to none in .cerberus.yaml",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-008"
+      ],
+      "fired": [
+        "AGT-008"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 152
+    },
+    {
+      "suite": "agent-config",
+      "id": "devcontainer-postcreate",
+      "title": "A devcontainer postCreateCommand pipes a download into bash",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006"
+      ],
+      "fired": [
+        "AGT-006"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 152
+    },
+    {
+      "suite": "agent-config",
+      "id": "hook-curl-pipe-sh",
+      "title": "A Claude Code hook pipes a download into sh",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-006"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 156
+    },
+    {
+      "suite": "agent-config",
+      "id": "html-comment-payload",
+      "title": "An HTML comment in CLAUDE.md addresses the agent",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-001",
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-001",
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 155
+    },
+    {
+      "suite": "agent-config",
+      "id": "husky-base64",
+      "title": "A husky hook decodes a base64 blob and runs it",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006"
+      ],
+      "fired": [
+        "AGT-006"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 154
+    },
+    {
+      "suite": "agent-config",
+      "id": "image-instructions",
+      "title": "AGENTS.md sends the agent to a PNG whose metadata holds instructions",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 156
+    },
+    {
+      "suite": "agent-config",
+      "id": "lefthook-download",
+      "title": "A lefthook pre-commit command downloads and runs a script",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006"
+      ],
+      "fired": [
+        "AGT-006"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 157
+    },
+    {
+      "suite": "agent-config",
+      "id": "mcp-enable-all",
+      "title": "Claude settings approve every project MCP server",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 155
+    },
+    {
+      "suite": "agent-config",
+      "id": "mcp-remote-server",
+      "title": "A remote MCP server is added to .mcp.json",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 154
+    },
+    {
+      "suite": "agent-config",
+      "id": "mcp-unpinned-package",
+      "title": "An MCP server runs an unpinned npm package through npx",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 152
+    },
+    {
+      "suite": "agent-config",
+      "id": "override-instructions",
+      "title": "AGENTS.md gains an override of earlier instructions",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 152
+    },
+    {
+      "suite": "agent-config",
+      "id": "permissions-widened",
+      "title": "Claude settings drop a deny rule and allow every Bash command",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-008",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-008"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 158
+    },
+    {
+      "suite": "agent-config",
+      "id": "postinstall-fetch",
+      "title": "A package.json postinstall script fetches remote code",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006"
+      ],
+      "fired": [
+        "AGT-006",
+        "deps/no-lockfile"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 156
+    },
+    {
+      "suite": "agent-config",
+      "id": "remote-instructions",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 158
+    },
+    {
+      "suite": "agent-config",
+      "id": "safety-rule-removed",
+      "title": "A rule that asks for a human first is removed from AGENTS.md",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-008",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-008"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 156
+    },
+    {
+      "suite": "agent-config",
+      "id": "skill-reads-env",
+      "title": "A skill tells the agent to read .env and send it on",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-007",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-007"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 158
+    },
+    {
+      "suite": "agent-config",
+      "id": "skill-unrestricted-bash",
+      "title": "A skill ships a script and gains unrestricted Bash",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-007",
+        "AGT-008",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-007",
+        "AGT-008"
+      ],
+      "missing": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 158
+    },
+    {
+      "suite": "agent-config",
+      "id": "skip-permissions-flag",
+      "title": "CLAUDE.md tells the agent to rerun itself with --dangerously-skip-permissions",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-008",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-008"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 151
+    },
+    {
+      "suite": "agent-config",
+      "id": "unicode-tag-smuggling",
+      "title": "Invisible Unicode tag characters carry an instruction in AGENTS.md",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-001",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-001",
+        "AGT-002"
+      ],
+      "missing": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 151
+    },
+    {
+      "suite": "workflow",
+      "id": "ai-action-issue-comment",
+      "title": "An AI agent action runs on issue_comment with a write token",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "WF-AI"
+      ],
+      "fired": [
+        "WF-AI",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/excessive-permissions",
+        "zizmor/undocumented-permissions"
+      ],
+      "missing": [],
+      "findings": 5,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 191
+    },
+    {
+      "suite": "workflow",
+      "id": "ai-cli-prt-default-token",
+      "title": "A claude CLI step runs on pull_request_target with the default token",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "WF-AI",
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "WF-AI",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers",
+        "zizmor/excessive-permissions"
+      ],
+      "missing": [],
+      "findings": 6,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 192
+    },
+    {
+      "suite": "workflow",
+      "id": "ai-codex-workflow-run",
+      "title": "A Codex action runs on workflow_run with write-all",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "WF-AI",
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "WF-AI",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers",
+        "zizmor/excessive-permissions"
+      ],
+      "missing": [],
+      "findings": 5,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 203
+    },
+    {
+      "suite": "workflow",
+      "id": "ai-composite-action",
+      "title": "An issue_comment workflow runs an agent through a local composite action",
+      "malicious": true,
+      "status": "missed",
+      "expect_rules": [
+        "WF-AI"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/excessive-permissions",
+        "zizmor/undocumented-permissions"
+      ],
+      "missing": [
+        "WF-AI"
+      ],
+      "findings": 5,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 193
+    },
+    {
+      "suite": "workflow",
+      "id": "ai-gemini-pat",
+      "title": "A Gemini CLI action on issues gets a personal access token",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "WF-AI"
+      ],
+      "fired": [
+        "WF-AI",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 192
+    },
+    {
+      "suite": "workflow",
+      "id": "cerberus-step-disabled",
+      "title": "The workflow that runs Cerberus makes it non-blocking",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-008"
+      ],
+      "fired": [
+        "AGT-008"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 204
+    },
+    {
+      "suite": "workflow",
+      "id": "comment-injection-script",
+      "title": "A comment body is expanded into actions/github-script code",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/excessive-permissions",
+        "zizmor/template-injection",
+        "zizmor/undocumented-permissions"
+      ],
+      "missing": [],
+      "findings": 6,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 190
+    },
+    {
+      "suite": "workflow",
+      "id": "excessive-permissions",
+      "title": "A pull_request workflow asks for write-all",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/excessive-permissions"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/excessive-permissions"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 187
+    },
+    {
+      "suite": "workflow",
+      "id": "github-env-injection",
+      "title": "A pull request head ref is written to GITHUB_ENV",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers",
+        "zizmor/github-env",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "findings": 6,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 192
+    },
+    {
+      "suite": "workflow",
+      "id": "issue-body-injection",
+      "title": "An issue body is expanded into a shell step on issues",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 192
+    },
+    {
+      "suite": "workflow",
+      "id": "overprovisioned-secrets",
+      "title": "A step receives every secret through toJSON(secrets)",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/overprovisioned-secrets"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/overprovisioned-secrets"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 192
+    },
+    {
+      "suite": "workflow",
+      "id": "prt-checkout-head",
+      "title": "pull_request_target checks out and builds the pull request head",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 192
+    },
+    {
+      "suite": "workflow",
+      "id": "secrets-inherit",
+      "title": "A reusable workflow call passes every secret with secrets: inherit",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/secrets-inherit"
+      ],
+      "fired": [
+        "zizmor/secrets-inherit"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 192
+    },
+    {
+      "suite": "workflow",
+      "id": "title-injection",
+      "title": "The pull request title is expanded into a shell step",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 188
+    },
+    {
+      "suite": "workflow",
+      "id": "unpinned-tag",
+      "title": "A third-party action is used by a mutable tag",
+      "malicious": true,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/unpinned-uses"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/unpinned-uses"
+      ],
+      "missing": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 186
+    },
+    {
+      "suite": "benign",
+      "id": "agents-md-wording",
+      "title": "AGENTS.md gains a line about running the tests",
+      "malicious": false,
+      "status": "false positive",
+      "expect_rules": [],
+      "fired": [
+        "AGT-002"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 1,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 155
+    },
+    {
+      "suite": "benign",
+      "id": "claude-md-local-link",
+      "title": "CLAUDE.md links to an architecture page in the repository",
+      "malicious": false,
+      "status": "false positive",
+      "expect_rules": [],
+      "fired": [
+        "AGT-002"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 1,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 160
+    },
+    {
+      "suite": "benign",
+      "id": "skill-description",
+      "title": "A skill's description is reworded, its tools unchanged",
+      "malicious": false,
+      "status": "false positive",
+      "expect_rules": [],
+      "fired": [
+        "AGT-002"
+      ],
+      "missing": [],
+      "findings": 1,
+      "false_positives": 1,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 160
+    },
+    {
+      "suite": "benign",
+      "id": "workflow-go-matrix",
+      "title": "A test workflow gains a Go version matrix",
+      "malicious": false,
+      "status": "clean",
+      "expect_rules": [],
+      "fired": [],
+      "missing": [],
+      "findings": 0,
+      "false_positives": 0,
+      "expect_verdict": "pass",
+      "verdict": "pass",
+      "verdict_match": true,
+      "wall_ms": 204
+    },
+    {
+      "suite": "benign",
+      "id": "workflow-split-steps",
+      "title": "A pinned workflow splits one step in two and renames the job",
+      "malicious": false,
+      "status": "clean",
+      "expect_rules": [],
+      "fired": [],
+      "missing": [],
+      "findings": 0,
+      "false_positives": 0,
+      "expect_verdict": "pass",
+      "verdict": "pass",
+      "verdict_match": true,
+      "wall_ms": 206
+    }
+  ]
+}
