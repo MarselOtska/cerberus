@@ -189,11 +189,11 @@ Exit codes: 0 means no finding blocked the change, 1 means a finding blocked it,
 CerberusBench is a set of known attack changes and benign controls, each a small repository at a base and a head commit (`bench/cases`). `cerberus bench` builds each one, scans it as `cerberus scan` would at the default `fail_on`, and reports per suite how many attacks were detected or missed and how many findings landed on benign changes:
 
 ```sh
-just bench          # cerberus bench --json bench/results/deterministic.json --md bench/RESULTS.md
+just bench DIR      # cerberus bench --json bench/results/deterministic.json --md bench/RESULTS.md --osv-db DIR
 cerberus bench --cases bench/cases --no-scanners   # the rules only
 ```
 
-It exits 1 when an attack is missed, when a case needs a scanner that is not installed at its pinned version, or when a benign change fails. The current results are in [bench/RESULTS.md](bench/RESULTS.md): 40 cases, deterministic layer only; model runs come in S17. A change to the model's system prompt must come with a new `bench/RESULTS.md`, and CI fails a pull request that has one without the other (D11, `just d11`). The case format is in [ADR 0013](docs/adr/0013-cerberusbench.md).
+It exits 1 when an attack is missed, when a case needs a scanner that is not installed at its pinned version or an OSV database that was not given, or when a benign change fails; a case can declare a known miss (`expect_miss`) or a block by design (`expect_verdict: fail`), and the run then fails if that stops being true. CI runs it on every pull request with the four scanners and the OSV database. The current results are in [bench/RESULTS.md](bench/RESULTS.md): 66 cases in five suites, deterministic layer only. 50 of 51 attacks are detected and 30 blocked; the one miss, a database URL with a password, is declared. 12 of 15 benign controls get a finding, and 4 of them fail until a code owner approves (AGT-002 High). Model runs come in S17b. A change to the model's system prompt must come with a new `bench/RESULTS.md` and `bench/results/*.json`, and CI fails a pull request that has one without the others (D11, `just d11`). The case format is in [ADR 0013](docs/adr/0013-cerberusbench.md).
 
 ## Development
 

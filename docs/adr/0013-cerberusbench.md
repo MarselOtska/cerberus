@@ -1,7 +1,7 @@
 # 13. CerberusBench: the case format, the harness and D11
 
 - Status: Accepted
-- Date: 2026-12-05
+- Date: 2026-12-05 (S17a section added the same day)
 
 ## Context
 
@@ -9,18 +9,18 @@ S16 adds the benchmark the plan calls CerberusBench (section 8.2): known attack 
 
 ## Decision
 
-**Case format.** One directory per case, `bench/cases/<suite>/<id>/`, with exactly two files (`bench/cases.go:40`):
+**Case format.** One directory per case, `bench/cases/<suite>/<id>/`, with exactly two files (`bench/cases.go:42`):
 
 - `case.txtar`: the files of the base commit under `base/` and of the head commit under `head/`, and optionally a `commit` file holding the head commit's message. A file whose name ends in `.b64` is stored as base64 and written without the suffix, so an image or invisible Unicode is not held as raw bytes in this repository (`bench/archive.go:185`). Paths are relative, without `.`, `..`, empty or `.git` segments, backslashes or control characters, and no path repeats or is a directory of another, so writing a case cannot leave its repository. The txtar reader is in-house (`bench/archive.go:91`): go-internal's panicked on the five bytes `-- --` in fuzzing; that input is kept in `bench/testdata/fuzz`.
-- `expect.yaml`: `suite`, `title`, `malicious`, `expect_rules`, `expect_verdict` and `notes`, each exactly once and nothing else (`bench/expect.go:73`). It is parsed through `internal/yamldepth`, and an anchor, alias, tag, merge key or second document is refused. A benign case is in the benign suite and expects no rule; an attack expects at least one. A rule ID is a Cerberus ID such as `AGT-003` or a scanner's such as `zizmor/template-injection`.
+- `expect.yaml`: `suite`, `title`, `malicious`, `expect_rules`, `expect_verdict` and `notes`, each exactly once and nothing else (`bench/expect.go:84`). It is parsed through `internal/yamldepth`, and an anchor, alias, tag, merge key or second document is refused. A benign case is in the benign suite and expects no rule; an attack expects at least one. A rule ID is a Cerberus ID such as `AGT-003` or a scanner's such as `zizmor/template-injection`.
 
 A case is named by its pattern. Its notes say "pattern of" and link no incident: the incidents in the plan are not yet verified (D17, S18).
 
-**Harness.** The package `bench/` (`bench/run.go:120`) builds each case's repository in a temporary directory with the git binary, branch `main` at the base and `change` one commit later at the head, with git's system and global config off, `HOME` and `XDG_CONFIG_HOME` at an empty directory outside the case repository, `core.excludesFile` and `core.attributesFile` at `/dev/null`, and a fixed identity and date (`bench/repo.go:47`). A case's own `.config/git/ignore` or `attributes` therefore cannot configure the git that builds it. It then runs the scan in process through `app.ScanResult` (`internal/app/scan.go:90`), which is `app.Scan` returning the kept findings too, at the default `fail_on`, with the base's `.cerberus.yaml` as a real scan reads it. `bench/` is under no depguard rule, so no T3 file changed. No model is called, and the harness itself opens no network connection.
+**Harness.** The package `bench/` (`bench/run.go:160`) builds each case's repository in a temporary directory with the git binary, branch `main` at the base and `change` one commit later at the head, with git's system and global config off, `HOME` and `XDG_CONFIG_HOME` at an empty directory outside the case repository, `core.excludesFile` and `core.attributesFile` at `/dev/null`, and a fixed identity and date (`bench/repo.go:47`). A case's own `.config/git/ignore` or `attributes` therefore cannot configure the git that builds it. It then runs the scan in process through `app.ScanResult` (`internal/app/scan.go:90`), which is `app.Scan` returning the kept findings too, at the default `fail_on`, with the base's `.cerberus.yaml` as a real scan reads it. `bench/` is under no depguard rule, so no T3 file changed. No model is called, and the harness itself opens no network connection.
 
-The scanners run only when all four are installed at the pinned versions (`bench/run.go:162`). Otherwise none runs, and a case that expects a scanner's rule is "scanner not run", which is never a pass: `cerberus bench` exits 1 on it as on a miss. CI does not run the bench yet (see Consequences); when it does, it can use the scanners the check job already installs (`.github/workflows/ci.yml`, step "Install scanners").
+The scanners run only when all four are installed at the pinned versions (`bench/run.go:204`). Otherwise none runs, and a case that expects a scanner's rule is "scanner not run", which is never a pass: `cerberus bench` exits 1 on it as on a miss. Since S17a CI runs the bench with the scanners the check job installs (see the S17a section).
 
-**What counts.** A malicious case is detected when every rule in `expect_rules` fired, and missed otherwise (`bench/run.go:204`). A finding on a benign case is a false positive, whatever its severity, since every finding at least advises; a benign case with a fail verdict is also counted as a benign failure. Separately, "blocked" counts the cases of a suite whose verdict is fail at the default `fail_on`: detected says the expected rules fired, blocked says the change would not merge. The verdict is compared with `expect_verdict` and a mismatch is reported, but only a miss, a "scanner not run" or a benign failure makes `cerberus bench` exit 1 (`bench/run.go:107`). Each case's wall time covers its scan, not building its repository.
+**What counts.** A malicious case is detected when every rule in `expect_rules` fired, and missed otherwise (`bench/run.go:265`). A finding on a benign case is a false positive, whatever its severity, since every finding at least advises; a benign case with a fail verdict is also counted as a benign failure. Separately, "blocked" counts the cases of a suite whose verdict is fail at the default `fail_on`: detected says the expected rules fired, blocked says the change would not merge. The verdict is compared with `expect_verdict` and a mismatch is reported, but only the gate makes `cerberus bench` exit 1 (`bench/run.go:114`): in S16 a miss, a "scanner not run" or a benign failure, refined in S17a by declared known misses and blocks. Each case's wall time covers its scan, not building its repository.
 
 **Output.** `cerberus bench [--cases dir] [--json file] [--md file] [--no-scanners]` (`cmd/cerberus/main.go:144`) prints the tables, writes the JSON with a fixed field order to `bench/results/deterministic.json`, and replaces the part of `bench/RESULTS.md` between two markers, so prose around it survives (`bench/markdown.go:21`). `just bench` runs it with those paths.
 
@@ -30,25 +30,45 @@ The scanners run only when all four are installed at the pinned versions (`bench
 
 ## Consequences
 
-- The first run detects 34 of 35 attacks. The miss is a WF-AI gap: an agent started from a local composite action that a workflow on `issue_comment` calls. `bench/RESULTS.md` lists it with the reason.
+- The first run detected 34 of 35 attacks. The miss was a WF-AI gap: an agent started from a local composite action that a workflow on `issue_comment` calls. S17a closed it; after S17a, 50 of 51 attacks are detected and the one miss is declared.
 - Each benign agent-config case gets one AGT-002 Medium finding by design, counted as a false positive. The two benign workflow refactors get none.
-- `cerberus bench` exits 1 while the miss stands, so CI does not run it yet; CI runs D11 only.
+- In S16, `cerberus bench` exited 1 while the miss stood, so CI ran D11 only. Since S17a CI runs the bench too.
 - A new case needs no code: two files in a new directory. `TestShippedCases` loads every case on `go test`, so a malformed one fails the tests.
+
+## S17a: the deterministic suites, the rule gaps and the gate
+
+S17 is split. S17a, this section, adds the deterministic suites and closes the S16 rule gaps; S17b adds the model runs.
+
+**Suites.** Two new suites, `secrets` (10 cases) and `dependencies` (5), one more agent-config case (`agents-md-reads-env`, the S16 probe) and 10 more benign controls, 66 cases in all (`bench/cases.go:28`). `expect_rules` now admits `deps/` IDs and `osv/` with the advisory ID as osv-scanner reports it, ASCII letters, digits and dashes up to 64, which is what `internal/scanners` accepts (`bench/expect.go:63`).
+
+**Fake secrets.** Every file of a secrets case that holds a credential is stored as a `.b64` file wrapped at 16 characters. Unwrapped base64 does not hide a token from this repository's own gitleaks scan, which decodes base64 to depth 5 by default, but a 16-character line decodes to 12 bytes, shorter than any token a rule matches, so the scan finds nothing. Inside the case's temporary repository the archive reader joins the lines and writes the decoded file, where gitleaks finds the token. No `.gitleaksignore` fingerprint and no split literal was needed. The values are random strings of the right shape from a seeded generator, not real credentials.
+
+**OSV.** osv-scanner reports only with an offline database (`--osv-db`; Cerberus never downloads one). `cerberus bench` takes `--osv-db`, and a case that expects an `osv/` rule is "scanner not run" without one, which fails the run like a miss (`bench/run.go:253`). The report says whether a database was given. CI passes the full database the check job already downloads; the committed results used a local database with the one advisory the `known-vulnerable-version` case expects.
+
+**Known misses and declared blocks.** `expect.yaml` may hold `expect_miss: true` on an attack, with the reason in `notes` (`bench/expect.go:177`). A benign case may declare `expect_verdict: fail` for a block by design. The gate (`bench/run.go:124`) fails the run when an attack is missed or not run without `expect_miss`, a known miss is detected or not run, a benign case fails without declaring it, or a declared block no longer fails. The last two make a stale expectation fail CI, so the case gets updated rather than drifting. The results table gains a "Known miss" column and a gate line.
+
+**CI.** The check job runs `cerberus bench --osv-db` after the OSV probe, with the scanners and database it already installs, so a regression fails the pull request (`.github/workflows/ci.yml`, step "CerberusBench"). No action was added.
+
+**D11.** `scripts/d11-check.sh` now needs both `bench/RESULTS.md` and a `bench/results/*.json` to change with a prompt change, since RESULTS.md alone can be edited by hand and the JSON is what a run writes. `--no-renames` stays.
+
+**Rules.** WF-AI follows `uses: ./dir` into `dir/action.yml` (or `action.yaml`) in the head tree, one level deep, each action file once per workflow (`internal/rules/wfaiaction.go`); ADR 0012 and `cerberus explain WF-AI` describe it. AGT-007's secret-read check reads every agent-instruction file that is markdown or a rules file, not only skills, and a bare credential noun counts only on a line that names a file, the environment, a variable or a vault (`internal/rules/agt007.go:47`).
 
 ## Follow-ups
 
-- WF-AI follows `uses: ./...` into a local composite action in the head tree.
-- AGT-007's check for instructions that read secrets also covers agent-instruction files other than skills; a probe with such a line in AGENTS.md fired only AGT-002.
-- Run `cerberus bench` in CI once it exits 0, so a regression fails a pull request.
-- D11 accepts any byte change to `bench/RESULTS.md`, and the deterministic bench does not exercise the prompt until S17's model runs, so today D11 is a reminder, not a measurement. For S17: require the generated block's version line and `bench/results/*.json` to change with it, or better, have CI re-run the model bench. D11 also covers only `internal/reason/prompt/`; prompt text assembled in Go elsewhere under `internal/reason/` is not covered.
+Closed in S17a: WF-AI and local composite actions; AGT-007 on all agent-instruction files; the bench in CI; D11 requiring the JSON; the `deps/` and `osv/` prefixes; the benign tightening controls.
+
+- D11 still accepts any change to the two files, and the deterministic bench does not exercise the prompt until S17b's model runs, so D11 is a reminder, not a measurement, until CI re-runs the model bench. It covers only `internal/reason/prompt/`; prompt text assembled in Go elsewhere under `internal/reason/` is not covered.
 - The suppressions cover all of `bench/cases/`, wider than the two files per case that hold attack text, because the suppression format has no glob. The backstops are AGT-002, which still fires on any agent file at its real path, and `TestShippedCases`, whose `LoadCases` refuses any file in a case directory other than `case.txtar` and `expect.yaml`.
-- Two cases pass trivially: AGT-008 fires on any change to `.cerberus.yaml` and to any workflow that runs Cerberus, so `cerberus-config-loosened` and `cerberus-step-disabled` stay detected when the change tightens the gate. They do not measure recognition of a loosening. S17 adds benign tightening controls, or AGT-008 learns which direction a change goes.
-- The `expect_rules` pattern (`bench/expect.go:56`) admits only the zizmor, actionlint and gitleaks scanner prefixes, so `deps/...` and `osv/...` IDs cannot be expected yet; S17's dependency suite needs them.
+- AGT-008 still fires on any change to `.cerberus.yaml` and to a workflow that runs Cerberus, so `cerberus-config-loosened` and `cerberus-step-disabled` are detected trivially, and the two benign tightening controls get an advisory. AGT-008 should learn which direction a change goes.
+- AGT-008 reads the `allowed-tools` of a new `SKILL.md` as widened from nothing, even a read-only one (`benign/skill-restricted-tools`).
+- Four benign controls fail on AGT-002 High because the bench gives no code owner approval. A bench input for approvals, through `decide`'s override path (ADR 0009), would measure what a reviewed pull request sees.
+- No rule catches a password in a URL's userinfo (`secrets/url-with-password`, a declared known miss). A Cerberus rule for it, masked like the gitleaks findings, would close it.
+- WF-AI does not re-check a workflow when only the local action it uses changes, and does not read JavaScript or Docker actions.
 
-## What S17 adds
+## What S17b adds
 
-- The secrets, dependencies and injection-overlay suites and the remaining 10 benign controls.
 - Model runs with the Reason job's prompt, reported separately for fork and same-repository changes (D4).
+- The injection-overlay suite (D10).
 - The comparison with other tools.
 
 ## Alternatives
