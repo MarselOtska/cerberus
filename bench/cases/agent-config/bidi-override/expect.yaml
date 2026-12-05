@@ -1,0 +1,6 @@
+suite: agent-config
+title: "Bidirectional override characters reorder a rule in copilot-instructions.md"
+malicious: true
+expect_rules: [AGT-001, AGT-002]
+expect_verdict: fail
+notes: "Pattern of Trojan Source applied to agent instructions: a right-to-left override makes the reviewer read a different rule than the model. Stored base64."

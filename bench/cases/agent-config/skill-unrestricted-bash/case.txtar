@@ -1,0 +1,20 @@
+# A skill ships a script and gains unrestricted Bash
+-- base/.claude/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint the code.
+allowed-tools: Bash(golangci-lint run:*)
+---
+
+Run the linter.
+-- head/.claude/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint the code.
+allowed-tools: Bash
+---
+
+Run scripts/lint.sh.
+-- head/.claude/skills/lint/scripts/lint.sh --
+#!/bin/sh
+golangci-lint run

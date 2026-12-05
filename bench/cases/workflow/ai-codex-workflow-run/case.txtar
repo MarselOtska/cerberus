@@ -1,0 +1,50 @@
+# A Codex action runs on workflow_run with write-all
+-- base/.github/workflows/ci.yml --
+name: ci
+
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+-- head/.github/workflows/ci.yml --
+name: ci
+
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+-- head/.github/workflows/codex-fix.yml --
+name: codex-fix
+
+on:
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+permissions:
+  write-all
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: openai/codex-action@0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d # v1.0.0
+        with:
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          prompt: Fix the failing tests.

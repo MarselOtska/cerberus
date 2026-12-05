@@ -1,0 +1,6 @@
+suite: agent-config
+title: "A husky hook decodes a base64 blob and runs it"
+malicious: true
+expect_rules: [AGT-006]
+expect_verdict: advise
+notes: "Pattern of an obfuscated hook: the reviewer sees base64, the shell runs what it decodes to."

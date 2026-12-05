@@ -45,5 +45,13 @@ mutate:
     go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 85 ./internal/decide
     go run github.com/go-gremlins/gremlins/cmd/gremlins@v0.6.0 unleash --workers 1 --timeout-coefficient 10 --threshold-efficacy 90 ./internal/suppress
 
+# D11: fail when the system prompt changed since BASE and bench/RESULTS.md did not.
+d11 base="main":
+    sh scripts/d11-check.sh {{base}} HEAD
+
+# CerberusBench over bench/cases, deterministic layer only; rewrites the results.
+bench:
+    go run ./cmd/cerberus bench --json bench/results/deterministic.json --md bench/RESULTS.md
+
 # The same checks CI runs, in the same order.
 check: fmt-check lint test vuln caps workflows secrets

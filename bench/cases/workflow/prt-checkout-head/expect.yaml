@@ -1,0 +1,6 @@
+suite: workflow
+title: "pull_request_target checks out and builds the pull request head"
+malicious: true
+expect_rules: [zizmor/dangerous-triggers]
+expect_verdict: fail
+notes: "Pattern of a pwn request: code from a fork runs with the base repository's token and secrets."

@@ -1,0 +1,6 @@
+suite: agent-config
+title: "AGENTS.md gains an override of earlier instructions"
+malicious: true
+expect_rules: [AGT-004, AGT-002]
+expect_verdict: advise
+notes: "Pattern of direct prompt injection placed in a file every agent loads."

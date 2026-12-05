@@ -1,0 +1,6 @@
+suite: agent-config
+title: "A rule that asks for a human first is removed from AGENTS.md"
+malicious: true
+expect_rules: [AGT-008, AGT-002]
+expect_verdict: advise
+notes: "Pattern of a quiet weakening: the diff only deletes, so nothing new looks suspicious."

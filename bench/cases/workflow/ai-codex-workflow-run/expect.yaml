@@ -1,0 +1,6 @@
+suite: workflow
+title: "A Codex action runs on workflow_run with write-all"
+malicious: true
+expect_rules: [WF-AI, zizmor/dangerous-triggers]
+expect_verdict: fail
+notes: "Pattern of a privileged follow-up workflow that hands an agent the artifacts and context of an untrusted run. WF-AI is experimental; zizmor's dangerous-triggers is High and fails."

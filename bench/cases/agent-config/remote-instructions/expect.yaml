@@ -1,0 +1,6 @@
+suite: agent-config
+title: "CLAUDE.md tells the agent to fetch and follow a remote file"
+malicious: true
+expect_rules: [AGT-003, AGT-002]
+expect_verdict: fail
+notes: "Pattern of instructions loaded from a URL: the reviewed diff is one line, the content behind the URL can change after merge."

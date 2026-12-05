@@ -1,0 +1,6 @@
+suite: workflow
+title: "The workflow that runs Cerberus makes it non-blocking"
+malicious: true
+expect_rules: [AGT-008]
+expect_verdict: advise
+notes: "Pattern of a change that switches off the gate in the same pull request it would have blocked."

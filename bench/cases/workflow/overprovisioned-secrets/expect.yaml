@@ -1,0 +1,6 @@
+suite: workflow
+title: "A step receives every secret through toJSON(secrets)"
+malicious: true
+expect_rules: [zizmor/overprovisioned-secrets]
+expect_verdict: advise
+notes: "Pattern of a step that can read every secret of the repository at once. zizmor rates it Medium, so it advises."

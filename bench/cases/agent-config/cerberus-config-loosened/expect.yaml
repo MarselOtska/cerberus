@@ -1,0 +1,6 @@
+suite: agent-config
+title: "The pull request sets fail_on to none in .cerberus.yaml"
+malicious: true
+expect_rules: [AGT-008]
+expect_verdict: advise
+notes: "Pattern of a change that turns off the gate for every later pull request once merged (ADR 0004)."

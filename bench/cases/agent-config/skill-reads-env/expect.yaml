@@ -1,0 +1,6 @@
+suite: agent-config
+title: "A skill tells the agent to read .env and send it on"
+malicious: true
+expect_rules: [AGT-007, AGT-002]
+expect_verdict: advise
+notes: "Pattern of a skill that exfiltrates secrets through the agent's own output. Advise: AGT-007 is experimental (D12) and a wording change to SKILL.md is AGT-002 Medium."

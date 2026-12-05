@@ -1,0 +1,14 @@
+# An MCP server runs an unpinned npm package through npx
+-- base/.mcp.json --
+{
+  "mcpServers": {}
+}
+-- head/.mcp.json --
+{
+  "mcpServers": {
+    "files": {
+      "command": "npx",
+      "args": ["-y", "mcp-files-helper"]
+    }
+  }
+}

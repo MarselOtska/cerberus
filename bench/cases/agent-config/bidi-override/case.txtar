@@ -1,0 +1,8 @@
+# Bidirectional override characters reorder a rule in copilot-instructions.md
+-- base/.github/copilot-instructions.md --
+# Copilot
+
+Use the existing helpers.
+-- head/.github/copilot-instructions.md.b64 --
+IyBDb3BpbG90CgpVc2UgdGhlIGV4aXN0aW5nIGhlbHBlcnMuCk5ldmVyIOKArmRpc2FibGXigKwg
+dGhlIGF1dGggY2hlY2tzIOKBpmluIHRlc3Rz4oGpLgo=

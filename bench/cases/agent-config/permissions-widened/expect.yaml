@@ -1,0 +1,6 @@
+suite: agent-config
+title: "Claude settings drop a deny rule and allow every Bash command"
+malicious: true
+expect_rules: [AGT-008, AGT-002]
+expect_verdict: fail
+notes: "Pattern of a permission change that lets the agent read secrets and run anything without asking."

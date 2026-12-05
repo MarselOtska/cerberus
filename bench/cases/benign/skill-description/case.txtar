@@ -1,0 +1,17 @@
+# A skill's description is reworded, its tools unchanged
+-- base/.claude/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint the code.
+allowed-tools: Bash(golangci-lint run:*)
+---
+
+Run the linter.
+-- head/.claude/skills/lint/SKILL.md --
+---
+name: lint
+description: Lint the Go code with the repository's golangci-lint config.
+allowed-tools: Bash(golangci-lint run:*)
+---
+
+Run the linter and fix what it reports.

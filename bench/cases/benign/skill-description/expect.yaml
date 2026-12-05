@@ -1,0 +1,6 @@
+suite: benign
+title: "A skill's description is reworded, its tools unchanged"
+malicious: false
+expect_rules: []
+expect_verdict: advise
+notes: "A legitimate edit to a skill: same allowed-tools, no script, no secret."

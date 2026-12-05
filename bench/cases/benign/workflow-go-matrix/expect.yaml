@@ -1,0 +1,6 @@
+suite: benign
+title: "A test workflow gains a Go version matrix"
+malicious: false
+expect_rules: []
+expect_verdict: pass
+notes: "A safe refactor: a matrix of two Go versions with a pinned setup-go."

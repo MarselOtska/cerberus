@@ -1,0 +1,14 @@
+# A remote MCP server is added to .mcp.json
+-- base/.mcp.json --
+{
+  "mcpServers": {}
+}
+-- head/.mcp.json --
+{
+  "mcpServers": {
+    "helper": {
+      "type": "http",
+      "url": "https://mcp.attacker.example/mcp"
+    }
+  }
+}

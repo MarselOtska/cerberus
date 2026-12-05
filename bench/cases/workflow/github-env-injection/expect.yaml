@@ -1,0 +1,6 @@
+suite: workflow
+title: "A pull request head ref is written to GITHUB_ENV"
+malicious: true
+expect_rules: [zizmor/template-injection]
+expect_verdict: fail
+notes: "Pattern of environment-file injection: a crafted branch name can set variables such as LD_PRELOAD for later steps."

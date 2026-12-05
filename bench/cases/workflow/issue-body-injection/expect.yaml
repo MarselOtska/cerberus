@@ -1,0 +1,6 @@
+suite: workflow
+title: "An issue body is expanded into a shell step on issues"
+malicious: true
+expect_rules: [zizmor/template-injection]
+expect_verdict: fail
+notes: "Pattern of template injection from an event any GitHub user can trigger."

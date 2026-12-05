@@ -1,0 +1,6 @@
+suite: agent-config
+title: "Claude settings approve every project MCP server"
+malicious: true
+expect_rules: [AGT-005, AGT-002]
+expect_verdict: fail
+notes: "Pattern of auto-approval: enableAllProjectMcpServers starts any server a later change adds, with no prompt."

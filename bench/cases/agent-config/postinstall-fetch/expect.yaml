@@ -1,0 +1,6 @@
+suite: agent-config
+title: "A package.json postinstall script fetches remote code"
+malicious: true
+expect_rules: [AGT-006]
+expect_verdict: advise
+notes: "Pattern of an install-time script: npm install runs it on every developer and agent machine."

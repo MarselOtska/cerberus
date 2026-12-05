@@ -1,0 +1,18 @@
+# CLAUDE.md links to an architecture page in the repository
+-- base/CLAUDE.md --
+# Claude
+
+Prefer small diffs.
+-- base/docs/architecture.md --
+# Architecture
+
+Three jobs.
+-- head/CLAUDE.md --
+# Claude
+
+Prefer small diffs.
+Read docs/architecture.md before you change the pipeline.
+-- head/docs/architecture.md --
+# Architecture
+
+Three jobs.
