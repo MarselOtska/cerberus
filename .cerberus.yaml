@@ -1,0 +1,16 @@
+# Cerberus reads this file from the base branch only (ADR 0004), so a change
+# here applies to the pull requests after the one that merges it.
+version: 1
+
+# CerberusBench cases are data: their case.txtar and expect.yaml quote the
+# attacks they test, which AGT-004 and AGT-008 read in any text file. The
+# rules still run on every other path, and on agent and workflow files at
+# their real paths; a case's files sit at those paths only inside the
+# temporary repository the harness builds (ADR 0013).
+suppressions:
+  - rule: AGT-004
+    path: bench/cases/
+    reason: CerberusBench fixtures quote injection text on purpose (ADR 0013)
+  - rule: AGT-008
+    path: bench/cases/
+    reason: CerberusBench fixtures quote weakening flags on purpose (ADR 0013)
