@@ -1,0 +1,29 @@
+#!/bin/sh
+# D11: a change to the model's system prompt needs a new bench run. Fails when
+# the range BASE...HEAD changes a file under internal/reason/prompt/ and does
+# not change bench/RESULTS.md. CI runs it on every pull request; `just d11`
+# runs it locally.
+#
+#   sh scripts/d11-check.sh BASE [HEAD]
+set -eu
+
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+	echo "usage: sh scripts/d11-check.sh BASE [HEAD]" >&2
+	exit 2
+fi
+
+base=$1
+head=${2:-HEAD}
+
+changed=$(git diff --name-only "$base...$head")
+
+if ! printf '%s\n' "$changed" | grep -q '^internal/reason/prompt/'; then
+	exit 0
+fi
+
+if printf '%s\n' "$changed" | grep -qx 'bench/RESULTS.md'; then
+	exit 0
+fi
+
+echo "D11: internal/reason/prompt/ changed but bench/RESULTS.md did not; run cerberus bench --json bench/results/deterministic.json --md bench/RESULTS.md and commit the result" >&2
+exit 1
