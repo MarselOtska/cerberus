@@ -184,6 +184,17 @@ A change that adds or edits a workflow or an action also runs zizmor 1.29.0 and 
 
 Exit codes: 0 means no finding blocked the change, 1 means a finding blocked it, and 2 means an error (a bad flag, a ref that does not name a commit, a blob over the size cap, or a failed doctor check).
 
+## Benchmark
+
+CerberusBench is a set of known attack changes and benign controls, each a small repository at a base and a head commit (`bench/cases`). `cerberus bench` builds each one, scans it as `cerberus scan` would at the default `fail_on`, and reports per suite how many attacks were detected or missed and how many findings landed on benign changes:
+
+```sh
+just bench          # cerberus bench --json bench/results/deterministic.json --md bench/RESULTS.md
+cerberus bench --cases bench/cases --no-scanners   # the rules only
+```
+
+It exits 1 when an attack is missed, when a case needs a scanner that is not installed at its pinned version, or when a benign change fails. The current results are in [bench/RESULTS.md](bench/RESULTS.md): 40 cases, deterministic layer only; model runs come in S17. A change to the model's system prompt must come with a new `bench/RESULTS.md`, and CI fails a pull request that has one without the other (D11, `just d11`). The case format is in [ADR 0013](docs/adr/0013-cerberusbench.md).
+
 ## Development
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Design decisions are in [docs/adr](docs/adr/README.md). To report a vulnerability, see [SECURITY.md](SECURITY.md).

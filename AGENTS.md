@@ -17,11 +17,13 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 | `just lint` | `golangci-lint run` |
 | `just fmt` | Format Go code in place (gofumpt, goimports). |
 | `just vuln` | govulncheck on reachable code. |
+| `just bench` | Runs CerberusBench (deterministic layer) and rewrites `bench/RESULTS.md` and `bench/results/deterministic.json`. |
+| `just d11` | Fails when `internal/reason/prompt/` changed since `main` and `bench/RESULTS.md` did not (D11); CI runs the same script. |
 | `lefthook install` | Installs the pre-commit (gitleaks, format, workflow lint) and pre-push (`just check`) hooks. |
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/yamldepth/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `docs/adr/`, `docs/threat-model.md`, `docs/zero-egress.md`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/yamldepth/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `bench/`, `docs/adr/`, `docs/threat-model.md`, `docs/zero-egress.md`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -48,7 +50,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/config/` | `.cerberus.yaml` parsing, read from the base branch only (ADR 0004); will be the only place `os.Getenv` is allowed (exists) |
 | `internal/app/` | Wiring of the pipeline |
 | `internal/platform/` | Layer 0: logging, clock, errors |
-| `bench/` | CerberusBench |
+| `bench/` | CerberusBench: `cases/<suite>/<id>/` (case.txtar, expect.yaml), the harness behind `cerberus bench`, `RESULTS.md` and `results/deterministic.json`; deterministic layer only so far (exists, ADR 0013) |
 | `site/` | Docs site (Next.js + Fumadocs) |
 | `testdata/` | Fixtures |
 | `docs/adr/` | Architecture decision records (exists) |
