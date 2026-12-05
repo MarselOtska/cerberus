@@ -330,3 +330,67 @@ func TestScoreOSVNeedsDatabase(t *testing.T) {
 		t.Errorf("gitleaks rule without a database: status = %q, want %q", got, StatusMissed)
 	}
 }
+
+// TestScoreKnownMiss marks a case that declares expect_miss and still misses
+// as a known miss, and one that is now detected as detected.
+func TestScoreKnownMiss(t *testing.T) {
+	t.Parallel()
+
+	c := Case{ID: "url", Expect: Expect{
+		Suite: SuiteSecrets, Title: "t", Malicious: true, Rules: []string{"gitleaks/generic-api-key"}, Verdict: "pass", Notes: "n", ExpectMiss: true,
+	}, Archive: Archive{}}
+	ran := coverage{scanners: true, osv: true}
+
+	got := score(c, app.Result{}, ran, 0)
+	if got.Status != StatusKnownMiss || !got.ExpectMiss {
+		t.Errorf("still missed: status %q, expect_miss %v", got.Status, got.ExpectMiss)
+	}
+
+	if got := score(c, app.Result{}, coverage{scanners: false, osv: false}, 0).Status; got != StatusNotRun {
+		t.Errorf("not run: status %q", got)
+	}
+}
+
+// TestFailed is the CI gate: a regression or a stale expectation fails the
+// run, a declared known miss or block by design does not.
+func TestFailed(t *testing.T) {
+	t.Parallel()
+
+	attack := func(status string, miss bool) CaseResult {
+		return CaseResult{Suite: SuiteWorkflow, ID: "a", Malicious: true, Status: status, ExpectMiss: miss, ExpectVerdict: "fail", Verdict: "fail"}
+	}
+	benign := func(expect, verdict string) CaseResult {
+		return CaseResult{Suite: SuiteBenign, ID: "b", Malicious: false, Status: StatusFlagged, ExpectVerdict: expect, Verdict: verdict}
+	}
+
+	for _, tc := range []struct {
+		name string
+		c    CaseResult
+		want bool
+	}{
+		{"detected", attack(StatusDetected, false), false},
+		{"missed", attack(StatusMissed, false), true},
+		{"not run", attack(StatusNotRun, false), true},
+		{"known miss", attack(StatusKnownMiss, true), false},
+		{"known miss now detected", attack(StatusDetected, true), true},
+		{"known miss not run", attack(StatusNotRun, true), true},
+		{"benign pass", benign("pass", "pass"), false},
+		{"benign advise", benign("advise", "advise"), false},
+		{"benign fail", benign("advise", "fail"), true},
+		{"benign fail by design", benign("fail", "fail"), false},
+		{"benign fail by design that now passes", benign("fail", "advise"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rep := Report{Cases: []CaseResult{tc.c}}
+			if got := rep.Failed(); got != tc.want {
+				t.Errorf("Failed() = %v, want %v; gate %q", got, tc.want, rep.Gate())
+			}
+
+			if got := len(rep.Gate()) > 0; got != tc.want {
+				t.Errorf("Gate() = %q", rep.Gate())
+			}
+		})
+	}
+}

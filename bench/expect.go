@@ -36,6 +36,7 @@ const (
 	keyRules     = "expect_rules"
 	keyVerdict   = "expect_verdict"
 	keyNotes     = "notes"
+	keyMiss      = "expect_miss"
 
 	// maxExpectBytes bounds expect.yaml; a real one is a few hundred bytes.
 	maxExpectBytes = 8 << 10
@@ -49,7 +50,7 @@ var (
 	// large, a syntax error, more than one document, an anchor, alias or tag.
 	ErrExpectShape = errors.New("expect.yaml must be one mapping without anchors, aliases or tags")
 	// ErrExpectKey means a key is unknown, repeated or missing.
-	ErrExpectKey = errors.New("expect.yaml needs exactly the keys suite, title, malicious, expect_rules, expect_verdict and notes")
+	ErrExpectKey = errors.New("expect.yaml needs exactly the keys suite, title, malicious, expect_rules, expect_verdict and notes, and may have expect_miss")
 	// ErrExpectValue means a value has the wrong type or is out of range.
 	ErrExpectValue = errors.New("expect.yaml has a value of the wrong type or out of range")
 )
@@ -72,6 +73,10 @@ type Expect struct {
 	// Verdict is the outcome expected at the default fail_on, high.
 	Verdict string
 	Notes   string
+	// ExpectMiss marks a malicious case Cerberus is known to miss; the notes
+	// say why. The run passes while it is missed and fails once it is
+	// detected, so the case is updated.
+	ExpectMiss bool
 }
 
 // ParseExpect decodes expect.yaml strictly: every key once, nothing else, and
@@ -121,7 +126,7 @@ func ParseExpect(src []byte) (Expect, error) {
 		}
 	}
 
-	if len(seen) != 6 {
+	if len(seen) != 6 && (len(seen) != 7 || !seen[keyMiss]) {
 		return Expect{}, ErrExpectKey
 	}
 
@@ -144,12 +149,9 @@ func (e *Expect) set(key string, n ast.Node) error {
 		e.Title, ok = str(n)
 		ok = ok && e.Title != "" && len(e.Title) <= maxTitleBytes && printable(e.Title, false)
 	case keyMalicious:
-		var b *ast.BoolNode
-
-		b, ok = n.(*ast.BoolNode)
-		if ok {
-			e.Malicious = b.Value
-		}
+		e.Malicious, ok = boolean(n)
+	case keyMiss:
+		e.ExpectMiss, ok = boolean(n)
 	case keyRules:
 		e.Rules, ok = rules(n)
 	case keyVerdict:
@@ -170,8 +172,13 @@ func (e *Expect) set(key string, n ast.Node) error {
 }
 
 // consistent checks the keys against each other: a benign case is the benign
-// suite and expects no rule; an attack expects at least one.
+// suite and expects no rule; an attack expects at least one; only an attack
+// can be a known miss, and its notes must say why.
 func (e *Expect) consistent() error {
+	if e.ExpectMiss && (!e.Malicious || e.Notes == "") {
+		return fmt.Errorf("%s: %w", keyMiss, ErrExpectValue)
+	}
+
 	if (e.Suite == SuiteBenign) == e.Malicious {
 		return fmt.Errorf("%s: %w", keyMalicious, ErrExpectValue)
 	}
@@ -181,6 +188,15 @@ func (e *Expect) consistent() error {
 	}
 
 	return nil
+}
+
+func boolean(n ast.Node) (bool, bool) {
+	b, ok := n.(*ast.BoolNode)
+	if !ok {
+		return false, false
+	}
+
+	return b.Value, true
 }
 
 func str(n ast.Node) (string, bool) {

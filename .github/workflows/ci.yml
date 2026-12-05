@@ -125,6 +125,14 @@ jobs:
           grep -Eq '^[A-Z]+ +osv/GHSA-35jh-r3h4-6jhm +package-lock\.json$' "$RUNNER_TEMP/osv-probe.log"
           grep -q '^verdict: fail$' "$RUNNER_TEMP/osv-probe.log"
 
+      # CerberusBench, deterministic layer (ADR 0013), with the scanners and
+      # the OSV database above. It exits 1 when an attack is missed or not
+      # run, a benign case fails, or a case's expect_miss or declared block
+      # is out of date, so a regression fails the pull request.
+      - name: CerberusBench
+        shell: bash
+        run: go run ./cmd/cerberus bench --osv-db "$RUNNER_TEMP/osv-db"
+
       - name: Vulnerability check
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
 

@@ -51,6 +51,13 @@ func TestParseExpect(t *testing.T) {
 		}
 	}
 
+	miss := "suite: secrets\ntitle: t\nmalicious: true\nexpect_rules: [gitleaks/generic-api-key]\nexpect_verdict: pass\nnotes: no rule reads it\nexpect_miss: true\n"
+
+	got, err = ParseExpect([]byte(miss))
+	if err != nil || !got.ExpectMiss {
+		t.Errorf("expect_miss: %+v, %v", got, err)
+	}
+
 	secrets := "suite: secrets\ntitle: t\nmalicious: true\nexpect_rules: [gitleaks/generic-api-key]\nexpect_verdict: fail\nnotes: n\n"
 	if _, err := ParseExpect([]byte(secrets)); err != nil {
 		t.Errorf("secrets suite: %v", err)
@@ -71,6 +78,10 @@ func TestParseExpectRefuses(t *testing.T) {
 		{"not a mapping", "- a\n", ErrExpectShape},
 		{"unknown key", validExpect + "extra: 1\n", ErrExpectKey},
 		{"duplicate key", validExpect + "notes: again\n", ErrExpectKey},
+		{"duplicate expect_miss", validExpect + "expect_miss: true\nexpect_miss: true\n", ErrExpectKey},
+		{"expect_miss not bool", validExpect + "expect_miss: \"yes\"\n", ErrExpectValue},
+		{"expect_miss on a benign case", "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\nexpect_miss: true\n", ErrExpectValue},
+		{"expect_miss without a reason", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: fail\nnotes: \"\"\nexpect_miss: true\n", ErrExpectValue},
 		{"missing key", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nnotes: n\n", ErrExpectKey},
 		{"bad suite", "suite: injection\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"empty title", "suite: workflow\ntitle: \"\"\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},

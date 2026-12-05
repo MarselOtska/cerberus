@@ -21,6 +21,8 @@ const (
 	StatusDetected = "detected"
 	// StatusMissed is a malicious case where an expected rule did not fire.
 	StatusMissed = "missed"
+	// StatusKnownMiss is a miss the case declares with expect_miss.
+	StatusKnownMiss = "known miss"
 	// StatusNotRun is a malicious case that expects a scanner's rule while
 	// the scanners did not run. It is never a pass.
 	StatusNotRun = "scanner not run"
@@ -76,7 +78,9 @@ type SuiteResult struct {
 	// fail_on; detected only says the expected rules fired.
 	Blocked int `json:"blocked"`
 	Missed  int `json:"missed"`
-	NotRun  int `json:"scanner_not_run"`
+	// KnownMiss counts the misses the cases declare with expect_miss.
+	KnownMiss int `json:"known_miss"`
+	NotRun    int `json:"scanner_not_run"`
 	// FalsePositives counts the findings on benign cases; every finding
 	// advises at least.
 	FalsePositives int `json:"false_positives"`
@@ -92,6 +96,7 @@ type CaseResult struct {
 	ID             string   `json:"id"`
 	Title          string   `json:"title"`
 	Malicious      bool     `json:"malicious"`
+	ExpectMiss     bool     `json:"expect_miss"`
 	Status         string   `json:"status"`
 	Expected       []string `json:"expect_rules"`
 	Fired          []string `json:"fired"`
@@ -104,16 +109,49 @@ type CaseResult struct {
 	WallMS         int64    `json:"wall_ms"`
 }
 
-// Failed reports whether the run must exit non-zero: a malicious case missed
-// or not run, or a benign case that fails.
+// Failed reports whether the run must exit non-zero: a case that differs from
+// what it declares (Gate).
 func (r Report) Failed() bool {
-	for _, s := range r.Suites {
-		if s.Missed > 0 || s.NotRun > 0 || s.BenignFail > 0 {
-			return true
+	return len(r.Gate()) > 0
+}
+
+// Gate lists the cases that fail the run, as suite/id and why. An attack must
+// be detected, or still missed when it declares expect_miss; a benign case
+// must not fail, unless it declares expect_verdict: fail, and then it must
+// still fail. A case that was not run fails it too. A known miss that is now
+// detected, or a block by design that no longer blocks, fails so that the
+// case is updated.
+func (r Report) Gate() []string {
+	out := []string{}
+
+	for _, c := range r.Cases {
+		if why := c.gate(); why != "" {
+			out = append(out, c.Suite+"/"+c.ID+": "+why)
 		}
 	}
 
-	return false
+	return out
+}
+
+func (c CaseResult) gate() string {
+	fail := decide.Fail.String()
+
+	switch {
+	case c.Malicious && c.Status == StatusNotRun:
+		return "not run"
+	case c.Malicious && c.ExpectMiss && c.Status == StatusDetected:
+		return "declared expect_miss but is now detected; drop expect_miss"
+	case c.Malicious && !c.ExpectMiss && c.Status != StatusDetected:
+		return "missed"
+	case c.Malicious:
+		return ""
+	case c.ExpectVerdict == fail && c.Verdict != fail:
+		return "declared expect_verdict: fail but the verdict is " + c.Verdict + "; update the case"
+	case c.ExpectVerdict != fail && c.Verdict == fail:
+		return "benign case fails"
+	default:
+		return ""
+	}
 }
 
 // Run builds each case's repository in a temporary directory, scans it as
@@ -249,7 +287,7 @@ func score(c Case, res app.Result, ran coverage, wall time.Duration) CaseResult 
 	}
 
 	out := CaseResult{
-		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, Status: "",
+		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, ExpectMiss: c.Expect.ExpectMiss, Status: "",
 		Expected: slices.Clone(c.Expect.Rules), Fired: fired, Missing: missing,
 		Findings: len(res.Findings), FalsePositives: 0,
 		ExpectVerdict: c.Expect.Verdict, Verdict: res.Outcome.String(), VerdictMatch: res.Outcome.String() == c.Expect.Verdict,
@@ -265,6 +303,8 @@ func score(c Case, res app.Result, ran coverage, wall time.Duration) CaseResult 
 		out.Status = StatusDetected
 	case !missedCovered:
 		out.Status = StatusNotRun
+	case c.Expect.ExpectMiss:
+		out.Status = StatusKnownMiss
 	default:
 		out.Status = StatusMissed
 	}
@@ -304,6 +344,8 @@ func (s *SuiteResult) add(c CaseResult) {
 		s.Detected++
 	case StatusMissed:
 		s.Missed++
+	case StatusKnownMiss:
+		s.KnownMiss++
 	case StatusNotRun:
 		s.NotRun++
 	}
