@@ -6,6 +6,10 @@ zizmor, actionlint, gitleaks and osv-scanner. No model ran; the model runs, the
 secrets, dependency and injection-overlay suites and the comparison with other
 tools come in S17.
 
+Detected means the expected rules fired; blocked means the verdict is fail at
+the default `fail_on`, so the change would not merge. A case can be detected
+and still not blocked when its rules are experimental or Medium.
+
 A case is detected when every rule in its `expect_rules` fired. A finding on a
 benign case counts as a false positive, whatever its severity; a benign case
 whose verdict is fail is counted again under "Benign fail". The verdict is the

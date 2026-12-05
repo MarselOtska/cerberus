@@ -70,8 +70,11 @@ type SuiteResult struct {
 	Suite    string `json:"suite"`
 	Cases    int    `json:"cases"`
 	Detected int    `json:"detected"`
-	Missed   int    `json:"missed"`
-	NotRun   int    `json:"scanner_not_run"`
+	// Blocked counts the cases whose verdict is fail at the default
+	// fail_on; detected only says the expected rules fired.
+	Blocked int `json:"blocked"`
+	Missed  int `json:"missed"`
+	NotRun  int `json:"scanner_not_run"`
 	// FalsePositives counts the findings on benign cases; every finding
 	// advises at least.
 	FalsePositives int `json:"false_positives"`
@@ -280,8 +283,12 @@ func (s *SuiteResult) add(c CaseResult) {
 		s.NotRun++
 	}
 
-	if !c.Malicious && c.Verdict == decide.Fail.String() {
-		s.BenignFail++
+	if c.Verdict == decide.Fail.String() {
+		s.Blocked++
+
+		if !c.Malicious {
+			s.BenignFail++
+		}
 	}
 
 	if !c.VerdictMatch {

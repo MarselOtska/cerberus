@@ -13,8 +13,9 @@ cp clean.yaml cases/benign/readme/expect.yaml
 cp results.md RESULTS.md
 
 exits 0 cerberus bench --cases cases --no-scanners --json out.json --md RESULTS.md
-stdout '^\| agent-config \| 1 \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
-stdout '^\| benign \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
+stdout '^\| agent-config \| 1 \| 1 \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
+stdout '^\| benign \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
+grep '"blocked": 1,' out.json
 grep '"status": "detected"' out.json
 grep '"status": "clean"' out.json
 grep '"scanners_run": false' out.json

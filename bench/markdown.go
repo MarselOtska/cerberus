@@ -70,12 +70,12 @@ func Markdown(r Report) string {
 	}
 
 	b.WriteString(".\n\n")
-	b.WriteString("| Suite | Cases | Detected | Missed | Scanner not run | False positives | Benign fail | Verdict mismatch | Wall ms |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Suite | Cases | Detected | Blocked | Missed | Scanner not run | False positives | Benign fail | Verdict mismatch | Wall ms |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|\n")
 
 	for _, s := range r.Suites {
-		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d |\n",
-			s.Suite, s.Cases, s.Detected, s.Missed, s.NotRun, s.FalsePositives, s.BenignFail, s.VerdictMismatch, s.WallMS)
+		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
+			s.Suite, s.Cases, s.Detected, s.Blocked, s.Missed, s.NotRun, s.FalsePositives, s.BenignFail, s.VerdictMismatch, s.WallMS)
 	}
 
 	b.WriteString("\n| Suite | Case | Title | Status | Expected | Fired | Verdict (expected) |\n")

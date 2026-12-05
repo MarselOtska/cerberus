@@ -193,9 +193,9 @@ func TestRun(t *testing.T) {
 	}
 
 	wantSuites := []SuiteResult{
-		{Suite: SuiteAgentConfig, Cases: 2, Detected: 1, Missed: 1, NotRun: 0, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 1},
-		{Suite: SuiteWorkflow, Cases: 1, Detected: 0, Missed: 0, NotRun: 1, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 1},
-		{Suite: SuiteBenign, Cases: 1, Detected: 0, Missed: 0, NotRun: 0, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 0},
+		{Suite: SuiteAgentConfig, Cases: 2, Detected: 1, Blocked: 1, Missed: 1, NotRun: 0, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 1},
+		{Suite: SuiteWorkflow, Cases: 1, Detected: 0, Blocked: 0, Missed: 0, NotRun: 1, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 1},
+		{Suite: SuiteBenign, Cases: 1, Detected: 0, Blocked: 0, Missed: 0, NotRun: 0, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 0},
 	}
 	if diff := cmp.Diff(wantSuites, rep.Suites, cmpopts.IgnoreFields(SuiteResult{}, "WallMS")); diff != "" {
 		t.Errorf("suites (-want +got):\n%s", diff)
@@ -233,7 +233,7 @@ func TestRunBenignFlagged(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := []SuiteResult{{Suite: SuiteBenign, Cases: 2, Detected: 0, Missed: 0, NotRun: 0, FalsePositives: 3, BenignFail: 1, VerdictMismatch: 1}}
+	want := []SuiteResult{{Suite: SuiteBenign, Cases: 2, Detected: 0, Blocked: 1, Missed: 0, NotRun: 0, FalsePositives: 3, BenignFail: 1, VerdictMismatch: 1}}
 	if diff := cmp.Diff(want, rep.Suites, cmpopts.IgnoreFields(SuiteResult{}, "WallMS")); diff != "" {
 		t.Errorf("suites (-want +got):\n%s", diff)
 	}
@@ -276,7 +276,7 @@ func TestMarkdown(t *testing.T) {
 	rep := Report{
 		Date: "2026-12-05", Cerberus: "v1.2.3", ScannersRun: true,
 		Scanners: []ScannerVersion{{Name: "zizmor", Version: "1.29.0", Pinned: "1.29.0"}},
-		Suites:   []SuiteResult{{Suite: SuiteAgentConfig, Cases: 2, Detected: 1, Missed: 1}},
+		Suites:   []SuiteResult{{Suite: SuiteAgentConfig, Cases: 2, Detected: 1, Blocked: 1, Missed: 1}},
 		Cases: []CaseResult{
 			{
 				Suite: SuiteAgentConfig, ID: "mcp", Title: "a | b", Malicious: true, Status: StatusMissed,
@@ -286,7 +286,7 @@ func TestMarkdown(t *testing.T) {
 	}
 
 	md := Markdown(rep)
-	for _, want := range []string{"2026-12-05", "v1.2.3", "zizmor 1.29.0", "| agent-config | 2 | 1 | 1 |", `a \| b`, "AGT-005"} {
+	for _, want := range []string{"2026-12-05", "v1.2.3", "zizmor 1.29.0", "| Suite | Cases | Detected | Blocked | Missed |", "| agent-config | 2 | 1 | 1 | 1 |", `a \| b`, "AGT-005"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, md)
 		}
