@@ -293,6 +293,38 @@ func TestWFAIScale(t *testing.T) { //nolint:paralleltest // timing; a parallel n
 	})
 }
 
+// TestWFAICompositeScale compares workflows of n and 4n steps, each using
+// its own local composite action of ten steps, and n and 4n steps that all
+// use one such action: each action file is read and walked once.
+func TestWFAICompositeScale(t *testing.T) { //nolint:paralleltest // timing; a parallel neighbour skews it
+	action := "runs:\n  using: composite\n  steps:\n" + strings.Repeat("    - run: echo a; echo b | cat\n      shell: bash\n", 9) +
+		"    - run: claude -p x\n      shell: bash\n"
+
+	for name, shared := range map[string]bool{"own actions": false, "one action": true} {
+		linear(t, "WF-AI through "+name, 300, func(n int) {
+			var b strings.Builder
+
+			b.WriteString("on: [issue_comment]\npermissions: write-all\njobs:\n  j:\n    steps:\n")
+
+			tree := rules.MapTree{}
+
+			for i := range n {
+				dir := fmt.Sprintf(".github/actions/a%d", i)
+				if shared {
+					dir = ".github/actions/a"
+				}
+
+				fmt.Fprintf(&b, "      - uses: ./%s\n        with: {creds: x}\n", dir)
+				tree[dir+"/action.yml"] = action
+			}
+
+			p := ".github/workflows/a.yml"
+			tree[p] = b.String()
+			rules.WFAI(modified(p, changeset.StatusModified), tree, tree)
+		})
+	}
+}
+
 // TestWFAIParseScale compares workflows of 256 KiB and 1 MiB whose YAML
 // goccy's parser pays for quadratically in its entries: a wide top-level
 // map and an unclosed flow list (4.75 s and 13 s at 1 MiB before the token

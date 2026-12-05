@@ -24,6 +24,12 @@ const (
 		"or is too large, so its AI agent steps could not be checked"
 	wfOmitted = "Workflow: more than 50 AI agent steps run on events an outside user can trigger; " +
 		"the rest of the file is not reported"
+	wfCompositeWrite = "AI agent step in a local composite action runs on an event an outside user can trigger, " +
+		"and the job holds a write token"
+	wfCompositeDefault = "AI agent step in a local composite action runs on an event an outside user can trigger, " +
+		"with the default token, which may have write access"
+	wfAction = "Workflow: a local action this step uses is missing, could not be parsed, uses a form this rule " +
+		"does not read or is too large, so its AI agent steps could not be checked"
 )
 
 // maxWorkflowBytes and maxWorkflowNodes cap the workflow WF-AI reads; past
@@ -83,12 +89,13 @@ var githubInput = regexp.MustCompile(`(?i)^(?:token|pat|repo[_-]token|personal[_
 // GH_ENTERPRISE_TOKEN, GITHUB_PAT and the like.
 var githubEnv = regexp.MustCompile(`(?i)^(?:(?:github|gh)_(?:[a-z0-9_]*_)?(?:token|pat)|[a-z0-9_]*_pat)$`)
 
-// aiStep is one AI agent step: its key in the base comparison, the line of
-// its uses or run key, and whether its job's token is the default one.
+// aiStep is one AI agent step, or one step whose local action could not be
+// read: its key in the base comparison, the line of its uses or run key, and
+// its message.
 type aiStep struct {
-	key      string
-	at       int
-	implicit bool
+	key string
+	at  int
+	msg string
 }
 
 // wfai reports each AI agent step of a workflow under .github/workflows
@@ -110,7 +117,7 @@ func wfai(f changeset.File, base, head Tree) []review.Finding {
 
 	lines := splitLines(content)
 
-	steps, read, form := workflowSteps(content)
+	steps, read, form := workflowSteps(content, head)
 
 	var out []review.Finding
 
@@ -152,16 +159,11 @@ func newSteps(f changeset.File, steps []aiStep, before map[string]bool, lines []
 			continue
 		}
 
-		msg := wfWrite
-		if s.implicit {
-			msg = wfDefault
-		}
-
 		if len(out) == maxWorkflowFindings {
 			return append(out, citeFinding(WFAIID, wfOmitted, f.Path(), lines, s.at, -1))
 		}
 
-		out = append(out, citeFinding(WFAIID, msg, f.Path(), lines, s.at, -1))
+		out = append(out, citeFinding(WFAIID, s.msg, f.Path(), lines, s.at, -1))
 	}
 
 	return out
@@ -181,7 +183,7 @@ func baseSteps(f changeset.File, base Tree) map[string]bool {
 		return out
 	}
 
-	steps, read, _ := workflowSteps(content)
+	steps, read, _ := workflowSteps(content, base)
 	if read != readOK {
 		return out
 	}
@@ -194,8 +196,9 @@ func baseSteps(f changeset.File, base Tree) map[string]bool {
 }
 
 // workflowSteps reads a workflow's AI agent steps that run on an outside
-// event with a write or default token.
-func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
+// event with a write or default token. A step that uses a local action,
+// uses: ./dir, is read through dir/action.yml in tree (ADR 0012).
+func workflowSteps(content review.Untrusted, tree Tree) ([]aiStep, hookRead, int) {
 	if content.Len() > maxWorkflowBytes {
 		return nil, readUnchecked, -1
 	}
@@ -217,6 +220,7 @@ func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
 	top, topSet := doc.get("permissions")
 	jobs, _ := doc.get("jobs")
 	inherited := passesGitHubToken(doc, githubEnv, "env")
+	actions := newLocalActions(tree)
 
 	var out []aiStep
 
@@ -228,7 +232,7 @@ func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
 			perms, set = top, topSet
 		}
 
-		out = append(out, jobSteps(id, job, perms, set, inherited)...)
+		out = append(out, jobSteps(id, job, perms, set, inherited, actions)...)
 	}
 
 	return out, readOK, -1
@@ -256,8 +260,11 @@ func outsideTrigger(on ynode) bool {
 // jobSteps are a job's AI agent steps when its token can write. perms is
 // the job's permissions, or the workflow's when the job sets none; set is
 // false when neither does. inherited is whether the workflow's env passes a
-// GitHub token, which every step sees, as it sees the job's env.
-func jobSteps(id string, job, perms ynode, set, inherited bool) []aiStep {
+// GitHub token, which every step sees, as it sees the job's env. A step that
+// uses a local composite action with an AI agent step counts as one; a token
+// the composite passes itself, or a token from secrets the step gives an
+// input the composite hands on as a GitHub token, counts as the step's.
+func jobSteps(id string, job, perms ynode, set, inherited bool, actions *localActions) []aiStep {
 	write := set && grantsWrite(perms) || inherited || passesGitHubToken(job, githubEnv, "env")
 
 	steps, _ := job.get("steps")
@@ -265,12 +272,18 @@ func jobSteps(id string, job, perms ynode, set, inherited bool) []aiStep {
 	var out []aiStep
 
 	for _, st := range steps.items {
-		name, at, ok := aiStepName(st)
+		ref, ok := agentOf(st, actions)
 		if !ok {
 			continue
 		}
 
-		stepWrite := write || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env")
+		if ref.unread {
+			out = append(out, aiStep{key: id + "\x00" + ref.name + "\x00unchecked", at: ref.at, msg: wfAction})
+
+			continue
+		}
+
+		stepWrite := write || ref.passed || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env")
 		if set && !stepWrite {
 			continue
 		}
@@ -280,10 +293,55 @@ func jobSteps(id string, job, perms ynode, set, inherited bool) []aiStep {
 			kind = "default"
 		}
 
-		out = append(out, aiStep{key: id + "\x00" + name + "\x00" + kind, at: at, implicit: !stepWrite})
+		out = append(out, aiStep{key: id + "\x00" + ref.name + "\x00" + kind, at: ref.at, msg: stepMessage(ref.composite, stepWrite)})
 	}
 
 	return out
+}
+
+// agentRef is the AI agent a step runs: its name in the base comparison and
+// the line of its uses or run key. composite is an agent in a local composite
+// action, and passed whether that action is handed or passes a GitHub token;
+// unread is a local action WF-AI could not read.
+type agentRef struct {
+	name                      string
+	at                        int
+	composite, passed, unread bool
+}
+
+// agentOf is the AI agent of a step: the step itself, or the local composite
+// action it uses. It is false for a step that runs none.
+func agentOf(st ynode, actions *localActions) (agentRef, bool) {
+	if name, at, ok := aiStepName(st); ok {
+		return agentRef{name: name, at: at, composite: false, passed: false, unread: false}, true
+	}
+
+	dir, action, at, local := actions.step(st)
+
+	switch {
+	case !local || action.kind == actionOther:
+		return agentRef{}, false
+	case action.kind == actionUnchecked:
+		return agentRef{name: "uses:./" + dir, at: at, composite: false, passed: false, unread: true}, true
+	default:
+		passed := action.token || passesForwarded(st, action.forwards)
+
+		return agentRef{name: "uses:./" + dir + "\x00" + action.ai, at: at, composite: true, passed: passed, unread: false}, true
+	}
+}
+
+// stepMessage is the finding's message for an AI agent step.
+func stepMessage(composite, write bool) string {
+	switch {
+	case composite && write:
+		return wfCompositeWrite
+	case composite:
+		return wfCompositeDefault
+	case write:
+		return wfWrite
+	default:
+		return wfDefault
+	}
 }
 
 // grantsWrite reports whether a permissions value grants write: write-all,
