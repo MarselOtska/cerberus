@@ -28,7 +28,9 @@ const (
 		"the rest of the file is not reported"
 	msgHookParse     = "Hook configuration: file could not be parsed"
 	msgHookUnchecked = "Hook configuration: the file uses a form this rule does not read " +
-		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, a top-level key " +
+		"(symbolic link, TOML, YAML tag, repeated anchor, alias or merge key, nesting deeper than 64 levels, " +
+		"more than 5,000 YAML tokens, " +
+		"a top-level key " +
 		"that is not a git hook such as templates, rc, source_dir, lefthook, extends or remotes, " +
 		"or too many hooks), so its hooks could not be fully checked"
 )

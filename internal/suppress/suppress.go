@@ -95,24 +95,25 @@ const modelPrefix = "model/"
 // isModel reports whether id is a model finding's rule.
 func isModel(id string) bool { return strings.HasPrefix(id, modelPrefix) }
 
-// ValidRule accepts exactly the rule ID shapes Cerberus emits today: AGT-NNN
-// from internal/rules, and the scanners' deps/, osv/, zizmor/, actionlint/
-// and gitleaks/ IDs as scanners.ValidRuleID accepts them. A test in
-// internal/app keeps the two in step. No wildcard and no model rule.
+// ValidRule accepts exactly the rule ID shapes Cerberus emits today: AGT-NNN,
+// DEP-NNN and WF-AI from internal/rules, and the scanners' deps/, osv/,
+// zizmor/, actionlint/ and gitleaks/ IDs as scanners.ValidRuleID accepts
+// them. A test in internal/app keeps the two in step. No wildcard and no
+// model rule.
 func ValidRule(id string) error {
 	if id == "" || len(id) > MaxRuleBytes || isModel(id) {
 		return ErrRule
 	}
 
-	if rest, ok := strings.CutPrefix(id, "AGT-"); ok {
-		if len(rest) == 3 && allBytes(rest, isDigit) {
+	if numbered, ok := numberedRule(id); ok {
+		if numbered {
 			return nil
 		}
 
 		return ErrRule
 	}
 
-	if id == "deps/no-lockfile" || id == "deps/unsupported" {
+	if id == "WF-AI" || id == "deps/no-lockfile" || id == "deps/unsupported" {
 		return nil
 	}
 
@@ -127,6 +128,18 @@ func ValidRule(id string) error {
 	}
 
 	return ErrRule
+}
+
+// numberedRule reads an ID with a rule prefix, AGT- or DEP-: ok is false
+// for any other ID, and valid is true when three digits follow the prefix.
+func numberedRule(id string) (valid, ok bool) {
+	for _, prefix := range []string{"AGT-", "DEP-"} {
+		if rest, has := strings.CutPrefix(id, prefix); has {
+			return len(rest) == 3 && allBytes(rest, isDigit), true
+		}
+	}
+
+	return false, false
 }
 
 func isDigit(c byte) bool { return c >= '0' && c <= '9' }

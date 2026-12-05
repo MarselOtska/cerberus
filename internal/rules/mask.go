@@ -3,6 +3,7 @@ package rules
 import (
 	"encoding/json"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/MarselOtska/cerberus/internal/review"
@@ -65,24 +66,70 @@ func lineSecrets(line string, known map[string]bool, limit int) ([]review.Untrus
 
 	var hide []review.Untrusted
 
-	for _, text := range []string{line, string(stripJSONC([]byte(line)))} {
-		for _, units := range [][]unit{jsonUnits(text), wordUnits(text)} {
-			for _, h := range unitSecrets(units, known) {
-				if seen[h.Raw()] {
-					continue
-				}
-
-				if len(hide) == limit {
-					return nil, false
-				}
-
-				seen[h.Raw()] = true
-				hide = append(hide, h)
+	add := func(hs []review.Untrusted) bool {
+		for _, h := range hs {
+			if seen[h.Raw()] {
+				continue
 			}
+
+			if len(hide) == limit {
+				return false
+			}
+
+			seen[h.Raw()] = true
+			hide = append(hide, h)
+		}
+
+		return true
+	}
+
+	for _, text := range []string{line, string(stripJSONC([]byte(line)))} {
+		strs := jsonUnits(text)
+		if !add(unitSecrets(strs, known)) || !add(unitSecrets(wordUnits(text), known)) || !add(escapedWords(strs, known)) ||
+			!add(ruleSecrets(text, known)) {
+			return nil, false
 		}
 	}
 
 	return hide, true
+}
+
+// escapedWords are the JSON strings written with an escape whose decoded
+// text, read as words or as tool rules, holds a secret: a shell command in a
+// JSON string (mysql -p\"pw\", "Bash(mysql -p\"pw\")"), whose quotes the
+// line as written escapes. Each is hidden whole, since no part of the text
+// as written may match the decoded secret. Each string is decoded and split
+// once, so the cost stays linear.
+func escapedWords(strs []unit, known map[string]bool) []review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, u := range strs {
+		if u.raw != u.val && (len(unitSecrets(wordUnits(u.val), known)) > 0 || len(ruleSecrets(u.val, known)) > 0) {
+			hide = append(hide, review.NewUntrusted(u.raw))
+		}
+	}
+
+	return hide
+}
+
+// toolRule is a tool permission rule, a name and the text inside its
+// parentheses, up to the closing one or the end: Bash(mysql -ppw:*) in
+// Claude Code settings or allowed-tools, run_shell_command(git push) in
+// Gemini CLI's. RE2, so a scan is linear and its matches do not overlap.
+var toolRule = regexp.MustCompile(`[A-Za-z][\w-]*\(([^()]*)`)
+
+// ruleSecrets are the secrets of the commands inside the tool rules of s,
+// each read as a shell command of its own, without the :* that ends a
+// prefix rule: as one word, Bash(mysql is no tool that takes -p.
+func ruleSecrets(s string, known map[string]bool) []review.Untrusted {
+	var hide []review.Untrusted
+
+	for _, m := range toolRule.FindAllStringSubmatchIndex(s, -1) {
+		cmd := strings.TrimSuffix(s[m[2]:m[3]], ":*")
+		hide = append(hide, unitSecrets(wordUnits(cmd), known)...)
+	}
+
+	return hide
 }
 
 // unit is a JSON string or a word as written on a line and as decoded. For
@@ -230,15 +277,23 @@ func endsCommand(w string) bool {
 // password of -u or --user user:password, an Authorization header's
 // credential, and -p's value after a tool that takes a password there
 // (sshpass -p pw, docker login -p pw, mysql -ppw or -p'pw'). A $ reference
-// is not a secret, and neither is the unit after one.
+// is not a secret, and neither is the unit after one. A YAML anchor, alias
+// or tag may stand between a key and its value (password: &a !!str pw), so
+// the context of a unit is the unit before any of them. Such a word is still
+// read as a value too: a password may start with !, & or *.
 func contextSecrets(units []unit, i int, tools *credTools) []string {
 	tools.note(units, i)
 
-	if i == 0 {
+	j := i - 1
+	for j > 0 && yamlProperty(units, j) {
+		j--
+	}
+
+	if j < 0 {
 		return nil
 	}
 
-	v, prev := units[i].val, units[i-1].val
+	v, prev := units[i].val, quotedKey(units, j)
 
 	// A $ user may come with a literal password ("$USER:pw"); flagPassword
 	// refuses only a $ password. --user="admin:pw" splits at the quote into
@@ -266,6 +321,30 @@ func contextSecrets(units []unit, i int, tools *credTools) []string {
 	}
 
 	return append(out, authSecrets(units, i)...)
+}
+
+// quotedKey is unit j, or the key and unit j when unit j is the : or =
+// right after a quoted key ("password": or 'password'=), which the quote
+// splits from its name.
+func quotedKey(units []unit, j int) string {
+	if v := units[j].val; (v == ":" || v == "=") && j > 0 && units[j].gluedByQuote() {
+		return units[j-1].val + v
+	}
+
+	return units[j].val
+}
+
+// yamlNode is a YAML anchor (&name), alias (*name) or tag (!, !name,
+// !!name, !prefix!name) as one word. An anchor's name is any run of
+// non-space characters, Unicode and brackets included, as lenient parsers
+// read it.
+var yamlNode = regexp.MustCompile(`^(?:[&*]\S+|!(?:[\w.-]*!)?[\w.:/%-]*)$`)
+
+// yamlProperty reports whether unit j is a YAML anchor, alias or tag; a
+// verbatim tag (!<tag:yaml.org,2002:str>) splits at its angle brackets into
+// ! and the unit after it.
+func yamlProperty(units []unit, j int) bool {
+	return yamlNode.MatchString(units[j].val) || units[j].gap == "<" && j > 0 && units[j-1].val == "!"
 }
 
 // gluedSecrets are the values glued to a short flag: the password of
@@ -502,7 +581,8 @@ func valueSep(r rune) bool {
 }
 
 // jsonStrings are the contents, as written, of the double-quoted strings in
-// a line, comments included; an unterminated string ends the scan.
+// a line, comments included; an unterminated string runs to the end of the
+// line and ends the scan.
 func jsonStrings(line string) []string {
 	var out []string
 
@@ -511,16 +591,14 @@ func jsonStrings(line string) []string {
 			continue
 		}
 
-		j := i + 1
-		for j < len(line) && line[j] != '"' {
-			if line[j] == '\\' {
-				j++
+		j := stringEnd(line, i+1)
+		if j >= len(line) {
+			// A string the line does not close runs to its end: a JSON
+			// string cannot span lines.
+			if len(line) > i+1 {
+				out = append(out, line[i+1:])
 			}
 
-			j++
-		}
-
-		if j >= len(line) {
 			break
 		}
 
@@ -532,4 +610,19 @@ func jsonStrings(line string) []string {
 	}
 
 	return out
+}
+
+// stringEnd is the index of the quote that closes a JSON string whose text
+// starts at i, past its escapes; len(line) or more when the line does not
+// close it.
+func stringEnd(line string, i int) int {
+	for i < len(line) && line[i] != '"' {
+		if line[i] == '\\' {
+			i++
+		}
+
+		i++
+	}
+
+	return i
 }

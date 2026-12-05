@@ -50,3 +50,20 @@ func HookCues(cmd string) []string {
 
 	return out
 }
+
+// AGT007 runs AGT-007 on f with the skill script directories of diff.
+func AGT007(f changeset.File, base, head Tree, diff changeset.Diff) []review.Finding {
+	return agt007(f, addedLines(f), base, head, scanSkillScripts(diff, base, head))
+}
+
+func ToolEntries(values []string) []string { return toolEntries(values) }
+
+func UnrestrictedShell(entry string) bool { return unrestrictedShell(entry) }
+
+func AGT008(f changeset.File, base, head Tree) []review.Finding {
+	return agt008(f, addedLines(f), base, head)
+}
+
+func WFAI(f changeset.File, base, head Tree) []review.Finding { return wfai(f, base, head) }
+
+func DEP001(f changeset.File, base, head Tree) []review.Finding { return dep001(f, base, head) }

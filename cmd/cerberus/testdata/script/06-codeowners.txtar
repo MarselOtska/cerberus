@@ -1,6 +1,7 @@
 # Adding .claude/settings.json is AGT-002 High with reviewers from the base
 # CODEOWNERS. The change also rewrites CODEOWNERS, and that must not change
-# who is asked to review.
+# who is asked to review. AGT-008 advises on both: the allow rule the
+# settings add and the code owner rule the change removes.
 [!exec:git] skip
 [!exec:gitleaks] skip
 
@@ -33,5 +34,13 @@ HIGH      AGT-002  .claude/settings.json:1
           > {"permissions": {"allow": ["Bash(*)"]}}
           owners: @org/security
 
-1 finding: 1 high
+HIGH      AGT-008  .claude/settings.json:1
+          Agent permissions: allow rule added (experimental rule: advises only, never fails)
+          > {"permissions": {"allow": ["Bash(*)"]}}
+
+HIGH      AGT-008  .github/CODEOWNERS
+          Code owner rules removed or changed (experimental rule: advises only, never fails)
+          > /.claude/ @org/security
+
+3 findings: 3 high
 verdict: fail

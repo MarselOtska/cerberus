@@ -19,7 +19,9 @@ exits 1 cerberus scan --base main --head change
 stdout 'zizmor/not-audited'
 stdout '^verdict: fail$'
 
-# Moved between workflow names with the same bytes, it is the same broken file.
+# Moved between workflow names with the same bytes, it is the same broken file
+# to zizmor. WF-AI compares a rename at its new path and fails closed on a file
+# it cannot parse, so it advises; it is experimental and never fails (D12).
 exec git checkout -q main
 exec git checkout -q -b moved
 exec git mv .github/workflows/ci.yml .github/workflows/build.yml
@@ -27,7 +29,8 @@ exec git commit -q -m 'rename the broken workflow'
 
 exits 0 cerberus scan --base main --head moved
 ! stdout 'zizmor/not-audited'
-stdout '^verdict: pass$'
+stdout '^HIGH      WF-AI  \.github/workflows/build\.yml$'
+stdout '^verdict: advise$'
 
 -- repo/.github/workflows/ci.yml --
 name: ci

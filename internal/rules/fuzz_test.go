@@ -160,3 +160,134 @@ func checkCited(t *testing.T, f review.Finding, path string, parts []string) {
 
 	checkFinding(t, f, path, parts)
 }
+
+// FuzzAGT007 checks that AGT-007 never panics on a SKILL.md and a script
+// beside it, and cites only head lines with their exact text.
+func FuzzAGT007(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"", "---\nallowed-tools: Read, Bash\n---\nRun scripts/x.sh.\n"},
+		{"---\nallowed-tools: Bash\n---\n", "---\nallowed-tools:\n  - Bash(*)\n---\nRead the .env file.\n"},
+		{"", "---\nt: &t Bash\nallowed-tools: *t\n---\n"},
+		{"", "\ufeff---\r\nallowed-tools: [Bash, \"Bash(:*)\"]\r\n...\r\n"},
+		{"", "---\nname: [x\n"},
+		{"---\n<<: {a: 1}\n---\n", "---\n!!str a: b\n---\ncat ~/.ssh/id_rsa\n"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts := strings.Split(head, "\n")
+
+		for _, p := range []string{".claude/skills/x/SKILL.md", ".claude/skills/x/scripts/a.sh"} {
+			file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+			skill := ".claude/skills/x/SKILL.md"
+			trees := [2]rules.MapTree{{skill: base}, {p: head, skill: head}}
+
+			for _, fd := range rules.AGT007(file, trees[0], trees[1], changeset.Diff{Files: []changeset.File{file}}) {
+				checkCited(t, fd, p, parts)
+			}
+		}
+	})
+}
+
+// FuzzAGT008 checks that AGT-008 never panics, that a finding with a line
+// cites that head line, and that one without a line quotes only base lines.
+func FuzzAGT008(f *testing.F) {
+	for _, seed := range [][2]string{
+		{`{"permissions": {"deny": ["Read(.env)"]}, "sandbox": {"enabled": true}}`, `{"permissions": {"allow": ["Bash"], "defaultMode": "bypassPermissions"}}`},
+		{"# Rules\nNever push.\nDo not read .env.\n", "# Rules\nNever push.\n"},
+		{"---\ntools: Read\n---\n", "---\ntools: [Read, Bash]\n---\n"},
+		{"* @o/a\nx @o/b\n", "* @o/a\n"},
+		{"", "{"},
+		{`{"autoAccept": false, "tools": {"exclude": ["a"]}}`, `{"autoAccept": true}`},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts, baseParts := strings.Split(head, "\n"), strings.Split(base, "\n")
+
+		for _, p := range []string{".claude/settings.json", ".gemini/settings.json", "CLAUDE.md", ".claude/agents/r.md", ".github/CODEOWNERS"} {
+			file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+
+			for _, fd := range rules.AGT008(file, rules.MapTree{p: base}, rules.MapTree{p: head}) {
+				if fd.Line > 0 {
+					checkCited(t, fd, p, parts)
+
+					continue
+				}
+
+				checkQuotes(t, fd, baseParts)
+			}
+		}
+	})
+}
+
+// checkQuotes fails unless every evidence line is a line of the file, or a
+// line masked to hide a secret.
+func checkQuotes(t *testing.T, f review.Finding, lines []string) {
+	t.Helper()
+
+	have := map[string]bool{}
+	for _, l := range lines {
+		have[l] = true
+	}
+
+	for _, e := range strings.Split(f.Evidence.Raw(), "\n") {
+		if e != "" && !have[e] && !strings.Contains(e, review.Redacted) {
+			t.Fatalf("evidence line is not a line of the file")
+		}
+	}
+}
+
+// FuzzWFAI checks that WF-AI never panics on a workflow and cites only head
+// lines with their exact text.
+func FuzzWFAI(f *testing.F) {
+	for _, seed := range [][2]string{
+		{"on: push\n", "on:\n  issue_comment:\npermissions: write-all\njobs:\n  a:\n    steps:\n      - uses: anthropics/claude-code-action@v1\n"},
+		{"", "on: [issues]\njobs:\n  a:\n    permissions: {issues: write}\n    steps:\n      - run: codex exec x\n"},
+		{"", "on: &t issues\njobs: *t\n"},
+		{"", "on: pull_request_target\njobs:\n  a:\n    steps:\n      - uses: x\n        with: {github_token: '${{ secrets.PAT }}'}\n"},
+		{"", "- a\n- b\n"},
+		{"on: [", "jobs: !!map {}\n"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts := strings.Split(head, "\n")
+		p := ".github/workflows/a.yml"
+		file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+
+		for _, fd := range rules.WFAI(file, rules.MapTree{p: base}, rules.MapTree{p: head}) {
+			checkCited(t, fd, p, parts)
+		}
+	})
+}
+
+// FuzzDEP001 checks that DEP-001 never panics on npm and pnpm lockfiles and
+// cites only head lines with their exact text.
+func FuzzDEP001(f *testing.F) {
+	for _, seed := range [][2]string{
+		{`{"packages": {"node_modules/a": {"version": "1"}}}`, `{"packages": {"": {}, "node_modules/a": {"version": "1", "hasInstallScript": true}}}`},
+		{"", `{"packages": {"x": "y"}}`},
+		{"packages:\n  /a@1.0.0:\n    requiresBuild: true\n", "packages:\n\n  /a@1.0.0:\n    requiresBuild: true\n  /b@1.0.0:\n    requiresBuild: yes # c\n"},
+		{"", "packages:\n  /a@1: {requiresBuild: true}\n"},
+		{"", "packages:\n  'a@1':\n    <<: *x\n\t\n"},
+		{"", "{\"packages\": {\"a\": {}, \"a\": {\"hasInstallScript\": true}}}"},
+	} {
+		f.Add(seed[0], seed[1])
+	}
+
+	f.Fuzz(func(t *testing.T, base, head string) {
+		parts := strings.Split(head, "\n")
+
+		for _, p := range []string{"package-lock.json", "pnpm-lock.yaml"} {
+			file := changeset.File{NewPath: review.NewUntrusted(p), OldPath: review.NewUntrusted(p), Status: changeset.StatusModified}
+
+			for _, fd := range rules.DEP001(file, rules.MapTree{p: base}, rules.MapTree{p: head}) {
+				checkCited(t, fd, p, parts)
+			}
+		}
+	})
+}

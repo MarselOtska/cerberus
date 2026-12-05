@@ -154,7 +154,7 @@ func sameEntries(a, b []suppress.Entry) bool {
 // isSentinel reports whether err wraps one of the errors Parse documents.
 func isSentinel(err error) bool {
 	for _, s := range []error{
-		ErrTooLarge, ErrSyntax, ErrDocuments, ErrAnchor, ErrTag, ErrNotMapping,
+		ErrTooLarge, ErrSyntax, ErrTooDeep, ErrTooManyTokens, ErrDocuments, ErrAnchor, ErrTag, ErrNotMapping,
 		ErrUnknownKey, ErrDuplicateKey, ErrMissingVersion, ErrVersion, ErrFailOn, ErrModel, ErrProvider, ErrBaseURL, ErrEndpoint,
 		ErrSuppressions, ErrSuppression, ErrAllowRemoteMCP, ErrHost, suppress.ErrRule, suppress.ErrPath, suppress.ErrReason,
 	} {

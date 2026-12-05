@@ -15,9 +15,11 @@ import (
 
 	"github.com/MarselOtska/cerberus/internal/app"
 	"github.com/MarselOtska/cerberus/internal/config"
+	"github.com/MarselOtska/cerberus/internal/decide"
 	"github.com/MarselOtska/cerberus/internal/forge/github"
 	"github.com/MarselOtska/cerberus/internal/pack"
 	"github.com/MarselOtska/cerberus/internal/reason"
+	"github.com/MarselOtska/cerberus/internal/rules"
 	"github.com/MarselOtska/cerberus/internal/scanners"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
@@ -43,6 +45,7 @@ const usageText = `usage:
                   [--post --pr N --head-sha SHA [--head-repo OWNER/NAME]
                    [--bot LOGIN] [--check-name NAME]] DIR
   cerberus doctor [--dir .] [--osv-db DIR]
+  cerberus explain [RULE-ID]
 
 exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
 `
@@ -89,6 +92,40 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return reportCmd(ctx, args[1:], stdout, stderr)
 	case "doctor":
 		return doctor(ctx, args[1:], stdout, stderr)
+	case "explain":
+		return explain(args[1:], stdout, stderr)
+	default:
+		return usage(stderr)
+	}
+}
+
+// explain prints the page of one rule, built into the binary, or with no ID
+// lists every rule ID and its stage. An ID with no page exits 2; the ID is
+// not echoed, only the fixed message.
+func explain(args []string, stdout, stderr io.Writer) int {
+	switch len(args) {
+	case 0:
+		for _, id := range rules.IDs() {
+			stage := "stable"
+			if decide.Experimental(id) {
+				stage = "experimental"
+			}
+
+			_, _ = fmt.Fprintf(stdout, "%-7s  %s\n", id, stage)
+		}
+
+		return exitOK
+	case 1:
+		page, ok := rules.Explain(args[0])
+		if !ok {
+			_, _ = fmt.Fprintln(stderr, "cerberus: explain: unknown rule ID; run cerberus explain for the list")
+
+			return exitUsage
+		}
+
+		_, _ = io.WriteString(stdout, page)
+
+		return exitOK
 	default:
 		return usage(stderr)
 	}
