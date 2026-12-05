@@ -157,7 +157,8 @@ jobs:
       - name: Secret scan
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --redact --no-banner
 
-  # D11: a change to the model's system prompt needs a new bench run. The
+  # D11: a change to the model's system prompt needs a new bench run, so
+  # bench/RESULTS.md and bench/results/*.json must change with it. The
   # checkout is the merge commit, so base...HEAD is what the pull request
   # changes. The script is the one `just d11` runs.
   bench-results:
@@ -179,7 +180,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check bench/RESULTS.md
+      - name: Check the bench results changed
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/d11-check.sh "$BASE_SHA" HEAD

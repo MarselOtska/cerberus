@@ -18,7 +18,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 | `just fmt` | Format Go code in place (gofumpt, goimports). |
 | `just vuln` | govulncheck on reachable code. |
 | `just bench` | Runs CerberusBench (deterministic layer) and rewrites `bench/RESULTS.md` and `bench/results/deterministic.json`. |
-| `just d11` | Fails when `internal/reason/prompt/` changed since `main` and `bench/RESULTS.md` did not (D11); CI runs the same script. |
+| `just d11` | Fails when `internal/reason/prompt/` changed since `main` and `bench/RESULTS.md` and `bench/results/*.json` did not both change (D11); CI runs the same script. |
 | `lefthook install` | Installs the pre-commit (gitleaks, format, workflow lint) and pre-push (`just check`) hooks. |
 
 ## Layout
@@ -77,7 +77,7 @@ Rules for T3:
 1. Declare the tier before the first edit.
 2. Check the change against threats T1 to T10 and say which ones it touches. The threats are in `docs/threat-model.md`.
 3. A different model reviews the change than the one that wrote it. Opus builds; Fable 5.2 reviews.
-4. A change to a system prompt needs a new bench run and an updated `bench/RESULTS.md` (D11).
+4. A change to a system prompt needs a new bench run and an updated `bench/RESULTS.md` and `bench/results/*.json` (D11).
 
 ## Hard rules
 
