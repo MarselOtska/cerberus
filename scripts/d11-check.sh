@@ -15,7 +15,9 @@ fi
 base=$1
 head=${2:-HEAD}
 
-changed=$(git diff --name-only "$base...$head")
+# --no-renames lists a moved file under both names, so moving the prompt out
+# of internal/reason/prompt/ still counts as a change there.
+changed=$(git diff --no-renames --name-only "$base...$head")
 
 if ! printf '%s\n' "$changed" | grep -q '^internal/reason/prompt/'; then
 	exit 0

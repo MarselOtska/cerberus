@@ -28,17 +28,21 @@ func TestD11Check(t *testing.T) {
 		name string
 		head []File
 		want int
+		drop string
 	}{
-		{"no prompt change", []File{{Path: "README.md", Data: []byte("b\n")}}, 0},
+		// git diff follows renames by default and would list only the new
+		// name, outside internal/reason/prompt/, so the move slipped past.
+		{"prompt renamed away", []File{{Path: "internal/reason/system.md", Data: []byte("old\n")}}, 1, "internal/reason/prompt/system.md"},
+		{"no prompt change", []File{{Path: "README.md", Data: []byte("b\n")}}, 0, ""},
 		{"prompt and results", []File{
 			{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")},
 			{Path: "bench/RESULTS.md", Data: []byte("new\n")},
-		}, 0},
-		{"prompt without results", []File{{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")}}, 1},
+		}, 0, ""},
+		{"prompt without results", []File{{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")}}, 1, ""},
 		{"prompt and other bench file", []File{
 			{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")},
 			{Path: "bench/results/deterministic.json", Data: []byte("{}\n")},
-		}, 1},
+		}, 1, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -50,7 +54,7 @@ func TestD11Check(t *testing.T) {
 			}
 
 			dir := t.TempDir()
-			if err := buildRepo(context.Background(), dir, Archive{Base: base, Head: overlay(base, tc.head), Commit: "change\n"}); err != nil {
+			if err := buildRepo(context.Background(), dir, Archive{Base: base, Head: without(overlay(base, tc.head), tc.drop), Commit: "change\n"}); err != nil {
 				t.Fatal(err)
 			}
 
@@ -77,6 +81,11 @@ func overlay(base, changes []File) []File {
 	}
 
 	return out
+}
+
+// without is files less the one at path p.
+func without(files []File, p string) []File {
+	return slices.DeleteFunc(files, func(f File) bool { return f.Path == p })
 }
 
 // runD11 runs the script in dir on main...change and returns its exit code.
