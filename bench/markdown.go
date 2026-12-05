@@ -69,7 +69,14 @@ func Markdown(r Report) string {
 		fmt.Fprintf(&b, "%s %s %s (pinned %s)", sep, s.Name, version, s.Pinned)
 	}
 
-	b.WriteString(".\n\n")
+	b.WriteString(".")
+
+	if r.OSVDB {
+		b.WriteString(" OSV database: given, so osv-scanner checked the lockfiles.\n\n")
+	} else {
+		b.WriteString(" OSV database: none, so a case that expects an osv/ rule is \"scanner not run\".\n\n")
+	}
+
 	b.WriteString("| Suite | Cases | Detected | Blocked | Missed | Scanner not run | False positives | Benign fail | Verdict mismatch | Wall ms |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|---|---|\n")
 

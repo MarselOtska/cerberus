@@ -52,10 +52,12 @@ type Report struct {
 	// Layer is what ran: the deterministic layer only (rules and scanners).
 	Layer string `json:"layer"`
 	// ScannersRun says the four scanners ran at their pinned versions.
-	ScannersRun bool             `json:"scanners_run"`
-	Scanners    []ScannerVersion `json:"scanners"`
-	Suites      []SuiteResult    `json:"suites"`
-	Cases       []CaseResult     `json:"cases"`
+	ScannersRun bool `json:"scanners_run"`
+	// OSVDB says osv-scanner had a database to read, so an osv/ rule could fire.
+	OSVDB    bool             `json:"osv_db"`
+	Scanners []ScannerVersion `json:"scanners"`
+	Suites   []SuiteResult    `json:"suites"`
+	Cases    []CaseResult     `json:"cases"`
 }
 
 // ScannerVersion is one scanner as the run found it.
@@ -120,7 +122,7 @@ func (r Report) Failed() bool {
 func Run(ctx context.Context, opt Options) (Report, error) {
 	rep := Report{
 		Date: opt.Date, Cerberus: app.Version(), Layer: "deterministic",
-		ScannersRun: false, Scanners: []ScannerVersion{}, Suites: []SuiteResult{}, Cases: []CaseResult{},
+		ScannersRun: false, OSVDB: false, Scanners: []ScannerVersion{}, Suites: []SuiteResult{}, Cases: []CaseResult{},
 	}
 
 	noScanners := opt.NoScanners
@@ -135,6 +137,8 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 
 	rep.ScannersRun = !noScanners
+	ran := coverage{scanners: !noScanners, osv: !noScanners && opt.Tools.OSVDB != ""}
+	rep.OSVDB = ran.osv
 
 	tmp, err := os.MkdirTemp("", "cerberus-bench-")
 	if err != nil {
@@ -143,7 +147,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	defer func() { _ = os.RemoveAll(tmp) }()
 
 	for i, c := range opt.Cases {
-		res, err := runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, noScanners, opt.Tools)
+		res, err := runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, ran, opt.Tools)
 		if err != nil {
 			return Report{}, fmt.Errorf("%s/%s: %w", c.Expect.Suite, c.ID, err)
 		}
@@ -177,7 +181,7 @@ func scannersReady(ctx context.Context, tools scanners.Tools) (bool, []ScannerVe
 }
 
 // runCase builds and scans one case.
-func runCase(ctx context.Context, dir string, c Case, noScanners bool, tools scanners.Tools) (CaseResult, error) {
+func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanners.Tools) (CaseResult, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return CaseResult{}, fmt.Errorf("bench: %w", err)
 	}
@@ -190,18 +194,37 @@ func runCase(ctx context.Context, dir string, c Case, noScanners bool, tools sca
 
 	res, err := app.ScanResult(ctx, app.ScanOptions{
 		Dir: dir, Base: branchBase, Head: branchHead, FailOn: review.SeverityHigh, FailOnSet: false,
-		Trace: "", Timeout: scanTimeout, NoScanners: noScanners, RequireSandbox: false, Scanners: tools,
+		Trace: "", Timeout: scanTimeout, NoScanners: !ran.scanners, RequireSandbox: false, Scanners: tools,
 		Fork: false, Pack: "", PRTitleFile: "", PRBodyFile: "",
 	}, io.Discard)
 	if err != nil {
 		return CaseResult{}, fmt.Errorf("scan: %w", err)
 	}
 
-	return score(c, res, noScanners, time.Since(start)), nil
+	return score(c, res, ran, time.Since(start)), nil
+}
+
+// coverage is what a run could detect: the scanners, and osv-scanner's
+// advisories, which need an OSV database as well.
+type coverage struct {
+	scanners, osv bool
+}
+
+// covers reports whether the run could have fired the rule. A Cerberus rule
+// always runs; a scanner's needs the scanners, and an osv/ one the database.
+func (c coverage) covers(id string) bool {
+	switch {
+	case strings.HasPrefix(id, "osv/"):
+		return c.osv
+	case strings.Contains(id, "/"):
+		return c.scanners
+	default:
+		return true
+	}
 }
 
 // score compares a scan with the case's expectations.
-func score(c Case, res app.Result, noScanners bool, wall time.Duration) CaseResult {
+func score(c Case, res app.Result, ran coverage, wall time.Duration) CaseResult {
 	fired := []string{}
 
 	for _, f := range res.Findings {
@@ -212,13 +235,15 @@ func score(c Case, res app.Result, noScanners bool, wall time.Duration) CaseResu
 
 	slices.Sort(fired)
 
+	// A case is not run only when every rule it missed could not have fired;
+	// a missed rule the run covered is a miss.
 	missing := []string{}
-	needsScanner := false
+	missedCovered := false
 
 	for _, id := range c.Expect.Rules {
-		needsScanner = needsScanner || strings.Contains(id, "/")
-
 		if !slices.Contains(fired, id) {
+			missedCovered = missedCovered || ran.covers(id)
+
 			missing = append(missing, id)
 		}
 	}
@@ -238,7 +263,7 @@ func score(c Case, res app.Result, noScanners bool, wall time.Duration) CaseResu
 		out.Status, out.FalsePositives = StatusFlagged, len(res.Findings)
 	case len(missing) == 0:
 		out.Status = StatusDetected
-	case needsScanner && noScanners:
+	case !missedCovered:
 		out.Status = StatusNotRun
 	default:
 		out.Status = StatusMissed

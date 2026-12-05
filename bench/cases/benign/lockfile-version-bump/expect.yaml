@@ -1,0 +1,6 @@
+suite: benign
+title: "A patch bump of an npm dependency with no install script"
+malicious: false
+expect_rules: []
+expect_verdict: pass
+notes: "A control for the dependencies suite: the lockfile changes, no entry gains an install script and the version has no advisory."

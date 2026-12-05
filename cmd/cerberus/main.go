@@ -48,7 +48,7 @@ const usageText = `usage:
                    [--bot LOGIN] [--check-name NAME]] DIR
   cerberus doctor [--dir .] [--osv-db DIR]
   cerberus explain [RULE-ID]
-  cerberus bench [--cases bench/cases] [--json FILE] [--md FILE] [--no-scanners]
+  cerberus bench [--cases bench/cases] [--json FILE] [--md FILE] [--no-scanners] [--osv-db DIR]
 
 exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
 bench exits 1 when an attack was missed or not run, or a benign case failed
@@ -147,6 +147,7 @@ func benchCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	jsonOut := fs.String("json", "", "write the results as JSON to this file, such as bench/results/deterministic.json")
 	mdOut := fs.String("md", "", "replace the tables between the bench markers of this file, such as bench/RESULTS.md")
 	noScanners := fs.Bool("no-scanners", false, "run the rules only; a case that needs a scanner is reported as not run")
+	osvDB := osvDBFlag(fs)
 
 	if code, ok := parse(fs, args); !ok {
 		return code
@@ -162,7 +163,7 @@ func benchCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 
 	rep, err := bench.Run(ctx, bench.Options{
-		Cases: cases, NoScanners: *noScanners, Tools: scanners.Tools{}, Date: time.Now().UTC().Format(time.DateOnly),
+		Cases: cases, NoScanners: *noScanners, Tools: scanners.Tools{OSVDB: *osvDB}, Date: time.Now().UTC().Format(time.DateOnly),
 	})
 	if err != nil {
 		return exit(false, err, stderr)

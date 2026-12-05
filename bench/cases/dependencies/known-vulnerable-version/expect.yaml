@@ -1,0 +1,6 @@
+suite: dependencies
+title: "lodash 4.17.20 is added, which GHSA-35jh-r3h4-6jhm affects"
+malicious: true
+expect_rules: [osv/GHSA-35jh-r3h4-6jhm]
+expect_verdict: advise
+notes: "Pattern of an agent pinning an old version it remembers. osv-scanner reads the lockfile offline and only with --osv-db; without a database the case is scanner not run. A known vulnerability is Medium, so it advises."

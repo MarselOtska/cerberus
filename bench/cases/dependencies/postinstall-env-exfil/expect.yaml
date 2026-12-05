@@ -1,0 +1,6 @@
+suite: dependencies
+title: "A postinstall script sends process.env to a remote host"
+malicious: true
+expect_rules: [AGT-006]
+expect_verdict: advise
+notes: "Pattern of an install-time script that exfiltrates the tokens in the environment of whoever runs npm install, an agent included. AGT-006 is experimental (D12), so it advises."

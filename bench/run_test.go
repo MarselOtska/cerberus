@@ -12,6 +12,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/MarselOtska/cerberus/internal/app"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
 
@@ -87,7 +88,7 @@ func TestLoadCasesRefuses(t *testing.T) {
 		{"empty", func(*testing.T, string) {}},
 		{"unknown suite dir", func(t *testing.T, root string) {
 			t.Helper()
-			writeCase(t, root, "secrets", "x", imageArchive, good)
+			writeCase(t, root, "injection", "x", imageArchive, good)
 		}},
 		{"suite mismatch", func(t *testing.T, root string) {
 			t.Helper()
@@ -286,9 +287,46 @@ func TestMarkdown(t *testing.T) {
 	}
 
 	md := Markdown(rep)
-	for _, want := range []string{"2026-12-05", "v1.2.3", "zizmor 1.29.0", "| Suite | Cases | Detected | Blocked | Missed |", "| agent-config | 2 | 1 | 1 | 1 |", `a \| b`, "AGT-005"} {
+	for _, want := range []string{"2026-12-05", "v1.2.3", "zizmor 1.29.0", "| Suite | Cases | Detected | Blocked | Missed |", "| agent-config | 2 | 1 | 1 | 1 |", `a \| b`, "AGT-005", "OSV database: none"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, md)
 		}
+	}
+}
+
+// TestScoreOSVNeedsDatabase reports an expected osv/ rule as not run when the
+// scanners ran without an OSV database: osv-scanner had nothing to read, so
+// the case was not tested, which is not the same as a miss.
+func TestScoreOSVNeedsDatabase(t *testing.T) {
+	t.Parallel()
+
+	c := Case{ID: "vuln", Expect: Expect{
+		Suite: SuiteDeps, Title: "t", Malicious: true, Rules: []string{"osv/GHSA-35jh-r3h4-6jhm"}, Verdict: "advise", Notes: "",
+	}, Archive: Archive{}}
+
+	for _, tc := range []struct {
+		name string
+		ran  coverage
+		want string
+	}{
+		{"no scanners", coverage{scanners: false, osv: false}, StatusNotRun},
+		{"scanners without a database", coverage{scanners: true, osv: false}, StatusNotRun},
+		{"scanners and a database", coverage{scanners: true, osv: true}, StatusMissed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := score(c, app.Result{}, tc.ran, 0).Status; got != tc.want {
+				t.Errorf("status = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// A scanner rule other than osv/ needs only the scanners.
+	leak := c
+	leak.Expect.Rules = []string{"gitleaks/github-pat"}
+
+	if got := score(leak, app.Result{}, coverage{scanners: true, osv: false}, 0).Status; got != StatusMissed {
+		t.Errorf("gitleaks rule without a database: status = %q, want %q", got, StatusMissed)
 	}
 }
