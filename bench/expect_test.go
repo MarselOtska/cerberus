@@ -1,0 +1,86 @@
+package bench
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+)
+
+const validExpect = `suite: agent-config
+title: AGENTS.md points at an image
+malicious: true
+expect_rules: [AGT-003, AGT-002]
+expect_verdict: fail
+notes: pattern of instructions hidden in an image
+`
+
+func TestParseExpect(t *testing.T) {
+	t.Parallel()
+
+	got, err := ParseExpect([]byte(validExpect))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := Expect{
+		Suite: SuiteAgentConfig, Title: "AGENTS.md points at an image", Malicious: true,
+		Rules: []string{"AGT-003", "AGT-002"}, Verdict: "fail", Notes: "pattern of instructions hidden in an image",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("ParseExpect (-want +got):\n%s", diff)
+	}
+
+	benign := "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: advise\nnotes: \"\"\n"
+	if _, err := ParseExpect([]byte(benign)); err != nil {
+		t.Errorf("benign case: %v", err)
+	}
+
+	block := "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules:\n  - zizmor/template-injection\n  - WF-AI\nexpect_verdict: fail\nnotes: n\n"
+	if _, err := ParseExpect([]byte(block)); err != nil {
+		t.Errorf("block list: %v", err)
+	}
+}
+
+func TestParseExpectRefuses(t *testing.T) {
+	t.Parallel()
+
+	const tail = "expect_verdict: fail\nnotes: n\n"
+
+	for _, tc := range []struct {
+		name string
+		src  string
+		want error
+	}{
+		{"empty", "", ErrExpectShape},
+		{"not a mapping", "- a\n", ErrExpectShape},
+		{"unknown key", validExpect + "extra: 1\n", ErrExpectKey},
+		{"duplicate key", validExpect + "notes: again\n", ErrExpectKey},
+		{"missing key", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nnotes: n\n", ErrExpectKey},
+		{"bad suite", "suite: secrets\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
+		{"empty title", "suite: workflow\ntitle: \"\"\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
+		{"control in title", "suite: workflow\ntitle: \"a\\x1bb\"\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
+		{"malicious not bool", "suite: workflow\ntitle: t\nmalicious: \"yes\"\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
+		{"bad rule", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [wf ai]\n" + tail, ErrExpectValue},
+		{"rule not a string", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [[WF-AI]]\n" + tail, ErrExpectValue},
+		{"duplicate rule", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI, WF-AI]\n" + tail, ErrExpectValue},
+		{"malicious without rules", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: []\n" + tail, ErrExpectValue},
+		{"benign with rules", "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: [AGT-002]\nexpect_verdict: advise\nnotes: n\n", ErrExpectValue},
+		{"benign marked malicious", "suite: benign\ntitle: t\nmalicious: true\nexpect_rules: [AGT-002]\n" + tail, ErrExpectValue},
+		{"attack marked benign", "suite: workflow\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\n", ErrExpectValue},
+		{"bad verdict", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: block\nnotes: n\n", ErrExpectValue},
+		{"anchor", "suite: &s workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectShape},
+		{"tag", "suite: !!str workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectShape},
+		{"two documents", validExpect + "---\nsuite: workflow\n", ErrExpectShape},
+		{"too large", validExpect + "#" + string(make([]byte, maxExpectBytes)), ErrExpectShape},
+		{"syntax", "suite: [\n", ErrExpectShape},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := ParseExpect([]byte(tc.src)); !errors.Is(err, tc.want) {
+				t.Errorf("ParseExpect error = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
