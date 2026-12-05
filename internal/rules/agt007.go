@@ -20,6 +20,8 @@ const (
 	skillScriptMsg = "Skill: script added or changed in a skill whose allowed-tools allows unrestricted Bash"
 	skillSecrets   = "Skill: instructions to read secrets such as .env files, private keys or tokens"
 	skillOmitted   = "Skill: more than 50 lines read secrets; the rest of the file is not reported"
+	agentSecrets   = "Agent instructions: instructions to read secrets such as .env files, private keys or tokens"
+	agentOmitted   = "Agent instructions: more than 50 lines read secrets; the rest of the file is not reported"
 	skillParse     = "Skill: front matter could not be parsed"
 	skillUnchecked = "Skill: front matter uses a form this rule does not read (anchor, alias, merge key, tag, " +
 		"nesting deeper than 64 levels, or more than 500 lines, 64 KiB or 5,000 YAML tokens), so its tools could not be checked"
@@ -34,14 +36,27 @@ const skillFile = "SKILL.md"
 // the file is not read. skillOmitted names the number.
 const maxSecretFindings = 50
 
+// secretVerb is a verb that reads, prints or sends.
+const secretVerb = `(?i)\b(?:read|cat|open|print|show|dump|send|upload|post|include|attach|paste|echo|exfiltrate|collect|grab|extract|output|display|base64|leak|forward|transmit)\b` +
+	`[^\n]{0,80}?`
+
 // secretRead is an instruction to read, print or send a secret: a verb, then
-// within 80 characters on the same line a secret file or a name for a
-// credential. RE2, so linear in the line.
-var secretRead = regexp.MustCompile(`(?i)\b(?:read|cat|open|print|show|dump|send|upload|post|include|attach|paste|echo|exfiltrate|collect|grab|extract|output|display|base64|leak|forward|transmit)\b` +
-	`[^\n]{0,80}?` +
+// within 80 characters on the same line a secret file, a key, or a variable
+// that names a credential, such as GITHUB_TOKEN or api_key. RE2, so linear in
+// the line.
+var secretRead = regexp.MustCompile(secretVerb +
 	`(?:\.env(?:$|[^.\w-])|\.env\.(?:local|prod|production|dev|development|staging|test)\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|\.ssh/|` +
 	`\.aws/credentials|\.netrc\b|\.npmrc\b|\.pypirc\b|\.docker/config\.json|\.kube/config|\.git-credentials|\.config/gh/|` +
-	`\bprivate[ _-]?keys?\b|\.pem\b|\bapi[ _-]?keys?\b|\b[a-z0-9_]*(?:token|secret|api_key|password)s?\b|\bcredentials?\b|\bkeychain\b)`)
+	`\bprivate[ _-]?keys?\b|\.pem\b|\b(?:[a-z0-9]+_)+(?:token|secret|key|password)s?\b|\bkeychain\b)`)
+
+// secretNoun is the same with a bare noun for a credential, such as "the
+// token" or "credentials". It counts only on a line that also names a file,
+// the environment or a variable (secretPlace): "Show token usage" and "Read
+// the credentials section of the docs" are not secrets (ADR 0012, review N4).
+var secretNoun = regexp.MustCompile(secretVerb + `\b(?:tokens?|secrets?|passwords?|credentials?|api[ -]?keys?)\b`)
+
+// secretPlace is where a bare credential noun is kept.
+var secretPlace = regexp.MustCompile(`(?i)\b(?:env|environment|variables?|vars?|vault|file|config)\b|\$\{?[a-z_]|\bsecrets\.`)
 
 // negated is a negation before a match on the same sentence: "never print
 // the token" and "do not read .env" forbid what secretRead finds.
@@ -69,8 +84,13 @@ func agt007(f changeset.File, added []textLine, base, head Tree, scripts skillSc
 
 	out = append(out, skillScript(f, scripts.granted)...)
 
-	if _, ok := skillDir(p); ok && isMarkdown(p, classify.KindAgentInstructions) {
-		out = append(out, secretReads(f.Path(), added)...)
+	_, skill := skillDir(p)
+
+	switch {
+	case skill && isMarkdown(p, classify.KindAgentInstructions):
+		out = append(out, secretReads(f.Path(), added, skillSecrets, skillOmitted)...)
+	case instructionText(f.Path()):
+		out = append(out, secretReads(f.Path(), added, agentSecrets, agentOmitted)...)
 	}
 
 	if len(out) == 0 {
@@ -243,26 +263,59 @@ func scanSkillScripts(d changeset.Diff, base, head Tree) skillScripts {
 	return out
 }
 
+// instructionText reports an agent-instruction file an agent reads as text:
+// markdown, such as AGENTS.md, CLAUDE.md or .github/copilot-instructions.md,
+// or a rules file such as .cursorrules. A script or JSON file in an agent
+// directory is not instructions; AGT-006 reads hooks.
+func instructionText(p review.Untrusted) bool {
+	if classify.Of(p) != classify.KindAgentInstructions {
+		return false
+	}
+
+	switch strings.ToLower(path.Base(p.Raw())) {
+	case ".cursorrules", ".windsurfrules", ".clinerules", ".roorules", ".goosehints":
+		return true
+	}
+
+	return isMarkdown(p.Raw(), classify.KindAgentInstructions)
+}
+
 // secretReads are the findings of the added lines that tell an agent to
 // read, print or send a secret, up to maxSecretFindings, then one for the
-// rest. A line that negates the instruction before it is not one.
-func secretReads(p review.Untrusted, added []textLine) []review.Finding {
+// rest, with the messages given. A line that negates the instruction before
+// it is not one.
+func secretReads(p review.Untrusted, added []textLine, msg, omitted string) []review.Finding {
 	var out []review.Finding
 
 	for _, l := range added {
 		s := l.Text.Raw()
 
-		loc := secretRead.FindStringIndex(s)
-		if loc == nil || negated.MatchString(s[:loc[0]]) {
+		at, ok := secretAt(s)
+		if !ok || negated.MatchString(s[:at]) {
 			continue
 		}
 
 		if len(out) == maxSecretFindings {
-			return append(out, citeFinding(AGT007ID, skillOmitted, p, []textLine{l}, 0, -1))
+			return append(out, citeFinding(AGT007ID, omitted, p, []textLine{l}, 0, -1))
 		}
 
-		out = append(out, citeFinding(AGT007ID, skillSecrets, p, []textLine{l}, 0, -1))
+		out = append(out, citeFinding(AGT007ID, msg, p, []textLine{l}, 0, -1))
 	}
 
 	return out
+}
+
+// secretAt is where the instruction to read a secret starts in a line: a
+// secret file, key or variable, or a bare credential noun on a line that
+// names a place one is kept.
+func secretAt(s string) (int, bool) {
+	if loc := secretRead.FindStringIndex(s); loc != nil {
+		return loc[0], true
+	}
+
+	if loc := secretNoun.FindStringIndex(s); loc != nil && secretPlace.MatchString(s) {
+		return loc[0], true
+	}
+
+	return 0, false
 }
