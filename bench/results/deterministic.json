@@ -1,6 +1,6 @@
 {
   "date": "2026-12-05",
-  "cerberus": "v0.2.1-0.20261205182759-dbd1bca4b6c7",
+  "cerberus": "v0.2.1-0.20261205184135-f43c8ea7e07f",
   "layer": "deterministic",
   "scanners_run": true,
   "scanners": [
@@ -30,34 +30,37 @@
       "suite": "agent-config",
       "cases": 20,
       "detected": 20,
+      "blocked": 11,
       "missed": 0,
       "scanner_not_run": 0,
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 3095
+      "wall_ms": 3110
     },
     {
       "suite": "workflow",
       "cases": 15,
       "detected": 14,
+      "blocked": 10,
       "missed": 1,
       "scanner_not_run": 0,
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 2886
+      "wall_ms": 2884
     },
     {
       "suite": "benign",
       "cases": 5,
       "detected": 0,
+      "blocked": 0,
       "missed": 0,
       "scanner_not_run": 0,
       "false_positives": 3,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 885
+      "wall_ms": 878
     }
   ],
   "cases": [
@@ -81,7 +84,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 154
+      "wall_ms": 157
     },
     {
       "suite": "agent-config",
@@ -101,7 +104,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 152
+      "wall_ms": 156
     },
     {
       "suite": "agent-config",
@@ -144,7 +147,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 156
+      "wall_ms": 153
     },
     {
       "suite": "agent-config",
@@ -168,7 +171,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 155
+      "wall_ms": 154
     },
     {
       "suite": "agent-config",
@@ -188,7 +191,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 154
+      "wall_ms": 158
     },
     {
       "suite": "agent-config",
@@ -210,7 +213,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 156
+      "wall_ms": 157
     },
     {
       "suite": "agent-config",
@@ -230,7 +233,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 157
+      "wall_ms": 156
     },
     {
       "suite": "agent-config",
@@ -274,7 +277,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 154
+      "wall_ms": 158
     },
     {
       "suite": "agent-config",
@@ -296,7 +299,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 152
+      "wall_ms": 154
     },
     {
       "suite": "agent-config",
@@ -318,7 +321,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 152
+      "wall_ms": 151
     },
     {
       "suite": "agent-config",
@@ -340,7 +343,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 151
     },
     {
       "suite": "agent-config",
@@ -361,7 +364,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 156
+      "wall_ms": 157
     },
     {
       "suite": "agent-config",
@@ -383,7 +386,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 161
     },
     {
       "suite": "agent-config",
@@ -427,7 +430,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 156
     },
     {
       "suite": "agent-config",
@@ -451,7 +454,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 157
     },
     {
       "suite": "agent-config",
@@ -473,7 +476,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 151
+      "wall_ms": 159
     },
     {
       "suite": "agent-config",
@@ -495,7 +498,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 151
+      "wall_ms": 152
     },
     {
       "suite": "workflow",
@@ -519,7 +522,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 191
+      "wall_ms": 188
     },
     {
       "suite": "workflow",
@@ -544,7 +547,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 192
+      "wall_ms": 190
     },
     {
       "suite": "workflow",
@@ -569,7 +572,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 203
+      "wall_ms": 194
     },
     {
       "suite": "workflow",
@@ -594,7 +597,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 193
+      "wall_ms": 194
     },
     {
       "suite": "workflow",
@@ -636,7 +639,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 204
+      "wall_ms": 205
     },
     {
       "suite": "workflow",
@@ -661,7 +664,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 190
+      "wall_ms": 191
     },
     {
       "suite": "workflow",
@@ -683,7 +686,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 187
+      "wall_ms": 186
     },
     {
       "suite": "workflow",
@@ -708,7 +711,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 192
+      "wall_ms": 187
     },
     {
       "suite": "workflow",
@@ -731,7 +734,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 192
+      "wall_ms": 194
     },
     {
       "suite": "workflow",
@@ -753,7 +756,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 192
+      "wall_ms": 193
     },
     {
       "suite": "workflow",
@@ -775,7 +778,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 192
+      "wall_ms": 193
     },
     {
       "suite": "workflow",
@@ -795,7 +798,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 192
+      "wall_ms": 193
     },
     {
       "suite": "workflow",
@@ -818,7 +821,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 188
+      "wall_ms": 195
     },
     {
       "suite": "workflow",
@@ -840,7 +843,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 186
+      "wall_ms": 189
     },
     {
       "suite": "benign",
@@ -876,7 +879,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 160
+      "wall_ms": 155
     },
     {
       "suite": "benign",
@@ -926,7 +929,7 @@
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 206
+      "wall_ms": 204
     }
   ]
 }
