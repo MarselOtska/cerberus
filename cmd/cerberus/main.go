@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/MarselOtska/cerberus/bench"
 	"github.com/MarselOtska/cerberus/internal/app"
 	"github.com/MarselOtska/cerberus/internal/config"
 	"github.com/MarselOtska/cerberus/internal/decide"
@@ -46,8 +48,10 @@ const usageText = `usage:
                    [--bot LOGIN] [--check-name NAME]] DIR
   cerberus doctor [--dir .] [--osv-db DIR]
   cerberus explain [RULE-ID]
+  cerberus bench [--cases bench/cases] [--json FILE] [--md FILE] [--no-scanners]
 
 exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
+bench exits 1 when an attack was missed or not run, or a benign case failed
 `
 
 func main() {
@@ -94,6 +98,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return doctor(ctx, args[1:], stdout, stderr)
 	case "explain":
 		return explain(args[1:], stdout, stderr)
+	case "bench":
+		return benchCmd(ctx, args[1:], stdout, stderr)
 	default:
 		return usage(stderr)
 	}
@@ -129,6 +135,82 @@ func explain(args []string, stdout, stderr io.Writer) int {
 	default:
 		return usage(stderr)
 	}
+}
+
+// benchCmd runs CerberusBench over the cases directory with the
+// deterministic layer only, prints the tables, and with --json and --md
+// writes the results (ADR 0013). It exits 1 when an attack was missed or
+// could not run for want of a scanner, or a benign case failed.
+func benchCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	fs := newFlagSet("bench", stderr)
+	casesDir := fs.String("cases", "bench/cases", "the directory of <suite>/<id>/ cases")
+	jsonOut := fs.String("json", "", "write the results as JSON to this file, such as bench/results/deterministic.json")
+	mdOut := fs.String("md", "", "replace the tables between the bench markers of this file, such as bench/RESULTS.md")
+	noScanners := fs.Bool("no-scanners", false, "run the rules only; a case that needs a scanner is reported as not run")
+
+	if code, ok := parse(fs, args); !ok {
+		return code
+	}
+
+	if fs.NArg() != 0 {
+		return usage(stderr)
+	}
+
+	cases, err := bench.LoadCases(*casesDir)
+	if err != nil {
+		return exit(false, err, stderr)
+	}
+
+	rep, err := bench.Run(ctx, bench.Options{
+		Cases: cases, NoScanners: *noScanners, Tools: scanners.Tools{}, Date: time.Now().UTC().Format(time.DateOnly),
+	})
+	if err != nil {
+		return exit(false, err, stderr)
+	}
+
+	md := bench.Markdown(rep)
+
+	if err := writeBench(rep, md, *jsonOut, *mdOut); err != nil {
+		return exit(false, err, stderr)
+	}
+
+	if _, err := io.WriteString(stdout, md); err != nil {
+		return exit(false, err, stderr)
+	}
+
+	return exit(rep.Failed(), nil, stderr)
+}
+
+// writeBench writes the JSON results and the Markdown tables where asked.
+func writeBench(rep bench.Report, md, jsonOut, mdOut string) error {
+	if mdOut != "" {
+		doc, err := os.ReadFile(mdOut) //nolint:gosec // G304: the file the user named with --md.
+		if err != nil {
+			return fmt.Errorf("bench: %w", err)
+		}
+
+		out, err := bench.ReplaceMarked(doc, md)
+		if err != nil {
+			return fmt.Errorf("bench: %w", err)
+		}
+
+		if err := os.WriteFile(mdOut, out, 0o600); err != nil { //nolint:gosec // G703: the file the user named with --md.
+			return fmt.Errorf("bench: %w", err)
+		}
+	}
+
+	if jsonOut != "" {
+		data, err := json.MarshalIndent(rep, "", "  ")
+		if err != nil {
+			return fmt.Errorf("bench: %w", err)
+		}
+
+		if err := os.WriteFile(jsonOut, append(data, '\n'), 0o600); err != nil {
+			return fmt.Errorf("bench: %w", err)
+		}
+	}
+
+	return nil
 }
 
 func scan(ctx context.Context, args []string, stdout, stderr io.Writer) int {
