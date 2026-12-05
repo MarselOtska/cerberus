@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 )
 
 // Branch names in a case's repository.
@@ -21,12 +22,17 @@ const (
 var ErrGit = errors.New("git failed building the case repository")
 
 // gitEnv keeps the machine's git config out of a case's repository and fixes
-// the identity and dates, so a case builds the same objects everywhere.
+// the identity and dates, so a case builds the same objects everywhere. home
+// must be an empty directory outside the case's repository: git reads
+// $XDG_CONFIG_HOME/git/ignore and attributes, and $HOME/.config/git/ when
+// XDG_CONFIG_HOME is unset, so a case holding those files would otherwise
+// configure the git that builds it.
 func gitEnv(home string) []string {
 	return []string{
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + os.DevNull,
 		"HOME=" + home,
+		"XDG_CONFIG_HOME=" + home,
 		"GIT_AUTHOR_NAME=CerberusBench",
 		"GIT_AUTHOR_EMAIL=bench@example.invalid",
 		"GIT_AUTHOR_DATE=1700000000 +0000",
@@ -39,9 +45,19 @@ func gitEnv(home string) []string {
 // buildRepo makes a repository in dir with branch main at the base tree and
 // branch change, one commit later, at the head tree.
 func buildRepo(ctx context.Context, dir string, ar Archive) error {
+	home, err := os.MkdirTemp("", "cerberus-bench-home-")
+	if err != nil {
+		return fmt.Errorf("case repository: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(home) }()
+
+	// The excludes and attributes files are named outright too, so neither
+	// can come from anywhere the case controls.
+	pre := []string{"-C", dir, "-c", "core.excludesFile=" + os.DevNull, "-c", "core.attributesFile=" + os.DevNull}
+
 	git := func(stdin []byte, args ...string) error {
-		cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...) //nolint:gosec // G204: git with fixed subcommands; dir is a temporary directory the harness made.
-		cmd.Env = gitEnv(dir)
+		cmd := exec.CommandContext(ctx, "git", append(slices.Clone(pre), args...)...) //nolint:gosec // G204: git with fixed subcommands; dir is a temporary directory the harness made.
+		cmd.Env = gitEnv(home)
 		cmd.Stdin = bytes.NewReader(stdin)
 
 		if err := cmd.Run(); err != nil {
