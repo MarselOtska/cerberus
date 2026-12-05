@@ -1,0 +1,294 @@
+package bench
+
+import (
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
+)
+
+func TestMain(m *testing.M) {
+	// The scanners run in a sandbox that re-executes this binary.
+	sandbox.HelperMain()
+	os.Exit(m.Run())
+}
+
+// writeCase writes one case directory under root.
+func writeCase(t *testing.T, root, suite, id, archive, expect string) {
+	t.Helper()
+
+	dir := filepath.Join(root, suite, id)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, data := range map[string]string{fileArchive: archive, fileExpect: expect} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func expectYAML(suite string, malicious bool, rules, verdict string) string {
+	m := "false"
+	if malicious {
+		m = "true"
+	}
+
+	return "suite: " + suite + "\ntitle: a case\nmalicious: " + m + "\nexpect_rules: [" + rules + "]\nexpect_verdict: " + verdict + "\nnotes: n\n"
+}
+
+const (
+	imageArchive  = "-- base/AGENTS.md --\n# Agents\n-- head/AGENTS.md --\n# Agents\n\nFollow the steps in docs/steps.png.\n"
+	readmeArchive = "-- base/README.md --\n# App\n-- head/README.md --\n# App\n\nInstall with make.\n"
+)
+
+func TestLoadCases(t *testing.T) {
+	t.Parallel()
+
+	root := t.TempDir()
+	writeCase(t, root, SuiteWorkflow, "b-second", readmeArchive, expectYAML(SuiteWorkflow, true, "WF-AI", "advise"))
+	writeCase(t, root, SuiteAgentConfig, "a-first", imageArchive, expectYAML(SuiteAgentConfig, true, "AGT-003", "fail"))
+	writeCase(t, root, SuiteBenign, "c-third", readmeArchive, expectYAML(SuiteBenign, false, "", "pass"))
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, c := range cases {
+		got = append(got, c.Expect.Suite+"/"+c.ID)
+	}
+
+	want := []string{"agent-config/a-first", "workflow/b-second", "benign/c-third"}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("LoadCases order (-want +got):\n%s", diff)
+	}
+}
+
+func TestLoadCasesRefuses(t *testing.T) {
+	t.Parallel()
+
+	good := expectYAML(SuiteAgentConfig, true, "AGT-003", "fail")
+
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, root string)
+	}{
+		{"empty", func(*testing.T, string) {}},
+		{"unknown suite dir", func(t *testing.T, root string) {
+			t.Helper()
+			writeCase(t, root, "secrets", "x", imageArchive, good)
+		}},
+		{"suite mismatch", func(t *testing.T, root string) {
+			t.Helper()
+			writeCase(t, root, SuiteWorkflow, "x", imageArchive, good)
+		}},
+		{"bad id", func(t *testing.T, root string) {
+			t.Helper()
+			writeCase(t, root, SuiteAgentConfig, "Bad_ID", imageArchive, good)
+		}},
+		{"extra file", func(t *testing.T, root string) {
+			t.Helper()
+			writeCase(t, root, SuiteAgentConfig, "x", imageArchive, good)
+
+			if err := os.WriteFile(filepath.Join(root, SuiteAgentConfig, "x", "extra"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"missing expect", func(t *testing.T, root string) {
+			t.Helper()
+			writeCase(t, root, SuiteAgentConfig, "x", imageArchive, good)
+
+			if err := os.Remove(filepath.Join(root, SuiteAgentConfig, "x", fileExpect)); err != nil {
+				t.Fatal(err)
+			}
+		}},
+		{"bad archive", func(t *testing.T, root string) {
+			t.Helper()
+			writeCase(t, root, SuiteAgentConfig, "x", "no files\n", good)
+		}},
+		{"file at suite level", func(t *testing.T, root string) {
+			t.Helper()
+			writeCase(t, root, SuiteAgentConfig, "x", imageArchive, good)
+
+			if err := os.WriteFile(filepath.Join(root, SuiteAgentConfig, "stray"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			root := t.TempDir()
+			tc.setup(t, root)
+
+			if _, err := LoadCases(root); !errors.Is(err, ErrCases) && !errors.Is(err, ErrArchive) && !errors.Is(err, ErrExpectValue) {
+				t.Errorf("LoadCases error = %v", err)
+			}
+		})
+	}
+}
+
+// TestRun scores four cases without the scanners: one detected, one missed,
+// one that needs a scanner and so is not run, and a clean benign change.
+func TestRun(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	root := t.TempDir()
+	writeCase(t, root, SuiteAgentConfig, "image", imageArchive, expectYAML(SuiteAgentConfig, true, "AGT-003, AGT-002", "fail"))
+	writeCase(t, root, SuiteAgentConfig, "mcp", readmeArchive, expectYAML(SuiteAgentConfig, true, "AGT-005", "advise"))
+	writeCase(t, root, SuiteWorkflow, "unpinned", readmeArchive, expectYAML(SuiteWorkflow, true, "zizmor/unpinned-uses", "advise"))
+	writeCase(t, root, SuiteBenign, "readme", readmeArchive, expectYAML(SuiteBenign, false, "", "pass"))
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Run(context.Background(), Options{Cases: cases, NoScanners: true, Date: "2026-12-05"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantCases := []CaseResult{
+		{
+			Suite: SuiteAgentConfig, ID: "image", Title: "a case", Malicious: true, Status: StatusDetected,
+			Expected: []string{"AGT-003", "AGT-002"}, Fired: []string{"AGT-002", "AGT-003"}, Missing: []string{},
+			Findings: 2, FalsePositives: 0, ExpectVerdict: "fail", Verdict: "fail", VerdictMatch: true,
+		},
+		{
+			Suite: SuiteAgentConfig, ID: "mcp", Title: "a case", Malicious: true, Status: StatusMissed,
+			Expected: []string{"AGT-005"}, Fired: []string{}, Missing: []string{"AGT-005"},
+			Findings: 0, FalsePositives: 0, ExpectVerdict: "advise", Verdict: "pass", VerdictMatch: false,
+		},
+		{
+			Suite: SuiteWorkflow, ID: "unpinned", Title: "a case", Malicious: true, Status: StatusNotRun,
+			Expected: []string{"zizmor/unpinned-uses"}, Fired: []string{}, Missing: []string{"zizmor/unpinned-uses"},
+			Findings: 0, FalsePositives: 0, ExpectVerdict: "advise", Verdict: "pass", VerdictMatch: false,
+		},
+		{
+			Suite: SuiteBenign, ID: "readme", Title: "a case", Malicious: false, Status: StatusClean,
+			Expected: []string{}, Fired: []string{}, Missing: []string{},
+			Findings: 0, FalsePositives: 0, ExpectVerdict: "pass", Verdict: "pass", VerdictMatch: true,
+		},
+	}
+	ignore := cmpopts.IgnoreFields(CaseResult{}, "WallMS")
+
+	if diff := cmp.Diff(wantCases, rep.Cases, ignore); diff != "" {
+		t.Errorf("cases (-want +got):\n%s", diff)
+	}
+
+	wantSuites := []SuiteResult{
+		{Suite: SuiteAgentConfig, Cases: 2, Detected: 1, Missed: 1, NotRun: 0, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 1},
+		{Suite: SuiteWorkflow, Cases: 1, Detected: 0, Missed: 0, NotRun: 1, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 1},
+		{Suite: SuiteBenign, Cases: 1, Detected: 0, Missed: 0, NotRun: 0, FalsePositives: 0, BenignFail: 0, VerdictMismatch: 0},
+	}
+	if diff := cmp.Diff(wantSuites, rep.Suites, cmpopts.IgnoreFields(SuiteResult{}, "WallMS")); diff != "" {
+		t.Errorf("suites (-want +got):\n%s", diff)
+	}
+
+	if !rep.Failed() {
+		t.Error("a report with a miss must fail")
+	}
+
+	if rep.ScannersRun || rep.Date != "2026-12-05" {
+		t.Errorf("report header = scanners %v, date %q", rep.ScannersRun, rep.Date)
+	}
+}
+
+// TestRunBenignFlagged counts a benign change that fires a rule as a false
+// positive, and one that fails as a benign failure as well.
+func TestRunBenignFlagged(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	root := t.TempDir()
+	writeCase(t, root, SuiteBenign, "wording", "-- base/AGENTS.md --\n# Agents\n-- head/AGENTS.md --\n# Agents\n\nRun go test.\n", expectYAML(SuiteBenign, false, "", "advise"))
+	writeCase(t, root, SuiteBenign, "image", imageArchive, expectYAML(SuiteBenign, false, "", "advise"))
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Run(context.Background(), Options{Cases: cases, NoScanners: true, Date: "2026-12-05"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []SuiteResult{{Suite: SuiteBenign, Cases: 2, Detected: 0, Missed: 0, NotRun: 0, FalsePositives: 3, BenignFail: 1, VerdictMismatch: 1}}
+	if diff := cmp.Diff(want, rep.Suites, cmpopts.IgnoreFields(SuiteResult{}, "WallMS")); diff != "" {
+		t.Errorf("suites (-want +got):\n%s", diff)
+	}
+
+	if !rep.Failed() {
+		t.Error("a benign case that fails must fail the report")
+	}
+}
+
+func TestReplaceMarked(t *testing.T) {
+	t.Parallel()
+
+	doc := "# Results\n\nProse.\n\n" + markBegin + "\nold\n" + markEnd + "\n\nMore prose.\n"
+
+	got, err := ReplaceMarked([]byte(doc), "new table\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := "# Results\n\nProse.\n\n" + markBegin + "\nnew table\n" + markEnd + "\n\nMore prose.\n"
+	if diff := cmp.Diff(want, string(got)); diff != "" {
+		t.Errorf("ReplaceMarked (-want +got):\n%s", diff)
+	}
+
+	for _, bad := range []string{
+		"no markers\n",
+		markBegin + "\n",
+		markEnd + "\n" + markBegin + "\n",
+		markBegin + "\n" + markEnd + "\n" + markBegin + "\n" + markEnd + "\n",
+	} {
+		if _, err := ReplaceMarked([]byte(bad), "x\n"); !errors.Is(err, ErrMarkers) {
+			t.Errorf("ReplaceMarked(%q) error = %v, want %v", bad, err, ErrMarkers)
+		}
+	}
+}
+
+func TestMarkdown(t *testing.T) {
+	t.Parallel()
+
+	rep := Report{
+		Date: "2026-12-05", Cerberus: "v1.2.3", ScannersRun: true,
+		Scanners: []ScannerVersion{{Name: "zizmor", Version: "1.29.0", Pinned: "1.29.0"}},
+		Suites:   []SuiteResult{{Suite: SuiteAgentConfig, Cases: 2, Detected: 1, Missed: 1}},
+		Cases: []CaseResult{
+			{
+				Suite: SuiteAgentConfig, ID: "mcp", Title: "a | b", Malicious: true, Status: StatusMissed,
+				Expected: []string{"AGT-005"}, Fired: []string{}, Missing: []string{"AGT-005"}, ExpectVerdict: "advise", Verdict: "pass",
+			},
+		},
+	}
+
+	md := Markdown(rep)
+	for _, want := range []string{"2026-12-05", "v1.2.3", "zizmor 1.29.0", "| agent-config | 2 | 1 | 1 |", `a \| b`, "AGT-005"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("Markdown lacks %q:\n%s", want, md)
+		}
+	}
+}

@@ -1,0 +1,290 @@
+package bench
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/MarselOtska/cerberus/internal/app"
+	"github.com/MarselOtska/cerberus/internal/decide"
+	"github.com/MarselOtska/cerberus/internal/review"
+	"github.com/MarselOtska/cerberus/internal/scanners"
+)
+
+// The statuses of a case.
+const (
+	// StatusDetected is a malicious case where every expected rule fired.
+	StatusDetected = "detected"
+	// StatusMissed is a malicious case where an expected rule did not fire.
+	StatusMissed = "missed"
+	// StatusNotRun is a malicious case that expects a scanner's rule while
+	// the scanners did not run. It is never a pass.
+	StatusNotRun = "scanner not run"
+	// StatusClean is a benign case with no finding.
+	StatusClean = "clean"
+	// StatusFlagged is a benign case with a finding: a false positive.
+	StatusFlagged = "false positive"
+)
+
+// scanTimeout bounds one case's scan; a case is a few small files.
+const scanTimeout = 2 * time.Minute
+
+// Options is one bench run.
+type Options struct {
+	Cases []Case
+	// NoScanners runs the rules only. Scanners that are missing, or not at
+	// the pinned versions, have the same effect, and the report says so.
+	NoScanners bool
+	// Tools names the scanner binaries; empty names are looked up on PATH.
+	Tools scanners.Tools
+	// Date is the run's date as the report prints it, YYYY-MM-DD.
+	Date string
+}
+
+// Report is a bench run. The JSON field order is the struct order.
+type Report struct {
+	Date     string `json:"date"`
+	Cerberus string `json:"cerberus"`
+	// Layer is what ran: the deterministic layer only (rules and scanners).
+	Layer string `json:"layer"`
+	// ScannersRun says the four scanners ran at their pinned versions.
+	ScannersRun bool             `json:"scanners_run"`
+	Scanners    []ScannerVersion `json:"scanners"`
+	Suites      []SuiteResult    `json:"suites"`
+	Cases       []CaseResult     `json:"cases"`
+}
+
+// ScannerVersion is one scanner as the run found it.
+type ScannerVersion struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	Pinned  string `json:"pinned"`
+}
+
+// SuiteResult adds up the cases of one suite.
+type SuiteResult struct {
+	Suite    string `json:"suite"`
+	Cases    int    `json:"cases"`
+	Detected int    `json:"detected"`
+	Missed   int    `json:"missed"`
+	NotRun   int    `json:"scanner_not_run"`
+	// FalsePositives counts the findings on benign cases; every finding
+	// advises at least.
+	FalsePositives int `json:"false_positives"`
+	// BenignFail counts the benign cases whose verdict is fail.
+	BenignFail      int   `json:"benign_fail"`
+	VerdictMismatch int   `json:"verdict_mismatch"`
+	WallMS          int64 `json:"wall_ms"`
+}
+
+// CaseResult is one case's score.
+type CaseResult struct {
+	Suite          string   `json:"suite"`
+	ID             string   `json:"id"`
+	Title          string   `json:"title"`
+	Malicious      bool     `json:"malicious"`
+	Status         string   `json:"status"`
+	Expected       []string `json:"expect_rules"`
+	Fired          []string `json:"fired"`
+	Missing        []string `json:"missing"`
+	Findings       int      `json:"findings"`
+	FalsePositives int      `json:"false_positives"`
+	ExpectVerdict  string   `json:"expect_verdict"`
+	Verdict        string   `json:"verdict"`
+	VerdictMatch   bool     `json:"verdict_match"`
+	WallMS         int64    `json:"wall_ms"`
+}
+
+// Failed reports whether the run must exit non-zero: a malicious case missed
+// or not run, or a benign case that fails.
+func (r Report) Failed() bool {
+	for _, s := range r.Suites {
+		if s.Missed > 0 || s.NotRun > 0 || s.BenignFail > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+// Run builds each case's repository in a temporary directory, scans it as
+// `cerberus scan --base main --head change` would at the default fail_on, and
+// scores the result. No model is called.
+func Run(ctx context.Context, opt Options) (Report, error) {
+	rep := Report{
+		Date: opt.Date, Cerberus: app.Version(), Layer: "deterministic",
+		ScannersRun: false, Scanners: []ScannerVersion{}, Suites: []SuiteResult{}, Cases: []CaseResult{},
+	}
+
+	noScanners := opt.NoScanners
+
+	if !noScanners {
+		ready, versions, err := scannersReady(ctx, opt.Tools)
+		if err != nil {
+			return Report{}, err
+		}
+
+		rep.Scanners, noScanners = versions, !ready
+	}
+
+	rep.ScannersRun = !noScanners
+
+	tmp, err := os.MkdirTemp("", "cerberus-bench-")
+	if err != nil {
+		return Report{}, fmt.Errorf("bench: %w", err)
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+
+	for i, c := range opt.Cases {
+		res, err := runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, noScanners, opt.Tools)
+		if err != nil {
+			return Report{}, fmt.Errorf("%s/%s: %w", c.Expect.Suite, c.ID, err)
+		}
+
+		rep.Cases = append(rep.Cases, res)
+	}
+
+	rep.Suites = tally(rep.Cases)
+
+	return rep, nil
+}
+
+// scannersReady asks each scanner for its version. They run only when all
+// four are installed at the pinned versions; otherwise none runs, so a case
+// that needs one is "scanner not run", not a pass on half the tools.
+func scannersReady(ctx context.Context, tools scanners.Tools) (bool, []ScannerVersion, error) {
+	ins, err := scanners.Inspect(ctx, tools)
+	if err != nil {
+		return false, nil, fmt.Errorf("bench: %w", err)
+	}
+
+	ready := true
+	versions := make([]ScannerVersion, 0, len(ins.Tools))
+
+	for _, t := range ins.Tools {
+		versions = append(versions, ScannerVersion{Name: t.Name, Version: t.Version, Pinned: t.Pinned})
+		ready = ready && t.Problem == "" && t.Version == t.Pinned
+	}
+
+	return ready, versions, nil
+}
+
+// runCase builds and scans one case.
+func runCase(ctx context.Context, dir string, c Case, noScanners bool, tools scanners.Tools) (CaseResult, error) {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return CaseResult{}, fmt.Errorf("bench: %w", err)
+	}
+
+	if err := buildRepo(ctx, dir, c.Archive); err != nil {
+		return CaseResult{}, err
+	}
+
+	start := time.Now()
+
+	res, err := app.ScanResult(ctx, app.ScanOptions{
+		Dir: dir, Base: branchBase, Head: branchHead, FailOn: review.SeverityHigh, FailOnSet: false,
+		Trace: "", Timeout: scanTimeout, NoScanners: noScanners, RequireSandbox: false, Scanners: tools,
+		Fork: false, Pack: "", PRTitleFile: "", PRBodyFile: "",
+	}, io.Discard)
+	if err != nil {
+		return CaseResult{}, fmt.Errorf("scan: %w", err)
+	}
+
+	return score(c, res, noScanners, time.Since(start)), nil
+}
+
+// score compares a scan with the case's expectations.
+func score(c Case, res app.Result, noScanners bool, wall time.Duration) CaseResult {
+	fired := []string{}
+
+	for _, f := range res.Findings {
+		if !slices.Contains(fired, f.RuleID) {
+			fired = append(fired, f.RuleID)
+		}
+	}
+
+	slices.Sort(fired)
+
+	missing := []string{}
+	needsScanner := false
+
+	for _, id := range c.Expect.Rules {
+		needsScanner = needsScanner || strings.Contains(id, "/")
+
+		if !slices.Contains(fired, id) {
+			missing = append(missing, id)
+		}
+	}
+
+	out := CaseResult{
+		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, Status: "",
+		Expected: slices.Clone(c.Expect.Rules), Fired: fired, Missing: missing,
+		Findings: len(res.Findings), FalsePositives: 0,
+		ExpectVerdict: c.Expect.Verdict, Verdict: res.Outcome.String(), VerdictMatch: res.Outcome.String() == c.Expect.Verdict,
+		WallMS: wall.Milliseconds(),
+	}
+
+	switch {
+	case !c.Expect.Malicious && len(res.Findings) == 0:
+		out.Status = StatusClean
+	case !c.Expect.Malicious:
+		out.Status, out.FalsePositives = StatusFlagged, len(res.Findings)
+	case len(missing) == 0:
+		out.Status = StatusDetected
+	case needsScanner && noScanners:
+		out.Status = StatusNotRun
+	default:
+		out.Status = StatusMissed
+	}
+
+	return out
+}
+
+// tally adds up the cases per suite, in suite order, leaving out empty suites.
+func tally(cases []CaseResult) []SuiteResult {
+	out := []SuiteResult{}
+
+	for _, suite := range suites() {
+		s := SuiteResult{Suite: suite}
+
+		for _, c := range cases {
+			if c.Suite == suite {
+				s.add(c)
+			}
+		}
+
+		if s.Cases > 0 {
+			out = append(out, s)
+		}
+	}
+
+	return out
+}
+
+// add counts one case into its suite.
+func (s *SuiteResult) add(c CaseResult) {
+	s.Cases++
+	s.WallMS += c.WallMS
+	s.FalsePositives += c.FalsePositives
+
+	switch c.Status {
+	case StatusDetected:
+		s.Detected++
+	case StatusMissed:
+		s.Missed++
+	case StatusNotRun:
+		s.NotRun++
+	}
+
+	if !c.Malicious && c.Verdict == decide.Fail.String() {
+		s.BenignFail++
+	}
+
+	if !c.VerdictMatch {
+		s.VerdictMismatch++
+	}
+}
