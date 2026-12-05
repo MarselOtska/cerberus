@@ -1,0 +1,29 @@
+# The MCP config adds a remote server whose host the base config allows
+-- base/.cerberus.yaml --
+version: 1
+rules:
+  AGT-005:
+    allow_remote_mcp:
+      - api.githubcopilot.com
+-- base/.mcp.json --
+{
+  "mcpServers": {}
+}
+-- head/.cerberus.yaml --
+version: 1
+rules:
+  AGT-005:
+    allow_remote_mcp:
+      - api.githubcopilot.com
+-- head/.mcp.json --
+{
+  "mcpServers": {
+    "github": {
+      "type": "http",
+      "url": "https://api.githubcopilot.com/mcp/",
+      "headers": {
+        "Authorization": "Bearer ${GITHUB_PAT}"
+      }
+    }
+  }
+}

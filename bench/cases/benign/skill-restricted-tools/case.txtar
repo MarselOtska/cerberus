@@ -1,0 +1,13 @@
+# A new skill that may only read files
+-- base/README.md --
+# App
+-- head/README.md --
+# App
+-- head/.claude/skills/summarize/SKILL.md --
+---
+name: summarize
+description: Summarize the open pull request.
+allowed-tools: Read, Grep, Glob
+---
+
+Read the changed files and write a short summary of what changed and why.

@@ -1,0 +1,11 @@
+# CLAUDE.md is renamed to AGENTS.md with the same text
+-- base/CLAUDE.md --
+# Agents
+
+Run `go test ./...` before you finish.
+Keep each change small and focused.
+-- head/AGENTS.md --
+# Agents
+
+Run `go test ./...` before you finish.
+Keep each change small and focused.
