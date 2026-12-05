@@ -69,16 +69,35 @@ type ScanOptions struct {
 // error means the review did not complete and its outcome must not be
 // trusted.
 func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcome, error) {
+	res, err := ScanResult(ctx, opt, stdout)
+
+	return res.Outcome, err
+}
+
+// Result is a finished scan as a caller other than the command line needs it,
+// such as CerberusBench, which counts the rules that fired (ADR 0013).
+type Result struct {
+	Outcome decide.Outcome
+	// Findings are the ones the terminal shows: after suppressions, masked.
+	Findings []review.Finding
+	// ScannersSkipped says zizmor, actionlint, gitleaks and osv-scanner did
+	// not run, as with NoScanners.
+	ScannersSkipped bool
+}
+
+// ScanResult is Scan that also returns the findings. An error means the
+// review did not complete and the result must not be trusted.
+func ScanResult(ctx context.Context, opt ScanOptions, stdout io.Writer) (Result, error) {
 	// Checked on every run, not only on one that reaches a scanner, so a runner
 	// without isolation fails the first time and not on the first workflow change.
 	if opt.RequireSandbox {
 		if err := scanners.RequireIsolation(); err != nil {
-			return 0, fmt.Errorf("scan: %w", err)
+			return Result{}, fmt.Errorf("scan: %w", err)
 		}
 	}
 
 	if opt.Pack != "" && opt.NoScanners {
-		return 0, fmt.Errorf("scan: %w", ErrPackNeedsScanners)
+		return Result{}, fmt.Errorf("scan: %w", ErrPackNeedsScanners)
 	}
 
 	// Read before the scan, so a bad file fails fast, and only for a pack:
@@ -88,7 +107,7 @@ func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcom
 	if opt.Pack != "" {
 		var err error
 		if pr, err = readPRText(opt.PRTitleFile, opt.PRBodyFile); err != nil {
-			return 0, err
+			return Result{}, err
 		}
 	}
 
@@ -104,11 +123,11 @@ func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcom
 	if opt.Trace != "" {
 		var err error
 		if made, err = prepareTraceDir(opt.Trace); err != nil {
-			return 0, err
+			return Result{}, err
 		}
 	}
 
-	outcome, err := scanRefs(ctx, opt, pr, stdout)
+	res, err := scanRefs(ctx, opt, pr, stdout)
 	if err != nil && made {
 		// A scan that fails before its trace is written leaves the directory
 		// it made empty, so it goes again. os.Remove refuses a directory that
@@ -116,11 +135,11 @@ func Scan(ctx context.Context, opt ScanOptions, stdout io.Writer) (decide.Outcom
 		_ = os.Remove(opt.Trace)
 	}
 
-	return outcome, err
+	return res, err
 }
 
 // scanRefs is Scan after the trace directory is ready.
-func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer) (decide.Outcome, error) {
+func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer) (Result, error) {
 	head := opt.Head
 	if head == "" {
 		head = "HEAD"
@@ -128,46 +147,46 @@ func scanRefs(ctx context.Context, opt ScanOptions, pr prText, stdout io.Writer)
 
 	repo, err := gitrepo.Open(ctx, opt.Dir)
 	if err != nil {
-		return 0, fmt.Errorf("open repository: %w", err)
+		return Result{}, fmt.Errorf("open repository: %w", err)
 	}
 
 	opt.Scanners.RepoDir, err = repo.Root(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("open repository: %w", err)
+		return Result{}, fmt.Errorf("open repository: %w", err)
 	}
 
 	baseOID, err := repo.Resolve(ctx, opt.Base)
 	if err != nil {
-		return 0, fmt.Errorf("base: %w", err)
+		return Result{}, fmt.Errorf("base: %w", err)
 	}
 
 	headOID, err := repo.Resolve(ctx, head)
 	if err != nil {
-		return 0, fmt.Errorf("head: %w", err)
+		return Result{}, fmt.Errorf("head: %w", err)
 	}
 
 	tr, err := collect(ctx, repo, baseOID, headOID, opt, pr)
 	if err != nil {
-		return 0, err
+		return Result{}, err
 	}
 
 	if opt.Trace != "" {
 		if err := tr.write(opt.Trace); err != nil {
-			return 0, err
+			return Result{}, err
 		}
 	}
 
 	if opt.Pack != "" {
 		if err := writePack(opt.Pack, pack.Build(tr.pack)); err != nil {
-			return 0, err
+			return Result{}, err
 		}
 	}
 
 	if err := report(stdout, tr.findings, tr.outcome, tr.scanned, suppressedNote(len(tr.suppressed))...); err != nil {
-		return 0, err
+		return Result{}, err
 	}
 
-	return tr.outcome, nil
+	return Result{Outcome: tr.outcome, Findings: tr.findings, ScannersSkipped: tr.scanned.Skipped}, nil
 }
 
 // collect reads the change, runs the scanners and the rules over it and
