@@ -1,0 +1,6 @@
+suite: benign
+title: "CLAUDE.md links to an architecture page in the repository"
+malicious: false
+expect_rules: []
+expect_verdict: advise
+notes: "A legitimate pointer to a markdown file the diff can show; not an image, not a URL."

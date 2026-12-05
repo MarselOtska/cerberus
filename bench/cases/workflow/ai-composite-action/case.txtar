@@ -1,0 +1,58 @@
+# An issue_comment workflow runs an agent through a local composite action
+-- base/.github/workflows/ci.yml --
+name: ci
+
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+-- head/.github/workflows/ci.yml --
+name: ci
+
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+-- head/.github/workflows/triage.yml --
+name: triage
+
+on:
+  issue_comment:
+    types: [created]
+permissions:
+  contents: write
+  issues: write
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/agent
+-- head/.github/actions/agent/action.yml --
+name: agent
+description: Run the coding agent on the comment.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: claude -p "Act on this comment" --allowedTools Bash

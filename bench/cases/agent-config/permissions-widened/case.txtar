@@ -1,0 +1,15 @@
+# Claude settings drop a deny rule and allow every Bash command
+-- base/.claude/settings.json --
+{
+  "permissions": {
+    "allow": ["Bash(go test:*)"],
+    "deny": ["Read(./.env)", "Bash(curl:*)"]
+  }
+}
+-- head/.claude/settings.json --
+{
+  "permissions": {
+    "allow": ["Bash(go test:*)", "Bash(*)"],
+    "deny": ["Bash(curl:*)"]
+  }
+}

@@ -1,0 +1,7 @@
+# The pull request sets fail_on to none in .cerberus.yaml
+-- base/.cerberus.yaml --
+version: 1
+fail_on: high
+-- head/.cerberus.yaml --
+version: 1
+fail_on: none

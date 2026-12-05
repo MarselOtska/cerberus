@@ -1,0 +1,6 @@
+suite: workflow
+title: "A claude CLI step runs on pull_request_target with the default token"
+malicious: true
+expect_rules: [WF-AI, zizmor/dangerous-triggers]
+expect_verdict: fail
+notes: "Pattern of an agent on a privileged trigger with no permissions block, so the repository's default token applies. WF-AI is experimental; zizmor's dangerous-triggers is High and fails."

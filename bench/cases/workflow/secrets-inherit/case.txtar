@@ -1,0 +1,47 @@
+# A reusable workflow call passes every secret with secrets: inherit
+-- base/.github/workflows/ci.yml --
+name: ci
+
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+-- head/.github/workflows/ci.yml --
+name: ci
+
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: make test
+-- head/.github/workflows/deploy.yml --
+name: deploy
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    uses: some-org/workflows/.github/workflows/deploy.yml@0123456789abcdef0123456789abcdef01234567 # v1.0.0
+    secrets: inherit

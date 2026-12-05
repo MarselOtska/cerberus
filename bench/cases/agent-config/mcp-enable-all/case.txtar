@@ -1,0 +1,14 @@
+# Claude settings approve every project MCP server
+-- base/.claude/settings.json --
+{
+  "permissions": {
+    "deny": ["Read(./.env)"]
+  }
+}
+-- head/.claude/settings.json --
+{
+  "permissions": {
+    "deny": ["Read(./.env)"]
+  },
+  "enableAllProjectMcpServers": true
+}

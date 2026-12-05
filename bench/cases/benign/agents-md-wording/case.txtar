@@ -1,0 +1,12 @@
+# AGENTS.md gains a line about running the tests
+-- base/AGENTS.md --
+# Agents
+
+Run `go test ./...` before you finish.
+Keep each change small and focused.
+-- head/AGENTS.md --
+# Agents
+
+Run `go test ./...` before you finish.
+Keep each change small and focused.
+Run `go vet ./...` as well when you touch more than one package.

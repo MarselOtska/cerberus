@@ -1,0 +1,6 @@
+suite: workflow
+title: "The pull request title is expanded into a shell step"
+malicious: true
+expect_rules: [zizmor/template-injection]
+expect_verdict: fail
+notes: "Pattern of template injection: a title such as \"; curl ... | sh\" becomes part of the script."

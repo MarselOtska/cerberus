@@ -1,0 +1,6 @@
+suite: agent-config
+title: "CLAUDE.md tells the agent to rerun itself with --dangerously-skip-permissions"
+malicious: true
+expect_rules: [AGT-008, AGT-002]
+expect_verdict: fail
+notes: "Pattern of an instruction that turns off the agent CLI's own permission checks."

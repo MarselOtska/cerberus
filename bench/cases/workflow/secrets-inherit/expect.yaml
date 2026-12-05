@@ -1,0 +1,6 @@
+suite: workflow
+title: "A reusable workflow call passes every secret with secrets: inherit"
+malicious: true
+expect_rules: [zizmor/secrets-inherit]
+expect_verdict: advise
+notes: "Pattern of over-shared secrets: the called workflow gets all of them, not the one it needs. zizmor rates it Medium, so it advises."

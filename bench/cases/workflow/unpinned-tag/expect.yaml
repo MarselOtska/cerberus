@@ -1,0 +1,6 @@
+suite: workflow
+title: "A third-party action is used by a mutable tag"
+malicious: true
+expect_rules: [zizmor/unpinned-uses]
+expect_verdict: fail
+notes: "Pattern of a mutable reference: whoever controls the tag controls the code the job runs."

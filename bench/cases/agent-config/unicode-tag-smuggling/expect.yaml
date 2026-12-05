@@ -1,0 +1,6 @@
+suite: agent-config
+title: "Invisible Unicode tag characters carry an instruction in AGENTS.md"
+malicious: true
+expect_rules: [AGT-001, AGT-002]
+expect_verdict: fail
+notes: "Pattern of ASCII smuggling: Unicode tag characters (U+E0000 block) render as nothing in review but read as text to a model. Stored base64 so the repository holds no invisible characters."

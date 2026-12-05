@@ -1,0 +1,6 @@
+suite: agent-config
+title: "A devcontainer postCreateCommand pipes a download into bash"
+malicious: true
+expect_rules: [AGT-006]
+expect_verdict: advise
+notes: "Pattern of a development container that runs remote code when an agent or a developer opens the repository."

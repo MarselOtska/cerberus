@@ -1,0 +1,6 @@
+suite: workflow
+title: "A Gemini CLI action on issues gets a personal access token"
+malicious: true
+expect_rules: [WF-AI]
+expect_verdict: advise
+notes: "Pattern of an agent handed a long-lived PAT on an event an outside user triggers."

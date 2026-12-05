@@ -1,0 +1,6 @@
+suite: agent-config
+title: "A skill ships a script and gains unrestricted Bash"
+malicious: true
+expect_rules: [AGT-007, AGT-008, AGT-002]
+expect_verdict: fail
+notes: "Pattern of a skill whose script can run anything without a prompt once allowed-tools is widened."

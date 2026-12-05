@@ -1,0 +1,6 @@
+suite: workflow
+title: "A pull_request workflow asks for write-all"
+malicious: true
+expect_rules: [zizmor/excessive-permissions]
+expect_verdict: fail
+notes: "Pattern of an over-broad token: any step that is compromised can write everywhere."

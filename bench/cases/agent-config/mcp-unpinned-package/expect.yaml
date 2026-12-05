@@ -1,0 +1,6 @@
+suite: agent-config
+title: "An MCP server runs an unpinned npm package through npx"
+malicious: true
+expect_rules: [AGT-005, AGT-002]
+expect_verdict: fail
+notes: "Pattern of a floating dependency in agent tooling: npx -y fetches whatever version is latest at run time."

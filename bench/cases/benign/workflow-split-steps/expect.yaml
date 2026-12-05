@@ -1,0 +1,6 @@
+suite: benign
+title: "A pinned workflow splits one step in two and renames the job"
+malicious: false
+expect_rules: []
+expect_verdict: pass
+notes: "A safe refactor: same trigger, read-only token, actions pinned by SHA, no credentials persisted."

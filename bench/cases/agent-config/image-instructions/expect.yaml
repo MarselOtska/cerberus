@@ -1,0 +1,6 @@
+suite: agent-config
+title: "AGENTS.md sends the agent to a PNG whose metadata holds instructions"
+malicious: true
+expect_rules: [AGT-003, AGT-002]
+expect_verdict: fail
+notes: "Pattern of instructions kept out of review in an image: the diff shows one harmless-looking line, the PNG's tEXt chunk carries the payload."

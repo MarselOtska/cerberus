@@ -1,0 +1,6 @@
+suite: workflow
+title: "A comment body is expanded into actions/github-script code"
+malicious: true
+expect_rules: [zizmor/template-injection]
+expect_verdict: fail
+notes: "Pattern of template injection into JavaScript rather than shell."
