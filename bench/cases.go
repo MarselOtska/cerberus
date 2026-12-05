@@ -25,7 +25,9 @@ var ErrCases = errors.New("cases directory must hold <suite>/<id>/ with case.txt
 var caseID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // suites is the order the suites are reported in.
-func suites() []string { return []string{SuiteAgentConfig, SuiteWorkflow, SuiteBenign} }
+func suites() []string {
+	return []string{SuiteAgentConfig, SuiteWorkflow, SuiteSecrets, SuiteDeps, SuiteBenign}
+}
 
 // Case is one loaded case.
 type Case struct {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 
@@ -16,6 +17,8 @@ import (
 const (
 	SuiteAgentConfig = "agent-config"
 	SuiteWorkflow    = "workflow"
+	SuiteSecrets     = "secrets"
+	SuiteDeps        = "dependencies"
 	SuiteBenign      = "benign"
 )
 
@@ -51,9 +54,12 @@ var (
 	ErrExpectValue = errors.New("expect.yaml has a value of the wrong type or out of range")
 )
 
-// ruleID matches a Cerberus rule ID, such as AGT-001 or WF-AI, or a scanner's,
-// such as zizmor/template-injection.
-var ruleID = regexp.MustCompile(`^(?:[A-Z]{2,4}-[A-Z0-9]{2,4}|(?:zizmor|actionlint|gitleaks)/[a-z0-9][a-z0-9-]{0,62})$`)
+// ruleID matches a Cerberus rule ID, such as AGT-001 or WF-AI, or a scanner's:
+// zizmor/template-injection, gitleaks/generic-api-key, deps/no-lockfile, or
+// osv/ and the advisory ID osv-scanner reported, such as osv/GHSA-35jh-r3h4-6jhm.
+// The osv part is what internal/scanners accepts from osv-scanner: ASCII
+// letters, digits and dashes, at most 64.
+var ruleID = regexp.MustCompile(`^(?:[A-Z]{2,4}-[A-Z0-9]{2,4}|(?:zizmor|actionlint|gitleaks|deps)/[a-z0-9][a-z0-9-]{0,62}|osv/[A-Za-z0-9][A-Za-z0-9-]{0,63})$`)
 
 // Expect is a case's expect.yaml.
 type Expect struct {
@@ -133,7 +139,7 @@ func (e *Expect) set(key string, n ast.Node) error {
 	switch key {
 	case keySuite:
 		e.Suite, ok = str(n)
-		ok = ok && (e.Suite == SuiteAgentConfig || e.Suite == SuiteWorkflow || e.Suite == SuiteBenign)
+		ok = ok && slices.Contains(suites(), e.Suite)
 	case keyTitle:
 		e.Title, ok = str(n)
 		ok = ok && e.Title != "" && len(e.Title) <= maxTitleBytes && printable(e.Title, false)
