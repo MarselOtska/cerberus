@@ -35,7 +35,7 @@ describe('rules catalogue', () => {
   });
 
   it('matches the Go JSON Schema', () => {
-    expect(shapeOf(z.toJSONSchema(RulesCatalogue))).toEqual(
+    expect(shapeOf(z.toJSONSchema(RulesCatalogue, { io: 'input' }))).toEqual(
       shapeOf(readJSON('site/schema/rules.schema.json')),
     );
   });
@@ -54,9 +54,14 @@ describe('bench results', () => {
   });
 
   it('matches the Go JSON Schema', () => {
-    expect(shapeOf(z.toJSONSchema(BenchReport))).toEqual(
+    expect(shapeOf(z.toJSONSchema(BenchReport, { io: 'input' }))).toEqual(
       shapeOf(readJSON('site/schema/bench.schema.json')),
     );
+  });
+
+  it('reads a nil Go slice, written as null, as an empty list', () => {
+    const report = readJSON('bench/results/deterministic.json') as Record<string, unknown>;
+    expect(BenchReport.parse({ ...report, comparison: null }).comparison).toEqual([]);
   });
 
   it('rejects a report with a field Go no longer writes', () => {

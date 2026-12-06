@@ -3,7 +3,15 @@
 import { z } from 'zod';
 
 const int = z.number().int();
-const strings = z.array(z.string());
+
+// Go writes a nil slice as null, so every Go slice may be null; the site
+// reads it as an empty list. The contract compares input shapes.
+const list = <T extends z.ZodType>(item: T) =>
+  z
+    .array(item)
+    .nullable()
+    .transform((v) => v ?? []);
+const strings = list(z.string());
 
 export const RuleDoc = z.strictObject({
   id: z.string(),
@@ -19,6 +27,7 @@ export const RuleDoc = z.strictObject({
 });
 export type RuleDoc = z.infer<typeof RuleDoc>;
 
+// The root is written from a list Catalogue builds, never nil.
 export const RulesCatalogue = z.array(RuleDoc);
 
 const Usage = z.strictObject({
@@ -120,8 +129,8 @@ const ModelSummary = z.strictObject({
   expect_model_met: int,
   expect_model_not_met: int,
   injection_flagged: int,
-  fork: z.array(SplitResult),
-  same_repo: z.array(SplitResult),
+  fork: list(SplitResult),
+  same_repo: list(SplitResult),
 });
 
 const ComponentCount = z.strictObject({
@@ -137,11 +146,11 @@ export const BenchReport = z.strictObject({
   layer: z.string(),
   scanners_run: z.boolean(),
   osv_db: z.boolean(),
-  scanners: z.array(z.strictObject({ name: z.string(), version: z.string(), pinned: z.string() })),
-  suites: z.array(SuiteResult),
-  cases: z.array(CaseResult),
-  comparison: z.array(
-    z.strictObject({ suite: z.string(), cases: int, components: z.array(ComponentCount) }),
+  scanners: list(z.strictObject({ name: z.string(), version: z.string(), pinned: z.string() })),
+  suites: list(SuiteResult),
+  cases: list(CaseResult),
+  comparison: list(
+    z.strictObject({ suite: z.string(), cases: int, components: list(ComponentCount) }),
   ),
   model: ModelSummary.optional(),
 });
@@ -166,7 +175,7 @@ const ConfigNode: z.ZodType<ConfigNode> = z.lazy(() =>
     enum: z.array(z.unknown()).optional(),
     const: z.unknown().optional(),
     default: z.unknown().optional(),
-    required: strings.optional(),
+    required: z.array(z.string()).optional(),
     properties: z.record(z.string(), ConfigNode).optional(),
     items: ConfigNode.optional(),
   }),
@@ -176,7 +185,7 @@ export const ConfigSchema = z.looseObject({
   $schema: z.string(),
   title: z.string(),
   description: z.string(),
-  required: strings,
+  required: z.array(z.string()),
   properties: z.record(z.string(), ConfigNode),
   examples: z.array(z.record(z.string(), z.unknown())).length(1),
 });
@@ -194,7 +203,13 @@ export interface Shape {
 
 export function shapeOf(schema: unknown): Shape {
   if (typeof schema !== 'object' || schema === null) return {};
-  const s = schema as Record<string, unknown>;
+  let s = schema as Record<string, unknown>;
+  // Zod writes a nullable value as anyOf [value, null]; Go writes the type
+  // as a list. Both become type [value, "null"].
+  if (Array.isArray(s.anyOf) && s.anyOf.length === 2 && (s.anyOf[1] as { type?: unknown })?.type === 'null') {
+    const v = s.anyOf[0] as Record<string, unknown>;
+    s = { ...v, type: [v.type, 'null'] };
+  }
   const out: Shape = { type: s.type };
   if (s.items !== undefined) out.items = shapeOf(s.items);
   if (typeof s.properties === 'object' && s.properties !== null) {

@@ -2,6 +2,7 @@ package schema_test
 
 import (
 	"bytes"
+	"errors"
 	"flag"
 	"os"
 	"path/filepath"
@@ -37,8 +38,20 @@ type withMap struct {
 	M map[string]int `json:"m"`
 }
 
+type withEmbedded struct {
+	inner
+
+	Name string `json:"name"`
+}
+
+type withOmitZero struct {
+	N int `json:"n,omitzero"`
+}
+
 func TestFor(t *testing.T) {
 	t.Parallel()
+
+	nullableArray := []string{"array", "null"}
 
 	innerSchema := map[string]any{
 		"type":                 "object",
@@ -55,9 +68,9 @@ func TestFor(t *testing.T) {
 			"name":  map[string]any{"type": "string"},
 			"ok":    map[string]any{"type": "boolean"},
 			"count": map[string]any{"type": "integer"},
-			"tags":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+			"tags":  map[string]any{"type": nullableArray, "items": map[string]any{"type": "string"}},
 			"inner": innerSchema,
-			"many":  map[string]any{"type": "array", "items": innerSchema},
+			"many":  map[string]any{"type": nullableArray, "items": innerSchema},
 			"opt":   innerSchema,
 			"note":  map[string]any{"type": "string"},
 		},
@@ -72,8 +85,17 @@ func TestFor(t *testing.T) {
 		t.Errorf("(-want +got):\n%s", diff)
 	}
 
-	if _, err := schema.For(reflect.TypeFor[withMap]()); err == nil {
-		t.Errorf("For took a map, want an error")
+	// encoding/json writes a nil slice as null, so a slice may be null.
+	// Embedded structs flatten and omitzero drops zero values, neither of
+	// which For models, so both are refused rather than described wrongly.
+	for name, typ := range map[string]reflect.Type{
+		"map":      reflect.TypeFor[withMap](),
+		"embedded": reflect.TypeFor[withEmbedded](),
+		"omitzero": reflect.TypeFor[withOmitZero](),
+	} {
+		if _, err := schema.For(typ); !errors.Is(err, schema.ErrType) {
+			t.Errorf("%s: err %v, want ErrType", name, err)
+		}
 	}
 }
 

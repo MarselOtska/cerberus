@@ -24,9 +24,10 @@ const draft = "https://json-schema.org/draft/2020-12/schema"
 
 // For is the JSON Schema of the JSON encoding/json writes for t: structs
 // by their json tags, with every field that has no omitempty required and
-// no other property allowed; slices as arrays, pointers as what they point
-// to, strings, booleans and integers. Maps, floats and interfaces are an
-// error, so a field of a kind the site has no schema for cannot slip in.
+// no other property allowed; slices as arrays or null, since a nil slice is
+// written as null; pointers as what they point to, strings, booleans and
+// integers. Maps, floats, interfaces, embedded structs and omitzero fields
+// are an error, so a field the site has no schema for cannot slip in.
 func For(t reflect.Type) (map[string]any, error) {
 	switch t.Kind() { //nolint:exhaustive // every other kind is the default's error.
 	case reflect.String:
@@ -44,7 +45,8 @@ func For(t reflect.Type) (map[string]any, error) {
 			return nil, err
 		}
 
-		return map[string]any{"type": "array", "items": items}, nil
+		// encoding/json writes a nil slice as null.
+		return map[string]any{"type": []string{"array", "null"}, "items": items}, nil
 	case reflect.Struct:
 		return forStruct(t)
 	default:
@@ -57,17 +59,13 @@ func forStruct(t reflect.Type) (map[string]any, error) {
 	required := []string{}
 
 	for f := range t.Fields() {
-		if !f.IsExported() {
-			continue
+		name, optional, ok, err := jsonField(f)
+		if err != nil {
+			return nil, fmt.Errorf("%s.%s: %w", t.Name(), f.Name, err)
 		}
 
-		name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
-		if name == "-" {
+		if !ok {
 			continue
-		}
-
-		if name == "" {
-			name = f.Name
 		}
 
 		s, err := For(f.Type)
@@ -77,7 +75,7 @@ func forStruct(t reflect.Type) (map[string]any, error) {
 
 		props[name] = s
 
-		if !strings.Contains(","+opts+",", ",omitempty,") {
+		if !optional {
 			required = append(required, name)
 		}
 	}
@@ -88,6 +86,31 @@ func forStruct(t reflect.Type) (map[string]any, error) {
 		"required":             required,
 		"properties":           props,
 	}, nil
+}
+
+// jsonField is a field's JSON name and whether omitempty makes it optional;
+// ok is false for a field encoding/json skips.
+func jsonField(f reflect.StructField) (string, bool, bool, error) {
+	if f.Anonymous {
+		// encoding/json flattens an embedded struct's fields into this one.
+		return "", false, false, fmt.Errorf("embedded: %w", ErrType)
+	}
+
+	name, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+	if !f.IsExported() || name == "-" {
+		return "", false, false, nil
+	}
+
+	opts = "," + opts + ","
+	if strings.Contains(opts, ",omitzero,") {
+		return "", false, false, fmt.Errorf("omitzero: %w", ErrType)
+	}
+
+	if name == "" {
+		name = f.Name
+	}
+
+	return name, strings.Contains(opts, ",omitempty,"), true, nil
 }
 
 // document adds the draft, a title and a description to a root schema.

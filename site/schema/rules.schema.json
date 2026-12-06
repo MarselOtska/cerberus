@@ -17,13 +17,19 @@
         "items": {
           "type": "string"
         },
-        "type": "array"
+        "type": [
+          "array",
+          "null"
+        ]
       },
       "severities": {
         "items": {
           "type": "string"
         },
-        "type": "array"
+        "type": [
+          "array",
+          "null"
+        ]
       },
       "source": {
         "type": "string"
