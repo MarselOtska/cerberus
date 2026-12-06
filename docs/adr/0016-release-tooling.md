@@ -52,10 +52,11 @@ Every job runs `step-security/harden-runner` in audit mode and has a timeout. `a
 gh release download v0.5.0 --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt
 sha256sum --check --ignore-missing checksums.txt
 gh attestation verify cerberus_0.5.0_linux_amd64.tar.gz --repo MarselOtska/cerberus \
-  --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml
+  --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml \
+  --source-ref refs/heads/main --deny-self-hosted-runners
 ```
 
-`--repo` checks that the attestation was made in this repository; `--signer-workflow` also checks that release.yml, the workflow that builds, signed it. `checksums.txt` is attested too, so `gh attestation verify checksums.txt ...` covers every archive it lists.
+`--repo` checks that the attestation was made in this repository. `--signer-workflow` checks that release.yml, the workflow that builds, signed it; for a reusable workflow the signer is the called workflow, not release-please.yml. `--source-ref refs/heads/main` checks that the run started from `main`: without it, anyone who can push a branch could add a workflow on that branch that calls its own copy of release.yml and attests any file, and that attestation would pass the first two checks. `--deny-self-hosted-runners` rejects an attestation made on a self-hosted runner; every release job runs on a GitHub-hosted one. `checksums.txt` is attested too, so `gh attestation verify checksums.txt ...` covers every archive it lists.
 
 ## What the maintainer must do
 
@@ -74,8 +75,8 @@ gh attestation verify cerberus_0.5.0_linux_amd64.tar.gz --repo MarselOtska/cerbe
 
 - **SBOM.** Not added. GoReleaser's `sboms` runs syft, and syft is not yet installed pinned and verified in the release job. The plan: `go install github.com/anchore/syft/cmd/syft@<version>` (checked against the Go checksum database, as the scanners are installed in ci.yml), a `sboms: [{artifacts: archive}]` block, and the SBOM files added to the attest step's `subject-path`.
 - **Windows.** A no-follow open on Windows and a statement of what the scanners run without, then `windows` back in `goos` with a `zip` override.
-- **A binary download in review.yml (T3).** Only if building from source becomes too slow. The edit would replace each `go build -trimpath -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus` step (`review.yml:144`, `:350`, `:431`) with `gh release download "$TAG" --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt`, `sha256sum --check --ignore-missing checksums.txt` and `gh attestation verify <archive> --repo MarselOtska/cerberus --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml`, with a new `cerberus-version` input that must match the tag on `cerberus-ref`. It would add the attestation API and Sigstore hosts to Reason's block-mode allowlist (ADR 0003) and needs a T3 review.
-- **`cerberus verify`** (T7's plan) can wrap the three commands above once the first release exists.
+- **A binary download in review.yml (T3).** Only if building from source becomes too slow. The edit would replace each `go build -trimpath -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus` step (`review.yml:144`, `:350`, `:431`) with `gh release download "$TAG" --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt`, `sha256sum --check --ignore-missing checksums.txt` and `gh attestation verify <archive> --repo MarselOtska/cerberus --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml --source-ref refs/heads/main --deny-self-hosted-runners`, with a new `cerberus-version` input that must match the tag on `cerberus-ref`. It would add the attestation API and Sigstore hosts to Reason's block-mode allowlist (ADR 0003) and needs a T3 review.
+- **`cerberus verify`** (T7's plan) can wrap the three commands above, with the same flags, once the first release exists.
 - **The `secrets-outside-env` advice** zizmor gives at the auditor persona for the App key: a `release` environment with a protection rule would gate it, which is a repository setting for the maintainer.
 
 ## Alternatives

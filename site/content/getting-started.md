@@ -22,7 +22,8 @@ From the first release on, each [GitHub release](https://github.com/MarselOtska/
 gh release download v0.5.0 --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt
 sha256sum --check --ignore-missing checksums.txt
 gh attestation verify cerberus_0.5.0_linux_amd64.tar.gz --repo MarselOtska/cerberus \
-  --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml
+  --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml \
+  --source-ref refs/heads/main --deny-self-hosted-runners
 tar -xzf cerberus_0.5.0_linux_amd64.tar.gz cerberus
 ./cerberus --version
 ```
