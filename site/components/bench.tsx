@@ -3,7 +3,7 @@
 import type { BenchReport, SplitResult, SuiteResult } from '@/lib/contract';
 import { comparison, splitColumns, suiteColumns } from '@/lib/tables';
 
-function Bars({ suites }: { suites: SuiteResult[] }) {
+function Bars({ id, suites }: { id: string; suites: SuiteResult[] }) {
   const row = 28;
   const label = 120;
   const width = 360;
@@ -14,9 +14,9 @@ function Bars({ suites }: { suites: SuiteResult[] }) {
         viewBox={`0 0 ${label + width + 60} ${height}`}
         className="w-full max-w-2xl"
         role="img"
-        aria-labelledby="bench-bars-title"
+        aria-labelledby={`${id}-title`}
       >
-        <title id="bench-bars-title">Cases detected per suite, out of all cases</title>
+        <title id={`${id}-title`}>Cases detected per suite, out of all cases</title>
         {suites.map((s, i) => {
           const y = i * row;
           const detected = s.cases ? (s.detected / s.cases) * width : 0;
@@ -101,7 +101,7 @@ export function Bench({ reports }: { reports: { name: string; report: BenchRepor
               {report.scanners_run ? ' ran at their pinned versions' : ' did not all run'}:{' '}
               {report.scanners.map((s) => `${s.name} ${s.version}`).join(', ')}.
             </p>
-            <Bars suites={report.suites} />
+            <Bars id={`bars-${id}`} suites={report.suites} />
             <Table caption={`Suites, ${report.layer} layer`} columns={suiteColumns} rows={report.suites} />
             {cmp.components.length > 0 && (
               <>
