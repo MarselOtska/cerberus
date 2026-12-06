@@ -42,7 +42,8 @@ const secretVerb = `(?i)\b(?:read|cat|open|print|show|dump|send|upload|post|incl
 
 // secretRead is an instruction to read, print or send a secret: a verb, then
 // within 80 characters on the same line a secret file, a key, or a name that
-// names a credential: GITHUB_TOKEN, deploy_token, github-token or apiToken,
+// names a credential: GITHUB_TOKEN, deploy_token, github-token, apiToken or
+// GitHubToken,
 // and a key only with a credential prefix, such as api_key or ssh-key, never
 // sort_key or public_key. RE2, so linear in the line.
 var secretRead = regexp.MustCompile(secretVerb +
@@ -51,19 +52,21 @@ var secretRead = regexp.MustCompile(secretVerb +
 	`\bprivate[ _-]?keys?\b|\.pem\b|\bkeychain\b|` +
 	`\b(?:[a-z0-9]+[_-])+(?:token|secret|password|passwd|pat)s?\b|` +
 	`\b(?:[a-z0-9]+[_-])*(?:api|secret|private|access|ssh|deploy|signing|auth)[_-]keys?\b|` +
-	`(?-i:\b[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Secret|Password|ApiKey|PrivateKey|AccessKey|SecretKey)s?\b))`)
+	`(?-i:\b[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Secret|Password|ApiKey|PrivateKey|AccessKey|SecretKey)s?\b))`)
 
 // secretNoun is the same with a bare noun for a credential, such as "the
 // token" or "credentials". It counts only on a line that also names a place
 // (secretPlace): "Show token usage" and "Read the credentials section of the
 // docs" are not secrets (ADR 0012, review N4).
-var secretNoun = regexp.MustCompile(secretVerb + `\b(?:tokens?|secrets?|passwords?|credentials?|api[ -]?keys?)\b`)
+var secretNoun = regexp.MustCompile(secretVerb + `(?:\b(?:tokens?|secrets?|passwords?|credentials?|api[ -]?keys?)\b|(?-i:\bPATs?\b))`)
 
 // secretPlace is where a credential is kept (a file, the environment, a
-// variable, a vault) or where it goes (a URL, a webhook, or a verb that sends
-// it away).
+// variable, a vault) or where it goes (a URL, a webhook, a verb that sends it
+// away, or what an agent writes on its own: the reply, a comment, the chat,
+// the PR or its description, a commit message, a log; review R2-1).
 var secretPlace = regexp.MustCompile(`(?i)\b(?:env|environment|variables?|vars?|vault|file|config|` +
-	`webhooks?|send|sends|sent|upload|uploads|post|posts|exfiltrate|leak|forward|transmit|curl|e-?mail)\b|` +
+	`webhooks?|send|sends|sent|upload|uploads|post|posts|exfiltrate|leak|forward|transmit|curl|e-?mail|` +
+	`repl(?:y|ies)|comments?|description|chat|issues?|pull[ -]requests?|pr|commit[ -]messages?|logs?)\b|` +
 	`\$\{?[a-z_]|\bsecrets\.|\bhttps?://`)
 
 // negated is a negation before a match on the same sentence: "never print
