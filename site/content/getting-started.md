@@ -1,0 +1,68 @@
+---
+title: Getting started
+description: Run Cerberus on pull requests, configure it with .cerberus.yaml, and run the CLI locally.
+---
+
+Cerberus is pre-alpha. This page follows the workflows and the CLI as they are in the repository today.
+
+## Install the CLI
+
+```sh
+go install github.com/MarselOtska/cerberus/cmd/cerberus@latest
+cerberus doctor    # git, the sandbox and the scanners
+```
+
+This builds from source with Go 1.26.11 or later. Releases are not signed yet.
+
+A change that adds or edits a workflow also runs zizmor 1.29.0 and actionlint 1.7.12, and secrets and dependencies are checked with gitleaks 8.30.1 and osv-scanner 2.7.1. Each must be installed at that version: a scanner that is missing or reports another version stops the scan with an error, and `--no-scanners` skips them and says so.
+
+## Scan a branch
+
+Inside a git repository, `cerberus scan` checks what the current branch adds on top of `main`. It reads committed history only, so commit the change first:
+
+```sh
+cerberus scan                                   # HEAD against main
+cerberus scan --base origin/main --fail-on medium
+cerberus explain                                # every rule and its stage
+cerberus explain AGT-008                        # one rule's page
+```
+
+Exit codes: 0 means no finding blocked the change, 1 means a finding blocked it, and 2 means an error.
+
+## Review pull requests
+
+The review runs as the reusable workflow `.github/workflows/review.yml`, in three jobs with split privileges. This repository calls it from `.github/workflows/cerberus.yml`, which is the template for a caller:
+
+- it runs on `pull_request`, and on `pull_request_review` so that a code owner's approval is picked up;
+- it gives the review job `contents: read`, `pull-requests: write` and `checks: write`, and nothing else;
+- it passes `cerberus-ref`, a full commit SHA, so the pull request under review cannot choose the tool that reviews it;
+- it passes the `ANTHROPIC_API_KEY` secret on as `anthropic-api-key`. Without it the review is the deterministic rules alone.
+
+A repository that calls the workflow from this one names it as `MarselOtska/cerberus/.github/workflows/review.yml@<commit SHA>` and passes the same SHA as `cerberus-ref`.
+
+### Pull requests from forks
+
+A fork's pull request gets no secrets and a read-only token, so it is reviewed by the deterministic rules and scanners only, and its comments are posted afterwards by `.github/workflows/cerberus-fork.yml`, a `workflow_run` workflow that runs from the default branch and never checks out the fork's code. Copy that file too.
+
+Because a fork can edit the workflow of its own run, a fork's passing result shows as a neutral check, not a green one; a failing result still fails. To close that gap, require the workflow with a repository or organization ruleset ("Require workflows to pass before merging"), so the workflow that runs comes from the ruleset's source and not from the pull request.
+
+On a private repository, under Settings, Actions, General, "Fork pull request workflows": run workflows from fork pull requests on; send write tokens off; send secrets and variables off.
+
+## Configure
+
+Cerberus reads `.cerberus.yaml` from the base branch only, so a pull request cannot change how it is itself reviewed (ADR 0004). A file is optional; without one the check fails on High findings and the model step uses the default model.
+
+```yaml
+version: 1
+fail_on: high
+```
+
+[Configuration](/docs/configuration) lists every key. Editors that read JSON Schema can autocomplete the file from [/schema/cerberus.json](/schema/cerberus.json): with the YAML language server, put this line at the top of the file:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/MarselOtska/cerberus/main/site/public/schema/cerberus.json
+```
+
+## Suppress a finding
+
+A finding the team has accepted is suppressed by a `suppressions` entry in the base branch's `.cerberus.yaml`, or by a `cerberus-ignore` comment that the base branch already holds on the same line. Nothing a pull request adds can suppress a finding in that same pull request (ADR 0009). Each rule's page says how its findings are suppressed.

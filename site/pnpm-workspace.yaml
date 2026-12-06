@@ -1,0 +1,4 @@
+# No dependency may run an install script (ADR 0015): none needs one today,
+# and strictDepBuilds makes pnpm fail on a new one until it is listed here.
+allowBuilds: {}
+strictDepBuilds: true
