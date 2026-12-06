@@ -10,7 +10,8 @@ export const RuleDoc = z.strictObject({
   title: z.string(),
   severities: strings,
   category: z.string(),
-  stage: z.string(),
+  // decide.Experimental's two stages; a new one must be rendered on purpose.
+  stage: z.enum(['stable', 'experimental']),
   incidents: strings,
   fix: z.string(),
   suppress: z.string(),

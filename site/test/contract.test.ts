@@ -29,6 +29,11 @@ describe('rules catalogue', () => {
     expect(rules.map((r) => r.id).sort()).toEqual(pages);
   });
 
+  it('refuses a stage the site does not know', () => {
+    const [first] = RulesCatalogue.parse(readJSON('site/schema/rules.json'));
+    expect(RulesCatalogue.safeParse([{ ...first, stage: 'beta' }]).success).toBe(false);
+  });
+
   it('matches the Go JSON Schema', () => {
     expect(shapeOf(z.toJSONSchema(RulesCatalogue))).toEqual(
       shapeOf(readJSON('site/schema/rules.schema.json')),

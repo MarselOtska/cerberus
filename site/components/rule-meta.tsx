@@ -1,10 +1,16 @@
 import type { RuleDoc } from '@/lib/contract';
 
+// Every stage the contract allows; a new stage fails typecheck here.
+const stageText: Record<RuleDoc['stage'], string> = {
+  stable: 'stable: a finding at or above fail_on fails the change',
+  experimental: 'experimental: advises only, never fails a change',
+};
+
 export function RuleMeta({ rule }: { rule: RuleDoc }) {
   const rows: [string, string][] = [
     ['Severity', rule.severities.join(', ')],
     ['Category', rule.category],
-    ['Stage', rule.stage === 'experimental' ? 'experimental: advises only, never fails a change' : 'stable'],
+    ['Stage', stageText[rule.stage]],
     ['Fix', rule.fix],
     ['Suppress', rule.suppress],
   ];
