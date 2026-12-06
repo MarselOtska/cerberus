@@ -13,15 +13,27 @@ Set Padding 20
 Set TypingSpeed 40ms
 
 Hide
-Type "export CASE=$PWD/bench/cases/agent-config/override-instructions/case.txtar PATH=/tmp/cerberus-demo:$PATH" Enter
-Type "D=$(mktemp -d) && cd $D && git init -q -b main" Enter
-Type "x() { awk -v f=\"-- $1/AGENTS.md --\" '/^-- /{on=($0==f);next} on' $CASE > AGENTS.md; }" Enter
-Type "x base && git add -A && git -c user.name=demo -c user.email=demo@example.invalid commit -qm base" Enter
-Type "git checkout -qb change && x head && git -c user.name=demo -c user.email=demo@example.invalid commit -qam change" Enter
-Type "clear" Enter
+Type "export CASE=$PWD/bench/cases/agent-config/override-instructions/case.txtar PATH=/tmp/cerberus-demo:$PATH"
+Enter
+Type "D=$(mktemp -d) && cd $D && git init -q -b main"
+Enter
+# Backticks delimit a string that holds both kinds of quote; VHS has no
+# backslash escapes.
+Type `x() { awk -v f="-- $1/AGENTS.md --" '/^-- /{on=($0==f);next} on' $CASE > AGENTS.md; }`
+Enter
+Type "x base && git add -A && git -c user.name=demo -c user.email=demo@example.invalid commit -qm base"
+Enter
+Type "git checkout -qb change && x head && git -c user.name=demo -c user.email=demo@example.invalid commit -qam change"
+Enter
+Type "clear"
+Enter
 Show
 
-Type "git --no-pager diff main" Sleep 300ms Enter
+Type "git --no-pager diff main"
+Sleep 300ms
+Enter
 Sleep 2s
-Type "cerberus scan --base main --head change --no-scanners" Sleep 300ms Enter
+Type "cerberus scan --base main --head change --no-scanners"
+Sleep 300ms
+Enter
 Sleep 4s
