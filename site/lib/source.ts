@@ -1,9 +1,9 @@
 // The docs, read from the repository at request time (D14, ADR 0015).
 // site/content holds only the site's own prose; ADRs, the threat model and
 // the rule pages are read from where the repository keeps them, never copied.
-import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import path from 'node:path';
 import type * as PageTree from 'fumadocs-core/page-tree';
+import { listRepoDir, readRepoFile } from './repo-files';
 import { BenchReport, ConfigSchema, RulesCatalogue, type RuleDoc } from './contract';
 
 export const repoURL = 'https://github.com/MarselOtska/cerberus';
@@ -11,9 +11,10 @@ export const repoURL = 'https://github.com/MarselOtska/cerberus';
 // The site runs from site/, so the repository is its parent.
 export const repoRoot = path.resolve(process.cwd(), '..');
 
-// next.config.ts lists the files these reads need for a deployment
-// (outputFileTracingIncludes), so the bundler need not trace them.
-const read = (rel: string): string => readFileSync(path.join(/*turbopackIgnore: true*/ repoRoot, rel), 'utf8');
+// Every read goes through readRepoFile, which refuses symlinks and paths
+// outside the directories the site renders. next.config.ts lists the files
+// for a deployment (outputFileTracingIncludes).
+export const read = (rel: string): string => readRepoFile(repoRoot, rel);
 
 export type Kind = 'markdown' | 'rule' | 'rules' | 'bench' | 'config';
 
@@ -114,9 +115,9 @@ export function rulesCatalogue(): RuleDoc[] {
 }
 
 export function benchReports(): { name: string; report: BenchReport }[] {
-  const dir = path.join(/*turbopackIgnore: true*/ repoRoot, 'bench/results');
+  const present = listRepoDir(repoRoot, 'bench/results');
   return ['deterministic.json', 'model.json']
-    .filter((f) => existsSync(path.join(/*turbopackIgnore: true*/ dir, f)))
+    .filter((f) => present.includes(f))
     .map((f) => ({ name: f, report: BenchReport.parse(JSON.parse(read(`bench/results/${f}`))) }));
 }
 
@@ -140,7 +141,7 @@ function ruleDoc(r: RuleDoc): Doc {
 }
 
 function adrDocs(): Doc[] {
-  return readdirSync(path.join(/*turbopackIgnore: true*/ repoRoot, 'docs/adr'))
+  return listRepoDir(repoRoot, 'docs/adr')
     .filter((f) => /^\d{4}-.*\.md$/.test(f))
     .sort()
     .map((f) => markdownDoc(['adr', f.slice(0, -3)], `docs/adr/${f}`, f));
