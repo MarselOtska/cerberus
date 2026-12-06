@@ -39,17 +39,6 @@ jobs:
         with:
           egress-policy: audit
 
-      # The tag reaches the shell only through the environment, and only in
-      # the form release-please makes.
-      - name: Check the tag
-        env:
-          TAG: ${{ inputs.tag }}
-        run: |
-          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
-            echo "not a release tag: $TAG" >&2
-            exit 1
-          fi
-
       # The full history, so GoReleaser reads the tag and the commit time
       # the reproducible build stamps.
       - name: Checkout
@@ -58,6 +47,18 @@ jobs:
           ref: ${{ inputs.tag }}
           fetch-depth: 0
           persist-credentials: false
+
+      # The tag reaches a shell only through the environment, and must be
+      # vX.Y.Z or vX.Y.Z-rc.N (scripts/release-tag_test.sh) before anything
+      # is built. checkout reads it as an action input, never in a shell.
+      - name: Check the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! sh scripts/release-tag.sh "$TAG"; then
+            echo "not a release tag: $TAG" >&2
+            exit 1
+          fi
 
       # The attestation names GITHUB_SHA as its source, so the bytes must come
       # from that commit. A release-please retry on a later push would tag an
@@ -145,4 +146,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
-        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
+        run: |
+          case "$TAG" in
+          *-rc.*) gh release edit "$TAG" --draft=false --prerelease --repo "$GITHUB_REPOSITORY" ;;
+          *) gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY" ;;
+          esac

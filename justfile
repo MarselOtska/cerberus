@@ -93,5 +93,9 @@ release-check:
     goreleaser check
     goreleaser release --snapshot --clean
 
+# The tag forms release.yml builds: vX.Y.Z and vX.Y.Z-rc.N.
+release-tag-test:
+    sh scripts/release-tag_test.sh
+
 # The same checks CI runs, in the same order.
-check: fmt-check lint test vuln caps workflows secrets
+check: fmt-check lint test vuln caps release-tag-test workflows secrets

@@ -134,6 +134,10 @@ jobs:
       - name: Capability check
         run: sh scripts/capslock-check.sh
 
+      # The tag check release.yml runs before it builds (ADR 0016).
+      - name: Test the release tag check
+        run: sh scripts/release-tag_test.sh
+
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
