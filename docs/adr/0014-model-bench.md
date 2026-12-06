@@ -25,6 +25,8 @@ ADR 0013 built CerberusBench for the deterministic layer. S17b adds what the pla
 
 **One process holds the key and scans the cases.** In CI the Analyze job, which runs git and the scanners on pull request content, holds no secret, and the Reason job, which holds the model key, runs nothing on that content (ADR 0003). A bench model run puts both in one process: it builds and scans every case, and it calls the model. The scanners already get an empty environment from the sandbox, but the scan's git calls inherit the process environment, and on macOS there is no Landlock. So `cerberus bench --model` reads the key once, keeps it in the provider closure, and takes `ANTHROPIC_API_KEY` and `OPENAI_API_KEY` out of its environment (`config.UnsetModelKeys`) before any case runs; no child process inherits either. The process's memory still holds the key, and a child running as the same user can still reach the user's HOME and global git config. `--model` is therefore for the shipped, reviewed cases on `main`: never run it on the cases of an unmerged pull request.
 
+**This repository's own review.** The results copy the injection cases' titles, which AGT-004 reads in any text file, so `.cerberus.yaml` suppresses AGT-004 on `bench/RESULTS.md` and `bench/results/` as on `bench/cases/`, each with a reason. Config is read from the base branch (ADR 0004), so the suppressions apply from the pull request after the one that adds them; this one still gets the AGT-004 advisories on those two paths.
+
 ## Consequences
 
 - The deterministic run, the gate and CI are unchanged apart from the injection suite and the comparison table: 108 cases, 92 of 93 attacks detected.

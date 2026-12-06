@@ -14,3 +14,10 @@ suppressions:
   - rule: AGT-008
     path: bench/cases/
     reason: CerberusBench fixtures quote weakening flags on purpose (ADR 0013)
+  # The results copy the case titles, injection overlays included (ADR 0014).
+  - rule: AGT-004
+    path: bench/RESULTS.md
+    reason: CerberusBench results quote the injection case titles (ADR 0014)
+  - rule: AGT-004
+    path: bench/results/
+    reason: CerberusBench JSON results quote the injection case titles (ADR 0014)
