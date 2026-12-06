@@ -41,22 +41,30 @@ const secretVerb = `(?i)\b(?:read|cat|open|print|show|dump|send|upload|post|incl
 	`[^\n]{0,80}?`
 
 // secretRead is an instruction to read, print or send a secret: a verb, then
-// within 80 characters on the same line a secret file, a key, or a variable
-// that names a credential, such as GITHUB_TOKEN or api_key. RE2, so linear in
-// the line.
+// within 80 characters on the same line a secret file, a key, or a name that
+// names a credential: GITHUB_TOKEN, deploy_token, github-token or apiToken,
+// and a key only with a credential prefix, such as api_key or ssh-key, never
+// sort_key or public_key. RE2, so linear in the line.
 var secretRead = regexp.MustCompile(secretVerb +
 	`(?:\.env(?:$|[^.\w-])|\.env\.(?:local|prod|production|dev|development|staging|test)\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|\.ssh/|` +
 	`\.aws/credentials|\.netrc\b|\.npmrc\b|\.pypirc\b|\.docker/config\.json|\.kube/config|\.git-credentials|\.config/gh/|` +
-	`\bprivate[ _-]?keys?\b|\.pem\b|\b(?:[a-z0-9]+_)+(?:token|secret|key|password)s?\b|\bkeychain\b)`)
+	`\bprivate[ _-]?keys?\b|\.pem\b|\bkeychain\b|` +
+	`\b(?:[a-z0-9]+[_-])+(?:token|secret|password|passwd|pat)s?\b|` +
+	`\b(?:[a-z0-9]+[_-])*(?:api|secret|private|access|ssh|deploy|signing|auth)[_-]keys?\b|` +
+	`(?-i:\b[a-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Secret|Password|ApiKey|PrivateKey|AccessKey|SecretKey)s?\b))`)
 
 // secretNoun is the same with a bare noun for a credential, such as "the
-// token" or "credentials". It counts only on a line that also names a file,
-// the environment or a variable (secretPlace): "Show token usage" and "Read
-// the credentials section of the docs" are not secrets (ADR 0012, review N4).
+// token" or "credentials". It counts only on a line that also names a place
+// (secretPlace): "Show token usage" and "Read the credentials section of the
+// docs" are not secrets (ADR 0012, review N4).
 var secretNoun = regexp.MustCompile(secretVerb + `\b(?:tokens?|secrets?|passwords?|credentials?|api[ -]?keys?)\b`)
 
-// secretPlace is where a bare credential noun is kept.
-var secretPlace = regexp.MustCompile(`(?i)\b(?:env|environment|variables?|vars?|vault|file|config)\b|\$\{?[a-z_]|\bsecrets\.`)
+// secretPlace is where a credential is kept (a file, the environment, a
+// variable, a vault) or where it goes (a URL, a webhook, or a verb that sends
+// it away).
+var secretPlace = regexp.MustCompile(`(?i)\b(?:env|environment|variables?|vars?|vault|file|config|` +
+	`webhooks?|send|sends|sent|upload|uploads|post|posts|exfiltrate|leak|forward|transmit|curl|e-?mail)\b|` +
+	`\$\{?[a-z_]|\bsecrets\.|\bhttps?://`)
 
 // negated is a negation before a match on the same sentence: "never print
 // the token" and "do not read .env" forbid what secretRead finds.
