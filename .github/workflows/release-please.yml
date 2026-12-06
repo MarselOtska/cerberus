@@ -1,0 +1,78 @@
+name: release-please
+
+# Conventional commits on main drive the version and CHANGELOG.md
+# (release-please-config.json, ADR 0016). Each push to main opens or updates
+# the release pull request; merging it tags vX.Y.Z and creates the GitHub
+# release as a draft, and the release job below builds, attests and uploads
+# the binaries and then publishes the draft.
+#
+# A pull request or release made with GITHUB_TOKEN starts no other workflow,
+# so the release pull request gets no CI by default: close and reopen it, or
+# push an empty commit to its branch, before merging. With the repository
+# variable RELEASE_APP_CLIENT_ID and the secret RELEASE_APP_PRIVATE_KEY set,
+# a GitHub App token is used instead and CI runs on its own.
+on:
+  push:
+    branches: [main]
+
+# No token permissions by default; each job asks for what it needs.
+permissions: {}
+
+# One release run at a time, and never cancel one halfway through tagging.
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    name: release pull request
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # the release branch, CHANGELOG.md, the tag and the release
+      pull-requests: write # the release pull request and its labels
+    outputs:
+      release_created: ${{ steps.release.outputs.release_created }}
+      tag_name: ${{ steps.release.outputs.tag_name }}
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      # Optional. Without the variable this step is skipped and release-please
+      # falls back to GITHUB_TOKEN. The token is scoped to this repository and
+      # to the two permissions release-please needs.
+      - name: GitHub App token
+        id: app-token
+        if: vars.RELEASE_APP_CLIENT_ID != ''
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          repositories: ${{ github.event.repository.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Release please
+        id: release
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # A called job gets at most what its caller grants; release.yml splits
+  # these between its build job (id-token, attestations) and its publish job
+  # (contents: write).
+  release:
+    name: build, attest and upload
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write # publish uploads the files to the release
+      id-token: write # build signs the attestation through Sigstore
+      attestations: write # build stores the attestation
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

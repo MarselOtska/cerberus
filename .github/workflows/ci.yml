@@ -134,6 +134,10 @@ jobs:
       - name: Capability check
         run: sh scripts/capslock-check.sh
 
+      # The tag check release.yml runs before it builds (ADR 0016).
+      - name: Test the release tag check
+        run: sh scripts/release-tag_test.sh
+
       - name: Lint workflows
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
@@ -233,3 +237,30 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/d11-check.sh "$BASE_SHA" HEAD
+
+  # The release config must parse before a release needs it (ADR 0016). The
+  # snapshot build is local only (`just release-check`); `goreleaser check`
+  # takes seconds and needs no Go toolchain.
+  goreleaser:
+    name: goreleaser check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check the GoReleaser config
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.5
+          args: check

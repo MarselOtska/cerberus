@@ -1,0 +1,68 @@
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+# GoReleaser builds the release archives and checksums (ADR 0016). It never
+# publishes: release.yml runs it with --skip=publish in a job that holds no
+# write token, attests what it built, and a separate job uploads the files to
+# the release release-please created.
+version: 2
+
+project_name: cerberus
+
+before:
+  hooks:
+    - go mod verify
+
+builds:
+  - id: cerberus
+    main: ./cmd/cerberus
+    binary: cerberus
+    env:
+      - CGO_ENABLED=0
+    # No windows yet: internal/app/model.go:274 opens hostile files with
+    # O_NOFOLLOW, which Windows lacks; the equivalent there is CreateFile with
+    # FILE_FLAG_OPEN_REPARSE_POINT, rejecting reparse points (ADR 0016
+    # follow-up).
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+    flags:
+      - -trimpath
+    # The version Version() prints (internal/app/app.go). go install and
+    # go build leave it empty and fall back to the toolchain's stamp.
+    ldflags:
+      - -s -w -X github.com/MarselOtska/cerberus/internal/app.version=v{{ .Version }}
+    # Reproducible: the file times come from the commit, not the clock.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+archives:
+  - id: cerberus
+    ids: [cerberus]
+    formats: [tar.gz]
+    # Fixed owner, mode and time for every entry, so the archive bytes do not
+    # depend on the checkout's file times or the builder's user.
+    builds_info:
+      owner: root
+      group: root
+      mode: 0755
+      mtime: "{{ .CommitDate }}"
+    files:
+      - src: LICENSE
+        info: &fileinfo
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info: *fileinfo
+
+checksum:
+  name_template: checksums.txt
+  algorithm: sha256
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-SNAPSHOT-{{ .ShortCommit }}"
+
+# release-please writes the notes; GoReleaser adds none.
+changelog:
+  disable: true
+
+release:
+  mode: keep-existing

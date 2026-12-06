@@ -19,3 +19,4 @@ Each record follows the Nygard format: status, date, context, decision, conseque
 | [0013](0013-cerberusbench.md) | CerberusBench: the case format, the harness and D11 | Accepted |
 | [0014](0014-model-bench.md) | CerberusBench model runs, the injection overlays and the comparison | Accepted |
 | [0015](0015-docs-site.md) | The docs site: one docs system, the Go-to-site contract and a strict CSP | Accepted |
+| [0016](0016-release-tooling.md) | Release tooling: release-please, GoReleaser and build provenance attestations | Accepted |

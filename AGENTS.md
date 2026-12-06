@@ -24,6 +24,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 | `just site` | Runs the docs site on localhost:3000; needs Node 24 and pnpm. |
 | `just site-check` | What the site workflow runs: typecheck, lint, the Go-to-site contract test (vitest) and the build. Not part of `just check`. |
 | `just links` | lychee, offline, on README, AGENTS.md, CONTRIBUTING.md, SECURITY.md, `docs/` and the rule pages. CI also checks every link on the running site. |
+| `just release-check` | `goreleaser check` and a snapshot build into `dist/` (git-ignored); needs `brew install goreleaser`. Nothing is published (ADR 0016). |
 | `lefthook install` | Installs the pre-commit (gitleaks, format, workflow lint) and pre-push (`just check`) hooks. |
 
 ## Layout

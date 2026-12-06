@@ -157,7 +157,22 @@ Design goal: prompt injection in a pull request cannot suppress Cerberus's deter
 go install github.com/MarselOtska/cerberus/cmd/cerberus@latest
 ```
 
-This builds from source with Go 1.26.11 or later. Releases are not signed yet; signed binaries with provenance are planned (S19).
+This builds from source with Go 1.26.11 or later. From the first release on, each [GitHub release](https://github.com/MarselOtska/cerberus/releases) also has archives for linux and darwin on amd64 and arm64, with `checksums.txt` and build provenance (ADR 0016). Windows is not built yet.
+
+### Verify a release
+
+Every archive and `checksums.txt` carry a build provenance attestation made by `.github/workflows/release.yml` and signed through Sigstore, with no long-lived key. Check the checksum and the attestation before you run a binary:
+
+```sh
+gh release download v0.5.0 --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+gh attestation verify cerberus_0.5.0_linux_amd64.tar.gz --repo MarselOtska/cerberus \
+  --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml \
+  --source-ref refs/heads/main --deny-self-hosted-runners
+tar -xzf cerberus_0.5.0_linux_amd64.tar.gz cerberus && ./cerberus --version
+```
+
+Replace v0.5.0 with the release you want. On macOS use `shasum -a 256 --check --ignore-missing checksums.txt`.
 
 ## Run it locally
 

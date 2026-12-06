@@ -16,6 +16,7 @@ Read [AGENTS.md](AGENTS.md) for the layout, the change tiers and the hard rules.
 - Add or update tests. Use table tests and `go-cmp`; do not add testify.
 - Pin any GitHub Action you add by full commit SHA.
 - Keep a pull request to one change.
+- Title the pull request as a [Conventional Commit](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `perf:`, `security:`, `docs:`, or `refactor:`, `test:`, `build:`, `ci:`, `chore:`), since the squash commit takes its subject from the title. release-please reads those subjects on `main` to pick the next version and write `CHANGELOG.md`: `feat` bumps the minor version, `fix`, `perf`, `security` and `docs` the patch, and a `!` or a `BREAKING CHANGE:` footer the minor version until 1.0.0 (ADR 0016). A `Release-As: X.Y.Z` footer sets the version outright, so a maintainer checks the version on the release pull request before merging it; the only pre-release form a release builds is `X.Y.Z-rc.N`.
 
 ## Sign-off (DCO)
 
