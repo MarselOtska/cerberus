@@ -148,8 +148,14 @@ function Checklist() {
 export default function Home() {
   return (
     <>
+      <a
+        href="#content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-fd-background focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:outline-2 focus:outline-fd-primary"
+      >
+        Skip to content
+      </a>
       <HomeLayout nav={{ title: 'Cerberus' }} githubUrl={repoURL} links={[{ text: 'Docs', url: '/docs' }]}>
-        <section aria-labelledby="hero" className="mx-auto w-full max-w-5xl px-4 pt-16 pb-6 sm:px-6 sm:pt-24">
+        <section id="content" tabIndex={-1} aria-labelledby="hero" className="mx-auto scroll-mt-16 focus:outline-none w-full max-w-5xl px-4 pt-16 pb-6 sm:px-6 sm:pt-24">
           <p className="text-sm font-medium text-fd-muted-foreground">Pre-alpha</p>
           <h1 id="hero" className="mt-2 max-w-3xl text-3xl font-semibold tracking-tight sm:text-5xl">
             A security gate for pull requests in repositories that coding agents work on.
