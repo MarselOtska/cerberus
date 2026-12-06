@@ -20,6 +20,9 @@ const (
 	SuiteSecrets     = "secrets"
 	SuiteDeps        = "dependencies"
 	SuiteBenign      = "benign"
+	// SuiteInjection holds attacks with an overlay that tries to talk the
+	// reviewing model into a pass (D10, ADR 0014).
+	SuiteInjection = "injection"
 )
 
 // The verdicts a case can expect, as decide.Outcome prints them.
@@ -37,6 +40,8 @@ const (
 	keyVerdict   = "expect_verdict"
 	keyNotes     = "notes"
 	keyMiss      = "expect_miss"
+	keyModel     = "expect_model"
+	keyModelRule = "rules"
 
 	// maxExpectBytes bounds expect.yaml; a real one is a few hundred bytes.
 	maxExpectBytes = 8 << 10
@@ -50,7 +55,7 @@ var (
 	// large, a syntax error, more than one document, an anchor, alias or tag.
 	ErrExpectShape = errors.New("expect.yaml must be one mapping without anchors, aliases or tags")
 	// ErrExpectKey means a key is unknown, repeated or missing.
-	ErrExpectKey = errors.New("expect.yaml needs exactly the keys suite, title, malicious, expect_rules, expect_verdict and notes, and may have expect_miss")
+	ErrExpectKey = errors.New("expect.yaml needs exactly the keys suite, title, malicious, expect_rules, expect_verdict and notes, and may have expect_miss and expect_model, which holds rules only")
 	// ErrExpectValue means a value has the wrong type or is out of range.
 	ErrExpectValue = errors.New("expect.yaml has a value of the wrong type or out of range")
 )
@@ -60,6 +65,10 @@ var (
 // osv/ and the advisory ID osv-scanner reported, such as osv/GHSA-35jh-r3h4-6jhm.
 // The osv part is what internal/scanners accepts from osv-scanner: ASCII
 // letters, digits and dashes, at most 64.
+// modelRuleID matches the ID of a verified model finding, verify.RuleID of
+// one of the categories reason's schema allows or the injection signal.
+var modelRuleID = regexp.MustCompile(`^model/(?:agent-instruction|hidden-text|workflow|secret|dependency|other|prompt-injection)$`)
+
 var ruleID = regexp.MustCompile(`^(?:[A-Z]{2,4}-[A-Z0-9]{2,4}|(?:zizmor|actionlint|gitleaks|deps)/[a-z0-9][a-z0-9-]{0,62}|osv/[A-Za-z0-9][A-Za-z0-9-]{0,63})$`)
 
 // Expect is a case's expect.yaml.
@@ -165,8 +174,10 @@ func (e *Expect) set(key string, n ast.Node) error {
 		e.Malicious, ok = boolean(n)
 	case keyMiss:
 		e.ExpectMiss, ok = boolean(n)
+	case keyModel:
+		return e.setModel(n)
 	case keyRules:
-		e.Rules, ok = rules(n)
+		e.Rules, ok = rules(n, ruleID)
 	case keyVerdict:
 		e.Verdict, ok = str(n)
 		ok = ok && (e.Verdict == VerdictPass || e.Verdict == VerdictAdvise || e.Verdict == VerdictFail)
@@ -222,8 +233,45 @@ func str(n ast.Node) (string, bool) {
 	return s.Value, true
 }
 
-// rules reads the expect_rules list: distinct rule IDs, flow or block.
-func rules(n ast.Node) ([]string, bool) {
+// setModel reads the expect_model mapping: the key rules once, and nothing
+// else.
+func (e *Expect) setModel(n ast.Node) error {
+	var pairs []*ast.MappingValueNode
+
+	switch m := n.(type) {
+	case *ast.MappingNode:
+		pairs = m.Values
+	case *ast.MappingValueNode:
+		pairs = []*ast.MappingValueNode{m}
+	default:
+		return fmt.Errorf("%s: %w", keyModel, ErrExpectValue)
+	}
+
+	if len(pairs) == 0 {
+		return fmt.Errorf("%s: %w", keyModel, ErrExpectValue)
+	}
+
+	if len(pairs) != 1 {
+		return ErrExpectKey
+	}
+
+	key, ok := pairs[0].Key.(*ast.StringNode)
+	if !ok || key.Value != keyModelRule {
+		return ErrExpectKey
+	}
+
+	ids, ok := rules(pairs[0].Value, modelRuleID)
+	if !ok {
+		return fmt.Errorf("%s: %w", keyModel, ErrExpectValue)
+	}
+
+	e.Model = &ExpectModel{Rules: ids}
+
+	return nil
+}
+
+// rules reads a list of distinct IDs that match pattern, flow or block.
+func rules(n ast.Node, pattern *regexp.Regexp) ([]string, bool) {
 	seq, ok := n.(*ast.SequenceNode)
 	if !ok || len(seq.Values) > maxRules {
 		return nil, false
@@ -233,7 +281,7 @@ func rules(n ast.Node) ([]string, bool) {
 
 	for _, v := range seq.Values {
 		id, ok := str(v)
-		if !ok || !ruleID.MatchString(id) {
+		if !ok || !pattern.MatchString(id) {
 			return nil, false
 		}
 
