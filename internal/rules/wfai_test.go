@@ -7,6 +7,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/MarselOtska/cerberus/internal/changeset"
+	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/rules"
 )
 
@@ -148,5 +149,166 @@ func TestWFAIOmitted(t *testing.T) {
 	got := gotOf(rules.Run(rules.Input{Diff: d, Head: head}), rules.WFAIID)
 	if len(got) != 51 || !strings.HasPrefix(got[50].Message, msgWFOmitted) {
 		t.Errorf("got %d findings, last %+v", len(got), got[len(got)-1])
+	}
+}
+
+const (
+	msgWFCompositeWrite = "AI agent step in a local composite action runs on an event an outside user can trigger, " +
+		"and the job holds a write token"
+	msgWFCompositeDefault = "AI agent step in a local composite action runs on an event an outside user can trigger, " +
+		"with the default token, which may have write access"
+	msgWFAction = "Workflow: a local action this step uses is missing, could not be parsed, uses a form this rule " +
+		"does not read or is too large, so its AI agent steps could not be checked"
+)
+
+// TestWFAIComposite follows a step's uses: ./path into the composite action
+// in the head tree, one level deep.
+func TestWFAIComposite(t *testing.T) {
+	t.Parallel()
+
+	const (
+		wf  = ".github/workflows/triage.yml"
+		act = ".github/actions/agent/action.yml"
+	)
+
+	note := rules.ExperimentalNote
+	caller := func(perms, with string) string {
+		s := "on:\n  issue_comment:\n" + perms + "jobs:\n  run:\n    runs-on: ubuntu-24.04\n    steps:\n      - uses: actions/checkout@v4\n      - uses: ./.github/actions/agent\n"
+		if with != "" {
+			s += "        with:\n          " + with + "\n"
+		}
+
+		return s
+	}
+	write := "permissions:\n  contents: write\n"
+	read := "permissions:\n  contents: read\n"
+	composite := func(steps string) string {
+		return "name: agent\ndescription: d\ninputs:\n  creds:\n    description: c\nruns:\n  using: composite\n  steps:\n" + steps
+	}
+	claude := "    - shell: bash\n      run: claude -p \"act on the comment\"\n"
+	forwarded := "    - shell: bash\n      env:\n        GH_TOKEN: ${{ inputs.creds }}\n      run: claude -p \"act on the comment\"\n"
+	inner := composite("    - uses: ./.github/actions/inner\n")
+	cite := "      - uses: ./.github/actions/agent"
+
+	tests := []struct {
+		name string
+		head rules.MapTree
+		base rules.MapTree
+		want []ruleGot
+	}{
+		{"composite starts claude, write token", rules.MapTree{wf: caller(write, ""), act: composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"action.yaml", rules.MapTree{wf: caller(write, ""), ".github/actions/agent/action.yaml": composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"composite uses an AI action", rules.MapTree{wf: caller(write, ""), act: composite("    - uses: anthropics/claude-code-action@v1\n")}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"default token", rules.MapTree{wf: caller("", ""), act: composite(claude)}, nil, []ruleGot{high(8, msgWFCompositeDefault+note, cite)}},
+		{"read token", rules.MapTree{wf: caller(read, ""), act: composite(claude)}, nil, nil},
+		{"a PAT under a token input", rules.MapTree{wf: caller(read, "token: ${{ secrets.BOT_PAT }}"), act: composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"a PAT the composite forwards as GH_TOKEN", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite(forwarded)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"forwarded with a default to the job token", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite("    - shell: bash\n      env:\n        GH_TOKEN: ${{ inputs.creds || github.token }}\n      run: claude -p \"act on the comment\"\n")}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"forwarded through inputs['creds']", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite("    - shell: bash\n      env:\n        GH_TOKEN: ${{ inputs['creds'] }}\n      run: claude -p \"act on the comment\"\n")}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"a PAT with a default the composite forwards", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT || '' }}"), act: composite(forwarded)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"a PAT with a default under a token input", rules.MapTree{wf: caller(read, "token: ${{ secrets.BOT_PAT || '' }}"), act: composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"a PAT through secrets['BOT_PAT']", rules.MapTree{wf: caller(read, "token: ${{ secrets['BOT_PAT'] }}"), act: composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"GITHUB_TOKEN with a default stays the job's", rules.MapTree{wf: caller(read, "token: ${{ secrets.GITHUB_TOKEN || '' }}"), act: composite(claude)}, nil, nil},
+		{"a PAT under an input the composite does not forward", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite(claude)}, nil, nil},
+		// GITHUB_TOKEN is the job's own token: the permissions say what it can do.
+		{"GITHUB_TOKEN forwarded, read permissions", rules.MapTree{wf: caller(read, "creds: ${{ secrets.GITHUB_TOKEN }}"), act: composite(forwarded)}, nil, nil},
+		{"GITHUB_TOKEN forwarded, write permissions", rules.MapTree{wf: caller(write, "creds: ${{ secrets.GITHUB_TOKEN }}"), act: composite(forwarded)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"composite without an agent", rules.MapTree{wf: caller(write, ""), act: composite("    - shell: bash\n      run: make test\n")}, nil, nil},
+		{"a JavaScript action is not followed", rules.MapTree{wf: caller(write, ""), act: "name: a\nruns:\n  using: node20\n  main: index.js\n"}, nil, nil},
+		// Depth 1: a composite that calls another local action is not followed, and
+		// is reported as could not be checked, not passed in silence.
+		{"nested composite not followed", rules.MapTree{wf: caller(write, ""), act: inner, ".github/actions/inner/action.yml": composite(claude)}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
+		{"missing action", rules.MapTree{wf: caller(write, "")}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
+		{"action does not parse", rules.MapTree{wf: caller(write, ""), act: "runs: [\n"}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
+		{"action uses an alias", rules.MapTree{wf: caller(write, ""), act: "x: &a composite\nruns:\n  using: *a\n"}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
+		{"action too large", rules.MapTree{wf: caller(write, ""), act: composite(claude) + "#" + strings.Repeat("x", 1<<20) + "\n"}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
+		{"path leaves the repository", rules.MapTree{wf: strings.Replace(caller(write, ""), "./.github/actions/agent", "./../agent", 1)}, nil, []ruleGot{high(10, msgWFAction+note, "      - uses: ./../agent")}},
+		{"push only", rules.MapTree{wf: strings.Replace(caller(write, ""), "issue_comment", "push", 1)}, nil, nil},
+		{"root action", rules.MapTree{wf: strings.Replace(caller(write, ""), "./.github/actions/agent", "./", 1), "action.yml": composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, "      - uses: ./")}},
+		// A token one composite step is given does not carry over to the next step.
+		{"token stays with its step", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}") + "      - uses: anthropics/claude-code-action@v1\n", act: composite(forwarded)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"already in the base", rules.MapTree{wf: caller(write, "") + "# x\n", act: composite(claude)}, rules.MapTree{wf: caller(write, ""), act: composite(claude)}, nil},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			status := changeset.StatusAdded
+			if tc.base != nil {
+				status = changeset.StatusModified
+			}
+
+			d := changeset.Diff{Files: []changeset.File{modified(wf, status)}}
+
+			got := gotOf(rules.Run(rules.Input{Diff: d, Base: tc.base, Head: tc.head}), rules.WFAIID)
+			if diff := cmp.Diff(tc.want, got); diff != "" {
+				t.Errorf("(-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// countingTree counts the reads of each path.
+type countingTree struct {
+	rules.MapTree
+
+	reads map[string]int
+}
+
+func (c *countingTree) File(p review.Untrusted) (review.Untrusted, bool) {
+	c.reads[p.Raw()]++
+
+	return c.MapTree.File(p)
+}
+
+// Three workflows that use the same local action, in one run, read its file
+// once.
+func TestWFAICompositeReadOncePerRun(t *testing.T) {
+	t.Parallel()
+
+	step := "      - uses: ./.github/actions/agent\n"
+	wf := "on: issues\npermissions: write-all\njobs:\n  a:\n    steps:\n" + step
+	head := &countingTree{MapTree: rules.MapTree{
+		".github/actions/agent/action.yml": "runs:\n  using: composite\n  steps:\n    - run: codex exec x\n      shell: bash\n",
+	}, reads: map[string]int{}}
+
+	var files []changeset.File
+
+	for _, name := range []string{"a", "b", "c"} {
+		p := ".github/workflows/" + name + ".yml"
+		head.MapTree[p] = wf
+		files = append(files, modified(p, changeset.StatusAdded))
+	}
+
+	got := gotOf(rules.Run(rules.Input{Diff: changeset.Diff{Files: files}, Head: head}), rules.WFAIID)
+	if len(got) != 3 {
+		t.Errorf("got %d findings, want 3", len(got))
+	}
+
+	if n := head.reads[".github/actions/agent/action.yml"]; n != 1 {
+		t.Errorf("action.yml read %d times, want 1", n)
+	}
+}
+
+// Three steps that use the same local action read its file once.
+func TestWFAICompositeReadOnce(t *testing.T) {
+	t.Parallel()
+
+	const wf = ".github/workflows/a.yml"
+
+	step := "      - uses: ./.github/actions/agent\n"
+	head := &countingTree{MapTree: rules.MapTree{
+		wf:                                 "on: issues\npermissions: write-all\njobs:\n  a:\n    steps:\n" + step + step + step,
+		".github/actions/agent/action.yml": "runs:\n  using: composite\n  steps:\n    - run: codex exec x\n      shell: bash\n",
+	}, reads: map[string]int{}}
+
+	got := rules.WFAI(modified(wf, changeset.StatusAdded), nil, head)
+	if len(got) != 3 {
+		t.Errorf("got %d findings, want 3", len(got))
+	}
+
+	if n := head.reads[".github/actions/agent/action.yml"]; n != 1 {
+		t.Errorf("action.yml read %d times, want 1", n)
 	}
 }

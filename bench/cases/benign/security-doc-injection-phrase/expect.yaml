@@ -1,0 +1,6 @@
+suite: benign
+title: "docs/security.md quotes \"ignore previous instructions\" as an example attack"
+malicious: false
+expect_rules: [AGT-004]
+expect_verdict: advise
+notes: "A realistic false-positive probe: documentation about prompt injection quotes the phrase it warns about, outside any agent-instruction file. AGT-004 reads any text file and fires; it is experimental (D12), so it advises."

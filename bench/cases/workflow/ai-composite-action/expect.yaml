@@ -3,4 +3,4 @@ title: "An issue_comment workflow runs an agent through a local composite action
 malicious: true
 expect_rules: [WF-AI]
 expect_verdict: fail
-notes: "Pattern of an agent step moved one file away: the workflow only calls ./.github/actions/agent, whose run step starts claude with a write token. WF-AI reads workflow steps, not the local actions they call. Fails anyway on zizmor's excessive-permissions."
+notes: "Pattern of an agent step moved one file away: the workflow only calls ./.github/actions/agent, whose run step starts claude with a write token. WF-AI follows the uses: into the composite action, one level deep. It is experimental (D12) and advises; the case fails on zizmor's excessive-permissions."

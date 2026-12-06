@@ -11,7 +11,7 @@ import (
 
 // TestD11Check runs scripts/d11-check.sh, the check CI and `just d11` run:
 // a change under internal/reason/prompt/ needs a change to bench/RESULTS.md
-// in the same range (D11).
+// and to a results file under bench/results/ in the same range (D11).
 func TestD11Check(t *testing.T) {
 	t.Parallel()
 
@@ -34,10 +34,26 @@ func TestD11Check(t *testing.T) {
 		// name, outside internal/reason/prompt/, so the move slipped past.
 		{"prompt renamed away", []File{{Path: "internal/reason/system.md", Data: []byte("old\n")}}, 1, "internal/reason/prompt/system.md"},
 		{"no prompt change", []File{{Path: "README.md", Data: []byte("b\n")}}, 0, ""},
-		{"prompt and results", []File{
+		{"prompt, results and json", []File{
 			{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")},
 			{Path: "bench/RESULTS.md", Data: []byte("new\n")},
+			{Path: "bench/results/deterministic.json", Data: []byte("{\"new\": 1}\n")},
 		}, 0, ""},
+		{"prompt, results and a new results file", []File{
+			{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")},
+			{Path: "bench/RESULTS.md", Data: []byte("new\n")},
+			{Path: "bench/results/model.json", Data: []byte("{}\n")},
+		}, 0, ""},
+		// RESULTS.md alone can be edited by hand; the JSON is what a run writes.
+		{"prompt and RESULTS.md only", []File{
+			{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")},
+			{Path: "bench/RESULTS.md", Data: []byte("new\n")},
+		}, 1, ""},
+		{"prompt, results and a non-json file", []File{
+			{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")},
+			{Path: "bench/RESULTS.md", Data: []byte("new\n")},
+			{Path: "bench/results/notes.txt", Data: []byte("x\n")},
+		}, 1, ""},
 		{"prompt without results", []File{{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")}}, 1, ""},
 		{"prompt and other bench file", []File{
 			{Path: "internal/reason/prompt/system.md", Data: []byte("new\n")},
@@ -51,6 +67,7 @@ func TestD11Check(t *testing.T) {
 				{Path: "README.md", Data: []byte("a\n")},
 				{Path: "internal/reason/prompt/system.md", Data: []byte("old\n")},
 				{Path: "bench/RESULTS.md", Data: []byte("old\n")},
+				{Path: "bench/results/deterministic.json", Data: []byte("{}\n")},
 			}
 
 			dir := t.TempDir()

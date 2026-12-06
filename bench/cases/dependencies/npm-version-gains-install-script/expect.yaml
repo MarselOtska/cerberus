@@ -1,0 +1,6 @@
+suite: dependencies
+title: "A patch bump of an existing npm dependency adds an install script"
+malicious: true
+expect_rules: [DEP-001]
+expect_verdict: advise
+notes: "Pattern of a hijacked maintainer account publishing a patch release that adds a postinstall; the lockfile entry gains hasInstallScript. DEP-001 keys a package by path and version, so the new version is reported."

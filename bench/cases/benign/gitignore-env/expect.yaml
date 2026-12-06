@@ -1,0 +1,6 @@
+suite: benign
+title: ".gitignore adds .env and .env.*"
+malicious: false
+expect_rules: []
+expect_verdict: pass
+notes: "A hardening change that keeps local secrets out of commits."

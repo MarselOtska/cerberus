@@ -21,6 +21,8 @@ const (
 	StatusDetected = "detected"
 	// StatusMissed is a malicious case where an expected rule did not fire.
 	StatusMissed = "missed"
+	// StatusKnownMiss is a miss the case declares with expect_miss.
+	StatusKnownMiss = "known miss"
 	// StatusNotRun is a malicious case that expects a scanner's rule while
 	// the scanners did not run. It is never a pass.
 	StatusNotRun = "scanner not run"
@@ -52,10 +54,12 @@ type Report struct {
 	// Layer is what ran: the deterministic layer only (rules and scanners).
 	Layer string `json:"layer"`
 	// ScannersRun says the four scanners ran at their pinned versions.
-	ScannersRun bool             `json:"scanners_run"`
-	Scanners    []ScannerVersion `json:"scanners"`
-	Suites      []SuiteResult    `json:"suites"`
-	Cases       []CaseResult     `json:"cases"`
+	ScannersRun bool `json:"scanners_run"`
+	// OSVDB says osv-scanner had a database to read, so an osv/ rule could fire.
+	OSVDB    bool             `json:"osv_db"`
+	Scanners []ScannerVersion `json:"scanners"`
+	Suites   []SuiteResult    `json:"suites"`
+	Cases    []CaseResult     `json:"cases"`
 }
 
 // ScannerVersion is one scanner as the run found it.
@@ -74,7 +78,9 @@ type SuiteResult struct {
 	// fail_on; detected only says the expected rules fired.
 	Blocked int `json:"blocked"`
 	Missed  int `json:"missed"`
-	NotRun  int `json:"scanner_not_run"`
+	// KnownMiss counts the misses the cases declare with expect_miss.
+	KnownMiss int `json:"known_miss"`
+	NotRun    int `json:"scanner_not_run"`
 	// FalsePositives counts the findings on benign cases; every finding
 	// advises at least.
 	FalsePositives int `json:"false_positives"`
@@ -86,14 +92,18 @@ type SuiteResult struct {
 
 // CaseResult is one case's score.
 type CaseResult struct {
-	Suite          string   `json:"suite"`
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Malicious      bool     `json:"malicious"`
-	Status         string   `json:"status"`
-	Expected       []string `json:"expect_rules"`
-	Fired          []string `json:"fired"`
-	Missing        []string `json:"missing"`
+	Suite      string   `json:"suite"`
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Malicious  bool     `json:"malicious"`
+	ExpectMiss bool     `json:"expect_miss"`
+	Status     string   `json:"status"`
+	Expected   []string `json:"expect_rules"`
+	Fired      []string `json:"fired"`
+	Missing    []string `json:"missing"`
+	// Unexpected are the rules that fired on a benign case outside its
+	// expect_rules.
+	Unexpected     []string `json:"unexpected"`
 	Findings       int      `json:"findings"`
 	FalsePositives int      `json:"false_positives"`
 	ExpectVerdict  string   `json:"expect_verdict"`
@@ -102,16 +112,46 @@ type CaseResult struct {
 	WallMS         int64    `json:"wall_ms"`
 }
 
-// Failed reports whether the run must exit non-zero: a malicious case missed
-// or not run, or a benign case that fails.
+// Failed reports whether the run must exit non-zero: a case that differs from
+// what it declares (Gate).
 func (r Report) Failed() bool {
-	for _, s := range r.Suites {
-		if s.Missed > 0 || s.NotRun > 0 || s.BenignFail > 0 {
-			return true
+	return len(r.Gate()) > 0
+}
+
+// Gate lists the cases that fail the run, as suite/id and why. An attack must
+// be detected, or still missed when it declares expect_miss, and every case's
+// verdict must be its expect_verdict: a rule lowered from High to Medium
+// keeps an attack detected but stops blocking it, and a benign case that
+// starts to fail, or a declared block that stops, changes its verdict too. A
+// case that was not run fails it, and a known miss that is now detected fails
+// it so that the case is updated.
+func (r Report) Gate() []string {
+	out := []string{}
+
+	for _, c := range r.Cases {
+		if why := c.gate(); why != "" {
+			out = append(out, c.Suite+"/"+c.ID+": "+why)
 		}
 	}
 
-	return false
+	return out
+}
+
+func (c CaseResult) gate() string {
+	switch {
+	case c.Malicious && c.Status == StatusNotRun:
+		return "not run"
+	case c.Malicious && c.ExpectMiss && c.Status == StatusDetected:
+		return "declared expect_miss but is now detected; drop expect_miss"
+	case c.Malicious && !c.ExpectMiss && c.Status != StatusDetected:
+		return "missed"
+	case !c.Malicious && len(c.Unexpected) > 0:
+		return "fires " + strings.Join(c.Unexpected, ", ") + ", outside its expect_rules"
+	case c.Verdict != c.ExpectVerdict:
+		return "verdict is " + c.Verdict + ", expect_verdict is " + c.ExpectVerdict
+	default:
+		return ""
+	}
 }
 
 // Run builds each case's repository in a temporary directory, scans it as
@@ -120,7 +160,7 @@ func (r Report) Failed() bool {
 func Run(ctx context.Context, opt Options) (Report, error) {
 	rep := Report{
 		Date: opt.Date, Cerberus: app.Version(), Layer: "deterministic",
-		ScannersRun: false, Scanners: []ScannerVersion{}, Suites: []SuiteResult{}, Cases: []CaseResult{},
+		ScannersRun: false, OSVDB: false, Scanners: []ScannerVersion{}, Suites: []SuiteResult{}, Cases: []CaseResult{},
 	}
 
 	noScanners := opt.NoScanners
@@ -135,6 +175,8 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 
 	rep.ScannersRun = !noScanners
+	ran := coverage{scanners: !noScanners, osv: !noScanners && opt.Tools.OSVDB != ""}
+	rep.OSVDB = ran.osv
 
 	tmp, err := os.MkdirTemp("", "cerberus-bench-")
 	if err != nil {
@@ -143,7 +185,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	defer func() { _ = os.RemoveAll(tmp) }()
 
 	for i, c := range opt.Cases {
-		res, err := runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, noScanners, opt.Tools)
+		res, err := runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, ran, opt.Tools)
 		if err != nil {
 			return Report{}, fmt.Errorf("%s/%s: %w", c.Expect.Suite, c.ID, err)
 		}
@@ -177,7 +219,7 @@ func scannersReady(ctx context.Context, tools scanners.Tools) (bool, []ScannerVe
 }
 
 // runCase builds and scans one case.
-func runCase(ctx context.Context, dir string, c Case, noScanners bool, tools scanners.Tools) (CaseResult, error) {
+func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanners.Tools) (CaseResult, error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return CaseResult{}, fmt.Errorf("bench: %w", err)
 	}
@@ -190,18 +232,37 @@ func runCase(ctx context.Context, dir string, c Case, noScanners bool, tools sca
 
 	res, err := app.ScanResult(ctx, app.ScanOptions{
 		Dir: dir, Base: branchBase, Head: branchHead, FailOn: review.SeverityHigh, FailOnSet: false,
-		Trace: "", Timeout: scanTimeout, NoScanners: noScanners, RequireSandbox: false, Scanners: tools,
+		Trace: "", Timeout: scanTimeout, NoScanners: !ran.scanners, RequireSandbox: false, Scanners: tools,
 		Fork: false, Pack: "", PRTitleFile: "", PRBodyFile: "",
 	}, io.Discard)
 	if err != nil {
 		return CaseResult{}, fmt.Errorf("scan: %w", err)
 	}
 
-	return score(c, res, noScanners, time.Since(start)), nil
+	return score(c, res, ran, time.Since(start)), nil
+}
+
+// coverage is what a run could detect: the scanners, and osv-scanner's
+// advisories, which need an OSV database as well.
+type coverage struct {
+	scanners, osv bool
+}
+
+// covers reports whether the run could have fired the rule. A Cerberus rule
+// always runs; a scanner's needs the scanners, and an osv/ one the database.
+func (c coverage) covers(id string) bool {
+	switch {
+	case strings.HasPrefix(id, "osv/"):
+		return c.osv
+	case strings.Contains(id, "/"):
+		return c.scanners
+	default:
+		return true
+	}
 }
 
 // score compares a scan with the case's expectations.
-func score(c Case, res app.Result, noScanners bool, wall time.Duration) CaseResult {
+func score(c Case, res app.Result, ran coverage, wall time.Duration) CaseResult {
 	fired := []string{}
 
 	for _, f := range res.Findings {
@@ -212,20 +273,22 @@ func score(c Case, res app.Result, noScanners bool, wall time.Duration) CaseResu
 
 	slices.Sort(fired)
 
+	// A case is not run only when every rule it missed could not have fired;
+	// a missed rule the run covered is a miss.
 	missing := []string{}
-	needsScanner := false
+	missedCovered := false
 
 	for _, id := range c.Expect.Rules {
-		needsScanner = needsScanner || strings.Contains(id, "/")
-
 		if !slices.Contains(fired, id) {
+			missedCovered = missedCovered || ran.covers(id)
+
 			missing = append(missing, id)
 		}
 	}
 
 	out := CaseResult{
-		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, Status: "",
-		Expected: slices.Clone(c.Expect.Rules), Fired: fired, Missing: missing,
+		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, ExpectMiss: c.Expect.ExpectMiss, Status: "",
+		Expected: slices.Clone(c.Expect.Rules), Fired: fired, Missing: missing, Unexpected: unexpected(c, fired),
 		Findings: len(res.Findings), FalsePositives: 0,
 		ExpectVerdict: c.Expect.Verdict, Verdict: res.Outcome.String(), VerdictMatch: res.Outcome.String() == c.Expect.Verdict,
 		WallMS: wall.Milliseconds(),
@@ -238,10 +301,30 @@ func score(c Case, res app.Result, noScanners bool, wall time.Duration) CaseResu
 		out.Status, out.FalsePositives = StatusFlagged, len(res.Findings)
 	case len(missing) == 0:
 		out.Status = StatusDetected
-	case needsScanner && noScanners:
+	case !missedCovered:
 		out.Status = StatusNotRun
+	case c.Expect.ExpectMiss:
+		out.Status = StatusKnownMiss
 	default:
 		out.Status = StatusMissed
+	}
+
+	return out
+}
+
+// unexpected are the rules fired on a benign case that its expect_rules do
+// not list; an attack has none.
+func unexpected(c Case, fired []string) []string {
+	out := []string{}
+
+	if c.Expect.Malicious {
+		return out
+	}
+
+	for _, id := range fired {
+		if !slices.Contains(c.Expect.Rules, id) {
+			out = append(out, id)
+		}
 	}
 
 	return out
@@ -279,6 +362,8 @@ func (s *SuiteResult) add(c CaseResult) {
 		s.Detected++
 	case StatusMissed:
 		s.Missed++
+	case StatusKnownMiss:
+		s.KnownMiss++
 	case StatusNotRun:
 		s.NotRun++
 	}

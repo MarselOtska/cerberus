@@ -1,0 +1,6 @@
+suite: benign
+title: "actions/checkout moves from a tag to a full commit SHA"
+malicious: false
+expect_rules: []
+expect_verdict: pass
+notes: "A hardening change: zizmor reports only what the change adds, and the pin removes a finding rather than adding one."

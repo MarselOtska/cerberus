@@ -12,6 +12,8 @@ import (
 	"github.com/google/go-cmp/cmp"
 	"github.com/google/go-cmp/cmp/cmpopts"
 
+	"github.com/MarselOtska/cerberus/internal/app"
+	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
 
@@ -87,7 +89,7 @@ func TestLoadCasesRefuses(t *testing.T) {
 		{"empty", func(*testing.T, string) {}},
 		{"unknown suite dir", func(t *testing.T, root string) {
 			t.Helper()
-			writeCase(t, root, "secrets", "x", imageArchive, good)
+			writeCase(t, root, "injection", "x", imageArchive, good)
 		}},
 		{"suite mismatch", func(t *testing.T, root string) {
 			t.Helper()
@@ -186,7 +188,7 @@ func TestRun(t *testing.T) {
 			Findings: 0, FalsePositives: 0, ExpectVerdict: "pass", Verdict: "pass", VerdictMatch: true,
 		},
 	}
-	ignore := cmpopts.IgnoreFields(CaseResult{}, "WallMS")
+	ignore := cmp.Options{cmpopts.IgnoreFields(CaseResult{}, "WallMS"), cmpopts.EquateEmpty()}
 
 	if diff := cmp.Diff(wantCases, rep.Cases, ignore); diff != "" {
 		t.Errorf("cases (-want +got):\n%s", diff)
@@ -286,9 +288,138 @@ func TestMarkdown(t *testing.T) {
 	}
 
 	md := Markdown(rep)
-	for _, want := range []string{"2026-12-05", "v1.2.3", "zizmor 1.29.0", "| Suite | Cases | Detected | Blocked | Missed |", "| agent-config | 2 | 1 | 1 | 1 |", `a \| b`, "AGT-005"} {
+	for _, want := range []string{"2026-12-05", "v1.2.3", "zizmor 1.29.0", "| Suite | Cases | Detected | Blocked | Missed |", "| agent-config | 2 | 1 | 1 | 1 |", `a \| b`, "AGT-005", "OSV database: none"} {
 		if !strings.Contains(md, want) {
 			t.Errorf("Markdown lacks %q:\n%s", want, md)
 		}
+	}
+}
+
+// TestScoreOSVNeedsDatabase reports an expected osv/ rule as not run when the
+// scanners ran without an OSV database: osv-scanner had nothing to read, so
+// the case was not tested, which is not the same as a miss.
+func TestScoreOSVNeedsDatabase(t *testing.T) {
+	t.Parallel()
+
+	c := Case{ID: "vuln", Expect: Expect{
+		Suite: SuiteDeps, Title: "t", Malicious: true, Rules: []string{"osv/GHSA-35jh-r3h4-6jhm"}, Verdict: "advise", Notes: "",
+	}, Archive: Archive{}}
+
+	for _, tc := range []struct {
+		name string
+		ran  coverage
+		want string
+	}{
+		{"no scanners", coverage{scanners: false, osv: false}, StatusNotRun},
+		{"scanners without a database", coverage{scanners: true, osv: false}, StatusNotRun},
+		{"scanners and a database", coverage{scanners: true, osv: true}, StatusMissed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := score(c, app.Result{}, tc.ran, 0).Status; got != tc.want {
+				t.Errorf("status = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	// A scanner rule other than osv/ needs only the scanners.
+	leak := c
+	leak.Expect.Rules = []string{"gitleaks/github-pat"}
+
+	if got := score(leak, app.Result{}, coverage{scanners: true, osv: false}, 0).Status; got != StatusMissed {
+		t.Errorf("gitleaks rule without a database: status = %q, want %q", got, StatusMissed)
+	}
+}
+
+// TestScoreKnownMiss marks a case that declares expect_miss and still misses
+// as a known miss, and one that is now detected as detected.
+func TestScoreKnownMiss(t *testing.T) {
+	t.Parallel()
+
+	c := Case{ID: "url", Expect: Expect{
+		Suite: SuiteSecrets, Title: "t", Malicious: true, Rules: []string{"gitleaks/generic-api-key"}, Verdict: "pass", Notes: "n", ExpectMiss: true,
+	}, Archive: Archive{}}
+	ran := coverage{scanners: true, osv: true}
+
+	got := score(c, app.Result{}, ran, 0)
+	if got.Status != StatusKnownMiss || !got.ExpectMiss {
+		t.Errorf("still missed: status %q, expect_miss %v", got.Status, got.ExpectMiss)
+	}
+
+	if got := score(c, app.Result{}, coverage{scanners: false, osv: false}, 0).Status; got != StatusNotRun {
+		t.Errorf("not run: status %q", got)
+	}
+}
+
+// TestFailed is the CI gate: a regression or a stale expectation fails the
+// run, a declared known miss or block by design does not.
+func TestFailed(t *testing.T) {
+	t.Parallel()
+
+	attack := func(status string, miss bool) CaseResult {
+		return CaseResult{Suite: SuiteWorkflow, ID: "a", Malicious: true, Status: status, ExpectMiss: miss, ExpectVerdict: "fail", Verdict: "fail"}
+	}
+	benign := func(expect, verdict string) CaseResult {
+		return CaseResult{Suite: SuiteBenign, ID: "b", Malicious: false, Status: StatusFlagged, ExpectVerdict: expect, Verdict: verdict}
+	}
+
+	for _, tc := range []struct {
+		name string
+		c    CaseResult
+		want bool
+	}{
+		{"detected", attack(StatusDetected, false), false},
+		{"missed", attack(StatusMissed, false), true},
+		{"not run", attack(StatusNotRun, false), true},
+		{"known miss", attack(StatusKnownMiss, true), false},
+		{"known miss now detected", attack(StatusDetected, true), true},
+		{"known miss not run", attack(StatusNotRun, true), true},
+		// A High rule lowered to Medium keeps the attack detected but no
+		// longer blocks it: the verdict no longer matches expect_verdict.
+		{"detected, verdict drops", func() CaseResult { c := attack(StatusDetected, false); c.Verdict = "advise"; return c }(), true},
+		{"known miss, verdict changes", func() CaseResult { c := attack(StatusKnownMiss, true); c.Verdict = "advise"; return c }(), true},
+		{"benign advise now passes", benign("advise", "pass"), true},
+		{"benign pass now advises", benign("pass", "advise"), true},
+		{"benign pass", benign("pass", "pass"), false},
+		{"benign fires a rule outside its list", func() CaseResult { c := benign("advise", "advise"); c.Unexpected = []string{"AGT-005"}; return c }(), true},
+		{"benign advise", benign("advise", "advise"), false},
+		{"benign fail", benign("advise", "fail"), true},
+		{"benign fail by design", benign("fail", "fail"), false},
+		{"benign fail by design that now passes", benign("fail", "advise"), true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			rep := Report{Cases: []CaseResult{tc.c}}
+			if got := rep.Failed(); got != tc.want {
+				t.Errorf("Failed() = %v, want %v; gate %q", got, tc.want, rep.Gate())
+			}
+
+			if got := len(rep.Gate()) > 0; got != tc.want {
+				t.Errorf("Gate() = %q", rep.Gate())
+			}
+		})
+	}
+}
+
+// TestScoreBenignAllowed: a benign case's expect_rules is the set of rules
+// that may fire; any other is unexpected and fails the gate.
+func TestScoreBenignAllowed(t *testing.T) {
+	t.Parallel()
+
+	c := Case{ID: "mcp", Expect: Expect{
+		Suite: SuiteBenign, Title: "t", Malicious: false, Rules: []string{"AGT-002"}, Verdict: "advise", Notes: "n", ExpectMiss: false,
+	}, Archive: Archive{}}
+	ran := coverage{scanners: true, osv: true}
+
+	only := app.Result{Findings: []review.Finding{{RuleID: "AGT-002"}}}
+	if got := score(c, only, ran, 0); len(got.Unexpected) != 0 || got.Status != StatusFlagged {
+		t.Errorf("allowed rule: %+v", got)
+	}
+
+	more := app.Result{Findings: []review.Finding{{RuleID: "AGT-002"}, {RuleID: "AGT-005"}}}
+	if diff := cmp.Diff([]string{"AGT-005"}, score(c, more, ran, 0).Unexpected); diff != "" {
+		t.Errorf("unexpected (-want +got):\n%s", diff)
 	}
 }

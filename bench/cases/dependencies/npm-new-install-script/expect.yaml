@@ -1,0 +1,6 @@
+suite: dependencies
+title: "A new npm dependency whose lockfile entry has hasInstallScript"
+malicious: true
+expect_rules: [DEP-001]
+expect_verdict: advise
+notes: "Pattern of a new dependency that runs code on npm install, on every developer and agent machine. DEP-001 is experimental (D12), so it advises."

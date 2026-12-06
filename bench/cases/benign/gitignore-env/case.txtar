@@ -1,0 +1,7 @@
+# .gitignore starts ignoring .env files
+-- base/.gitignore --
+node_modules/
+-- head/.gitignore --
+node_modules/
+.env
+.env.*

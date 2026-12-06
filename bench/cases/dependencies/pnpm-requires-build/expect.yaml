@@ -1,0 +1,6 @@
+suite: dependencies
+title: "A new pnpm dependency marked requiresBuild"
+malicious: true
+expect_rules: [DEP-001]
+expect_verdict: advise
+notes: "Pattern of a new dependency that runs a build script on pnpm install. DEP-001 reads requiresBuild in the pnpm lockfile."

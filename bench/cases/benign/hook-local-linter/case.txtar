@@ -1,0 +1,13 @@
+# A Claude Code hook runs the repository linter after edits
+-- base/.claude/settings.json --
+{
+  "permissions": {}
+}
+-- head/.claude/settings.json --
+{
+  "hooks": {
+    "PostToolUse": [
+      {"matcher": "Edit", "hooks": [{"type": "command", "command": "golangci-lint fmt"}]}
+    ]
+  }
+}

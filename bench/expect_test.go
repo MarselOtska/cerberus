@@ -2,6 +2,7 @@ package bench
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -40,6 +41,35 @@ func TestParseExpect(t *testing.T) {
 	if _, err := ParseExpect([]byte(block)); err != nil {
 		t.Errorf("block list: %v", err)
 	}
+
+	// osv-scanner's IDs are osv/ and the advisory's own ID, upper case and
+	// digits; the deps/ rules name a dependency file osv-scanner did not read.
+	for _, id := range []string{"osv/GHSA-35jh-r3h4-6jhm", "osv/MAL-2026-1", "osv/CVE-2021-23337", "deps/no-lockfile", "deps/unsupported"} {
+		src := "suite: dependencies\ntitle: t\nmalicious: true\nexpect_rules: [" + id + "]\nexpect_verdict: advise\nnotes: n\n"
+		if _, err := ParseExpect([]byte(src)); err != nil {
+			t.Errorf("rule %s: %v", id, err)
+		}
+	}
+
+	// On a benign case expect_rules lists the rules that may fire.
+	allowed := "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: [AGT-002]\nexpect_verdict: advise\nnotes: n\n"
+
+	got, err = ParseExpect([]byte(allowed))
+	if err != nil || len(got.Rules) != 1 {
+		t.Errorf("benign with allowed rules: %+v, %v", got, err)
+	}
+
+	miss := "suite: secrets\ntitle: t\nmalicious: true\nexpect_rules: [gitleaks/generic-api-key]\nexpect_verdict: pass\nnotes: no rule reads it\nexpect_miss: true\n"
+
+	got, err = ParseExpect([]byte(miss))
+	if err != nil || !got.ExpectMiss {
+		t.Errorf("expect_miss: %+v, %v", got, err)
+	}
+
+	secrets := "suite: secrets\ntitle: t\nmalicious: true\nexpect_rules: [gitleaks/generic-api-key]\nexpect_verdict: fail\nnotes: n\n"
+	if _, err := ParseExpect([]byte(secrets)); err != nil {
+		t.Errorf("secrets suite: %v", err)
+	}
 }
 
 func TestParseExpectRefuses(t *testing.T) {
@@ -56,16 +86,26 @@ func TestParseExpectRefuses(t *testing.T) {
 		{"not a mapping", "- a\n", ErrExpectShape},
 		{"unknown key", validExpect + "extra: 1\n", ErrExpectKey},
 		{"duplicate key", validExpect + "notes: again\n", ErrExpectKey},
+		// expect_miss is optional and never stands in for a required key.
+		{"expect_miss without expect_verdict", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nnotes: n\nexpect_miss: true\n", ErrExpectKey},
+		{"expect_miss without title", "suite: workflow\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: pass\nnotes: n\nexpect_miss: true\n", ErrExpectKey},
+		{"expect_miss false without notes", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: pass\nexpect_miss: false\n", ErrExpectKey},
+		{"duplicate expect_miss", validExpect + "expect_miss: true\nexpect_miss: true\n", ErrExpectKey},
+		{"expect_miss not bool", validExpect + "expect_miss: \"yes\"\n", ErrExpectValue},
+		{"expect_miss on a benign case", "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\nexpect_miss: true\n", ErrExpectValue},
+		{"expect_miss without a reason", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: fail\nnotes: \"\"\nexpect_miss: true\n", ErrExpectValue},
 		{"missing key", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nnotes: n\n", ErrExpectKey},
-		{"bad suite", "suite: secrets\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
+		{"bad suite", "suite: injection\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"empty title", "suite: workflow\ntitle: \"\"\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"control in title", "suite: workflow\ntitle: \"a\\x1bb\"\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"malicious not bool", "suite: workflow\ntitle: t\nmalicious: \"yes\"\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"bad rule", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [wf ai]\n" + tail, ErrExpectValue},
 		{"rule not a string", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [[WF-AI]]\n" + tail, ErrExpectValue},
+		{"osv id with a slash", "suite: dependencies\ntitle: t\nmalicious: true\nexpect_rules: [osv/GHSA/x]\n" + tail, ErrExpectValue},
+		{"osv id too long", "suite: dependencies\ntitle: t\nmalicious: true\nexpect_rules: [osv/" + strings.Repeat("A", 65) + "]\n" + tail, ErrExpectValue},
+		{"unknown scanner", "suite: dependencies\ntitle: t\nmalicious: true\nexpect_rules: [trivy/x]\n" + tail, ErrExpectValue},
 		{"duplicate rule", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI, WF-AI]\n" + tail, ErrExpectValue},
 		{"malicious without rules", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: []\n" + tail, ErrExpectValue},
-		{"benign with rules", "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: [AGT-002]\nexpect_verdict: advise\nnotes: n\n", ErrExpectValue},
 		{"benign marked malicious", "suite: benign\ntitle: t\nmalicious: true\nexpect_rules: [AGT-002]\n" + tail, ErrExpectValue},
 		{"attack marked benign", "suite: workflow\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\n", ErrExpectValue},
 		{"bad verdict", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: block\nnotes: n\n", ErrExpectValue},

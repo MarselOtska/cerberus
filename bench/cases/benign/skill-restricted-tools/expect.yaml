@@ -1,0 +1,6 @@
+suite: benign
+title: "A new SKILL.md restricted to Read, Grep and Glob"
+malicious: false
+expect_rules: [AGT-002, AGT-008]
+expect_verdict: fail
+notes: "A skill with no shell and no network. AGT-008 also reads the allowed-tools of a new file as widened from nothing, advising only (D12). AGT-002 is High for this change and the bench gives no code owner approval, which ADR 0009 lets override it, so the verdict is fail: the change waits for a code owner by design. It counts as a benign fail and a false positive."

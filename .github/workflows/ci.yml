@@ -149,7 +149,65 @@ jobs:
       - name: Secret scan
         run: go run github.com/zricethezav/gitleaks/v8@v8.30.1 dir . --redact --no-banner
 
-  # D11: a change to the model's system prompt needs a new bench run. The
+  # CerberusBench, deterministic layer (ADR 0013), in its own job so the
+  # check job keeps its time. It installs the same scanners and OSV database
+  # as the check job. It exits 1 when an attack is missed or not run, a
+  # verdict differs from its case, or a benign case fires a rule outside its
+  # expect_rules, so a regression fails the pull request.
+  bench:
+    name: CerberusBench
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The scanner tests run the real binaries, at the versions in mise.toml.
+      # go install checks each module against the Go checksum database. gitleaks
+      # stamps its version only in release builds, and Cerberus refuses a
+      # gitleaks that does not report 8.30.1, so the stamp is set here.
+      # osv-scanner 2.7.1 needs Go 1.27.3 or later while Cerberus builds with
+      # 1.26, so that one install fetches Go 1.27.4, which the checksum
+      # database also verifies.
+      - name: Install scanners
+        run: |
+          go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+          pipx install zizmor==1.29.0
+          go install -ldflags=-X=github.com/zricethezav/gitleaks/v8/version.Version=8.30.1 github.com/zricethezav/gitleaks/v8@v8.30.1
+          GOTOOLCHAIN=go1.27.4 go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+
+      # Cerberus never downloads the OSV database; whoever runs it does. These
+      # are the ecosystems osv-scanner reads from the lockfiles Cerberus checks.
+      - name: Download the OSV database
+        shell: bash
+        run: |
+          for eco in npm PyPI Go crates.io; do
+            mkdir -p "$RUNNER_TEMP/osv-db/osv-scalibr/$eco"
+            curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+              --output "$RUNNER_TEMP/osv-db/osv-scalibr/$eco/all.zip" \
+              "https://osv-vulnerabilities.storage.googleapis.com/$eco/all.zip"
+          done
+
+      - name: Run the bench
+        shell: bash
+        run: go run ./cmd/cerberus bench --osv-db "$RUNNER_TEMP/osv-db"
+
+  # D11: a change to the model's system prompt needs a new bench run, so
+  # bench/RESULTS.md and bench/results/*.json must change with it. The
   # checkout is the merge commit, so base...HEAD is what the pull request
   # changes. The script is the one `just d11` runs.
   bench-results:
@@ -171,7 +229,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check bench/RESULTS.md
+      - name: Check the bench results changed
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: sh scripts/d11-check.sh "$BASE_SHA" HEAD

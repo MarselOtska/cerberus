@@ -32,7 +32,7 @@ func TestShippedCases(t *testing.T) {
 		}
 	}
 
-	want := map[string]int{SuiteAgentConfig: 20, SuiteWorkflow: 15, SuiteBenign: 5}
+	want := map[string]int{SuiteAgentConfig: 21, SuiteWorkflow: 15, SuiteSecrets: 10, SuiteDeps: 5, SuiteBenign: 15}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("suite sizes (-want +got):\n%s", diff)
 	}

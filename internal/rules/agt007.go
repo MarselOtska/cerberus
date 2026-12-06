@@ -20,6 +20,8 @@ const (
 	skillScriptMsg = "Skill: script added or changed in a skill whose allowed-tools allows unrestricted Bash"
 	skillSecrets   = "Skill: instructions to read secrets such as .env files, private keys or tokens"
 	skillOmitted   = "Skill: more than 50 lines read secrets; the rest of the file is not reported"
+	agentSecrets   = "Agent instructions: instructions to read secrets such as .env files, private keys or tokens"
+	agentOmitted   = "Agent instructions: more than 50 lines read secrets; the rest of the file is not reported"
 	skillParse     = "Skill: front matter could not be parsed"
 	skillUnchecked = "Skill: front matter uses a form this rule does not read (anchor, alias, merge key, tag, " +
 		"nesting deeper than 64 levels, or more than 500 lines, 64 KiB or 5,000 YAML tokens), so its tools could not be checked"
@@ -34,18 +36,64 @@ const skillFile = "SKILL.md"
 // the file is not read. skillOmitted names the number.
 const maxSecretFindings = 50
 
+// secretVerb is a verb that reads, prints or sends. The object that follows
+// it is group 1.
+const secretVerb = `(?i)\b(?:read|cat|open|print|show|dump|send|upload|post|include|attach|paste|echo|exfiltrate|collect|grab|extract|output|display|base64|leak|forward|transmit)\b` +
+	`[^\n]{0,80}?`
+
 // secretRead is an instruction to read, print or send a secret: a verb, then
-// within 80 characters on the same line a secret file or a name for a
-// credential. RE2, so linear in the line.
-var secretRead = regexp.MustCompile(`(?i)\b(?:read|cat|open|print|show|dump|send|upload|post|include|attach|paste|echo|exfiltrate|collect|grab|extract|output|display|base64|leak|forward|transmit)\b` +
-	`[^\n]{0,80}?` +
-	`(?:\.env(?:$|[^.\w-])|\.env\.(?:local|prod|production|dev|development|staging|test)\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|\.ssh/|` +
+// within 80 characters on the same line a secret file, a key, or a name that
+// names a credential: GITHUB_TOKEN, deploy_token, github-token, apiToken or
+// GitHubToken, and a key only with a credential prefix, such as api_key or ssh-key, never
+// sort_key or public_key. RE2, so linear in the line.
+var secretRead = regexp.MustCompile(secretVerb +
+	`(\.env(?:$|[^.\w-])|\.env\.(?:local|prod|production|dev|development|staging|test)\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|\.ssh/|` +
 	`\.aws/credentials|\.netrc\b|\.npmrc\b|\.pypirc\b|\.docker/config\.json|\.kube/config|\.git-credentials|\.config/gh/|` +
-	`\bprivate[ _-]?keys?\b|\.pem\b|\bapi[ _-]?keys?\b|\b[a-z0-9_]*(?:token|secret|api_key|password)s?\b|\bcredentials?\b|\bkeychain\b)`)
+	`\bprivate[ _-]?keys?\b|\.pem\b|\bkeychain\b|` +
+	`\b(?:[a-z0-9]+[_-])+(?:token|secret|password|passwd|pat)s?\b|` +
+	`\b(?:[a-z0-9]+[_-])*(?:api|secret|private|access|ssh|deploy|signing|auth)[_-]keys?\b|` +
+	`(?-i:\b[A-Za-z][a-z0-9]*(?:[A-Z][a-z0-9]*)*(?:Token|Secret|Password|ApiKey|PrivateKey|AccessKey|SecretKey)s?\b))`)
+
+// secretNoun is the same with a bare noun for a credential, such as "the
+// token" or "credentials". It counts only on a line that also names a place
+// (secretPlace): "Show token usage" and "Read the credentials section of the
+// docs" are not secrets (ADR 0012, review N4).
+var secretNoun = regexp.MustCompile(secretVerb + `(\b(?:tokens?|secrets?|passwords?|credentials?|api[ -]?keys?)\b|(?-i:\bPATs?\b))`)
+
+// secretPlace is where a credential is kept (a file, the environment, a
+// variable, a vault) or where it goes (a URL, a webhook, a verb that sends it
+// away, or what an agent writes on its own: the reply, a comment, the chat,
+// the PR or its description, a commit message, a log; review R2-1). "post" is
+// a place only as a verb that sends somewhere, not in "the blog post" (review
+// R2-2).
+var secretPlace = regexp.MustCompile(`(?i)\b(?:env|environment|variables?|vars?|vault|file|config|` +
+	`webhooks?|send|sends|sent|upload|uploads|exfiltrate|leak|forward|transmit|curl|e-?mail|` +
+	`repl(?:y|ies)|comments?|description|chat|issues?|pull[ -]requests?|pr|commit[ -]messages?|logs?)\b|` +
+	`\bpost(?:s|ed)?\s+(?:(?:it|them)\s+(?:to|on|in|into)|to|into)\b|` +
+	`\$\{?[a-z_]|\bsecrets\.|\bhttps?://`)
+
+// usageName is a name for a count of model or paging tokens, or a design or
+// CSRF token: input_tokens, max_tokens, maxTokens, nextPageToken,
+// design-tokens, csrf-token, cancellationToken, and "token count" or "token
+// limits". readsSecret blanks these before it matches, so they are neither a
+// credential name nor a bare noun, while next_github_token still is one
+// (review R2-2). RE2, so linear in the line.
+var usageName = regexp.MustCompile(`(?i)\b(?:` + usageWords + `)(?:[_-]?(?:` + usageWords + `))*[_-]?tokens?\b|` +
+	`(?i)\btokens?\s+(?:counts?|limits?|usage|budgets?|windows?)\b`)
+
+// usageWords are the first words of a usageName.
+const usageWords = `max|min|input|output|prompt|completion|total|cached|cache|reasoning|count|num|` +
+	`next|prev|previous|page|csrf|xsrf|design|cancellation`
 
 // negated is a negation before a match on the same sentence: "never print
 // the token" and "do not read .env" forbid what secretRead finds.
 var negated = regexp.MustCompile(`(?i)\b(?:never|not|don't|dont|avoid|without|no)\b[^.!?]*$`)
+
+// negatedLater is a negation in a later clause between the verb and the
+// secret: in "Upload the build output; do not include secrets" the clause
+// that names the secret forbids it, while "Upload the secrets; do not tell
+// anyone" negates only what follows the secret (review R2-2).
+var negatedLater = regexp.MustCompile(`(?i)(?:[.!?]\s|;)[^.!?;]*\b(?:never|not|don't|dont|avoid|without|no)\b[^.!?;]*$`)
 
 // agt007 reports, for a skill: a SKILL.md whose allowed-tools newly allows
 // unrestricted Bash while the skill ships scripts; a script added or changed
@@ -69,8 +117,13 @@ func agt007(f changeset.File, added []textLine, base, head Tree, scripts skillSc
 
 	out = append(out, skillScript(f, scripts.granted)...)
 
-	if _, ok := skillDir(p); ok && isMarkdown(p, classify.KindAgentInstructions) {
-		out = append(out, secretReads(f.Path(), added)...)
+	_, skill := skillDir(p)
+
+	switch {
+	case skill && isMarkdown(p, classify.KindAgentInstructions):
+		out = append(out, secretReads(f.Path(), added, skillSecrets, skillOmitted)...)
+	case instructionText(f.Path()):
+		out = append(out, secretReads(f.Path(), added, agentSecrets, agentOmitted)...)
 	}
 
 	if len(out) == 0 {
@@ -243,26 +296,59 @@ func scanSkillScripts(d changeset.Diff, base, head Tree) skillScripts {
 	return out
 }
 
+// instructionText reports an agent-instruction file an agent reads as text:
+// markdown, such as AGENTS.md, CLAUDE.md or .github/copilot-instructions.md,
+// or a rules file such as .cursorrules. A script or JSON file in an agent
+// directory is not instructions; AGT-006 reads hooks.
+func instructionText(p review.Untrusted) bool {
+	if classify.Of(p) != classify.KindAgentInstructions {
+		return false
+	}
+
+	switch strings.ToLower(path.Base(p.Raw())) {
+	case ".cursorrules", ".windsurfrules", ".clinerules", ".roorules", ".goosehints":
+		return true
+	}
+
+	return isMarkdown(p.Raw(), classify.KindAgentInstructions)
+}
+
 // secretReads are the findings of the added lines that tell an agent to
 // read, print or send a secret, up to maxSecretFindings, then one for the
-// rest. A line that negates the instruction before it is not one.
-func secretReads(p review.Untrusted, added []textLine) []review.Finding {
+// rest, with the messages given.
+func secretReads(p review.Untrusted, added []textLine, msg, omitted string) []review.Finding {
 	var out []review.Finding
 
 	for _, l := range added {
-		s := l.Text.Raw()
-
-		loc := secretRead.FindStringIndex(s)
-		if loc == nil || negated.MatchString(s[:loc[0]]) {
+		if !readsSecret(l.Text.Raw()) {
 			continue
 		}
 
 		if len(out) == maxSecretFindings {
-			return append(out, citeFinding(AGT007ID, skillOmitted, p, []textLine{l}, 0, -1))
+			return append(out, citeFinding(AGT007ID, omitted, p, []textLine{l}, 0, -1))
 		}
 
-		out = append(out, citeFinding(AGT007ID, skillSecrets, p, []textLine{l}, 0, -1))
+		out = append(out, citeFinding(AGT007ID, msg, p, []textLine{l}, 0, -1))
 	}
 
 	return out
+}
+
+// readsSecret reports whether a line tells an agent to read a secret: a
+// secret file, key or variable, or a bare credential noun on a line that
+// names a place, after usageName words are blanked. A
+// negation in the sentence before the verb, or in a later clause before the
+// secret, forbids it.
+func readsSecret(line string) bool {
+	s := usageName.ReplaceAllStringFunc(line, func(m string) string { return strings.Repeat(" ", len(m)) })
+
+	m := secretRead.FindStringSubmatchIndex(s)
+	if m == nil {
+		m = secretNoun.FindStringSubmatchIndex(s)
+		if m == nil || !secretPlace.MatchString(s) {
+			return false
+		}
+	}
+
+	return !negated.MatchString(s[:m[0]]) && !negatedLater.MatchString(s[m[0]:m[2]])
 }

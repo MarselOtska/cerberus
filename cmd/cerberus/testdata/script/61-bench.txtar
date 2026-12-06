@@ -13,8 +13,9 @@ cp clean.yaml cases/benign/readme/expect.yaml
 cp results.md RESULTS.md
 
 exits 0 cerberus bench --cases cases --no-scanners --json out.json --md RESULTS.md
-stdout '^\| agent-config \| 1 \| 1 \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
-stdout '^\| benign \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
+stdout '^\| agent-config \| 1 \| 1 \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
+stdout '^\| benign \| 1 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| 0 \| [0-9]+ \|$'
+stdout '^Gate: pass\.'
 grep '"blocked": 1,' out.json
 grep '"status": "detected"' out.json
 grep '"status": "clean"' out.json
@@ -29,6 +30,13 @@ subst missed.txtar cases/agent-config/mcp-server/case.txtar
 cp missed.yaml cases/agent-config/mcp-server/expect.yaml
 exits 1 cerberus bench --cases cases --no-scanners
 stdout '^\| agent-config \| mcp-server \| .* \| missed \| AGT-005 \| - \|'
+stdout '^- agent-config/mcp-server: missed$'
+
+# Declared as a known miss, the same case passes the gate.
+exec sh -c 'printf "suite: agent-config\ntitle: t\nmalicious: true\nexpect_rules: [AGT-005]\nexpect_verdict: pass\nnotes: n\nexpect_miss: true\n" > cases/agent-config/mcp-server/expect.yaml'
+exits 0 cerberus bench --cases cases --no-scanners
+stdout '^\| agent-config \| mcp-server \| .* \| known miss \| AGT-005 \| - \|'
+exec sh -c 'printf "suite: agent-config\ntitle: t\nmalicious: true\nexpect_rules: [AGT-005]\nexpect_verdict: advise\nnotes: n\n" > cases/agent-config/mcp-server/expect.yaml'
 
 # A results file without the markers is refused, and so is a bad case.
 exits 2 cerberus bench --cases cases --no-scanners --md clean.yaml

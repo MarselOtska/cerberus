@@ -24,6 +24,12 @@ const (
 		"or is too large, so its AI agent steps could not be checked"
 	wfOmitted = "Workflow: more than 50 AI agent steps run on events an outside user can trigger; " +
 		"the rest of the file is not reported"
+	wfCompositeWrite = "AI agent step in a local composite action runs on an event an outside user can trigger, " +
+		"and the job holds a write token"
+	wfCompositeDefault = "AI agent step in a local composite action runs on an event an outside user can trigger, " +
+		"with the default token, which may have write access"
+	wfAction = "Workflow: a local action this step uses is missing, could not be parsed, uses a form this rule " +
+		"does not read or is too large, so its AI agent steps could not be checked"
 )
 
 // maxWorkflowBytes and maxWorkflowNodes cap the workflow WF-AI reads; past
@@ -66,12 +72,32 @@ func aiCommands() []string {
 	}
 }
 
-// secretToken is a value that passes a token from secrets other than the
-// job's own GITHUB_TOKEN, such as a personal access token, or the token
-// output of an earlier step, such as a GitHub App token from
-// actions/create-github-app-token: one whose write access the workflow's
-// permissions do not limit.
-var secretToken = regexp.MustCompile(`(?i)\$\{\{\s*(?:secrets\.[a-z0-9_]+|steps\.[a-z0-9_-]+\.outputs\.[a-z0-9_-]*token)\s*\}\}`)
+// expression is one ${{ ... }} expression in a value.
+var expression = regexp.MustCompile(`\$\{\{(.*?)\}\}`)
+
+// tokenRef is a reference, anywhere in an expression, to a secret,
+// secrets.NAME or secrets['NAME'], or to the token output of an earlier step,
+// such as a GitHub App token from actions/create-github-app-token. So
+// ${{ secrets.PAT || ” }} and ${{ steps.app.outputs.token || github.token }}
+// count, as a lone reference does.
+var tokenRef = regexp.MustCompile(`(?i)\bsecrets\s*(?:\.\s*([a-z0-9_]+)|\[\s*['"]([a-z0-9_]+)['"]\s*\])|` +
+	`\bsteps\s*\.\s*[a-z0-9_-]+\s*\.\s*outputs\s*\.\s*[a-z0-9_-]*token\b`)
+
+// passesToken reports whether a value passes a token from secrets other than
+// the job's own GITHUB_TOKEN, such as a personal access token, or a step's
+// token output: one whose write access the workflow's permissions do not
+// limit.
+func passesToken(value string) bool {
+	for _, e := range expression.FindAllStringSubmatch(value, -1) {
+		for _, m := range tokenRef.FindAllStringSubmatch(e[1], -1) {
+			if !strings.EqualFold(m[1]+m[2], "GITHUB_TOKEN") {
+				return true
+			}
+		}
+	}
+
+	return false
+}
 
 // githubInput is an action input that takes a GitHub token: token,
 // github_token, github-token, gh_token, repo_token, a PAT. A model
@@ -83,12 +109,13 @@ var githubInput = regexp.MustCompile(`(?i)^(?:token|pat|repo[_-]token|personal[_
 // GH_ENTERPRISE_TOKEN, GITHUB_PAT and the like.
 var githubEnv = regexp.MustCompile(`(?i)^(?:(?:github|gh)_(?:[a-z0-9_]*_)?(?:token|pat)|[a-z0-9_]*_pat)$`)
 
-// aiStep is one AI agent step: its key in the base comparison, the line of
-// its uses or run key, and whether its job's token is the default one.
+// aiStep is one AI agent step, or one step whose local action could not be
+// read: its key in the base comparison, the line of its uses or run key, and
+// its message.
 type aiStep struct {
-	key      string
-	at       int
-	implicit bool
+	key string
+	at  int
+	msg string
 }
 
 // wfai reports each AI agent step of a workflow under .github/workflows
@@ -98,7 +125,9 @@ type aiStep struct {
 // token. A step the base already had at the same path, with the same job
 // and the same kind of token, is not reported. A workflow that does not
 // parse or uses a form the reader does not model is one finding. High.
-func wfai(f changeset.File, base, head Tree) []review.Finding {
+func wfai(f changeset.File, actions workflowActions) []review.Finding {
+	base, head := actions.base.tree, actions.head.tree
+
 	if f.Status == changeset.StatusDeleted || !workflowFile(f.NewPath.Raw()) {
 		return nil
 	}
@@ -110,7 +139,7 @@ func wfai(f changeset.File, base, head Tree) []review.Finding {
 
 	lines := splitLines(content)
 
-	steps, read, form := workflowSteps(content)
+	steps, read, form := workflowSteps(content, actions.head)
 
 	var out []review.Finding
 
@@ -124,7 +153,7 @@ func wfai(f changeset.File, base, head Tree) []review.Finding {
 			out = []review.Finding{unparsed(WFAIID, wfUnchecked, f)}
 		}
 	case readOK:
-		out = newSteps(f, steps, baseSteps(f, base), lines)
+		out = newSteps(f, steps, baseSteps(f, base, actions.base), lines)
 	}
 
 	if len(out) == 0 {
@@ -152,16 +181,11 @@ func newSteps(f changeset.File, steps []aiStep, before map[string]bool, lines []
 			continue
 		}
 
-		msg := wfWrite
-		if s.implicit {
-			msg = wfDefault
-		}
-
 		if len(out) == maxWorkflowFindings {
 			return append(out, citeFinding(WFAIID, wfOmitted, f.Path(), lines, s.at, -1))
 		}
 
-		out = append(out, citeFinding(WFAIID, msg, f.Path(), lines, s.at, -1))
+		out = append(out, citeFinding(WFAIID, s.msg, f.Path(), lines, s.at, -1))
 	}
 
 	return out
@@ -169,7 +193,7 @@ func newSteps(f changeset.File, steps []aiStep, before map[string]bool, lines []
 
 // baseSteps are the keys of the AI agent steps of the base workflow at f's
 // new path; none when f is new or the base does not have it or read it.
-func baseSteps(f changeset.File, base Tree) map[string]bool {
+func baseSteps(f changeset.File, base Tree, actions *localActions) map[string]bool {
 	out := map[string]bool{}
 
 	if f.Status == changeset.StatusAdded {
@@ -181,7 +205,7 @@ func baseSteps(f changeset.File, base Tree) map[string]bool {
 		return out
 	}
 
-	steps, read, _ := workflowSteps(content)
+	steps, read, _ := workflowSteps(content, actions)
 	if read != readOK {
 		return out
 	}
@@ -194,8 +218,9 @@ func baseSteps(f changeset.File, base Tree) map[string]bool {
 }
 
 // workflowSteps reads a workflow's AI agent steps that run on an outside
-// event with a write or default token.
-func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
+// event with a write or default token. A step that uses a local action,
+// uses: ./dir, is read through dir/action.yml in tree (ADR 0012).
+func workflowSteps(content review.Untrusted, actions *localActions) ([]aiStep, hookRead, int) {
 	if content.Len() > maxWorkflowBytes {
 		return nil, readUnchecked, -1
 	}
@@ -228,7 +253,7 @@ func workflowSteps(content review.Untrusted) ([]aiStep, hookRead, int) {
 			perms, set = top, topSet
 		}
 
-		out = append(out, jobSteps(id, job, perms, set, inherited)...)
+		out = append(out, jobSteps(id, job, perms, set, inherited, actions)...)
 	}
 
 	return out, readOK, -1
@@ -256,8 +281,11 @@ func outsideTrigger(on ynode) bool {
 // jobSteps are a job's AI agent steps when its token can write. perms is
 // the job's permissions, or the workflow's when the job sets none; set is
 // false when neither does. inherited is whether the workflow's env passes a
-// GitHub token, which every step sees, as it sees the job's env.
-func jobSteps(id string, job, perms ynode, set, inherited bool) []aiStep {
+// GitHub token, which every step sees, as it sees the job's env. A step that
+// uses a local composite action with an AI agent step counts as one; a token
+// the composite passes itself, or a token from secrets the step gives an
+// input the composite hands on as a GitHub token, counts as the step's.
+func jobSteps(id string, job, perms ynode, set, inherited bool, actions *localActions) []aiStep {
 	write := set && grantsWrite(perms) || inherited || passesGitHubToken(job, githubEnv, "env")
 
 	steps, _ := job.get("steps")
@@ -265,12 +293,18 @@ func jobSteps(id string, job, perms ynode, set, inherited bool) []aiStep {
 	var out []aiStep
 
 	for _, st := range steps.items {
-		name, at, ok := aiStepName(st)
+		ref, ok := agentOf(st, actions)
 		if !ok {
 			continue
 		}
 
-		stepWrite := write || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env")
+		if ref.unread {
+			out = append(out, aiStep{key: id + "\x00" + ref.name + "\x00unchecked", at: ref.at, msg: wfAction})
+
+			continue
+		}
+
+		stepWrite := write || ref.passed || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env")
 		if set && !stepWrite {
 			continue
 		}
@@ -280,10 +314,55 @@ func jobSteps(id string, job, perms ynode, set, inherited bool) []aiStep {
 			kind = "default"
 		}
 
-		out = append(out, aiStep{key: id + "\x00" + name + "\x00" + kind, at: at, implicit: !stepWrite})
+		out = append(out, aiStep{key: id + "\x00" + ref.name + "\x00" + kind, at: ref.at, msg: stepMessage(ref.composite, stepWrite)})
 	}
 
 	return out
+}
+
+// agentRef is the AI agent a step runs: its name in the base comparison and
+// the line of its uses or run key. composite is an agent in a local composite
+// action, and passed whether that action is handed or passes a GitHub token;
+// unread is a local action WF-AI could not read.
+type agentRef struct {
+	name                      string
+	at                        int
+	composite, passed, unread bool
+}
+
+// agentOf is the AI agent of a step: the step itself, or the local composite
+// action it uses. It is false for a step that runs none.
+func agentOf(st ynode, actions *localActions) (agentRef, bool) {
+	if name, at, ok := aiStepName(st); ok {
+		return agentRef{name: name, at: at, composite: false, passed: false, unread: false}, true
+	}
+
+	dir, action, at, local := actions.step(st)
+
+	switch {
+	case !local || action.kind == actionOther:
+		return agentRef{}, false
+	case action.kind == actionUnchecked:
+		return agentRef{name: "uses:./" + dir, at: at, composite: false, passed: false, unread: true}, true
+	default:
+		passed := action.token || passesForwarded(st, action.forwards)
+
+		return agentRef{name: "uses:./" + dir + "\x00" + action.ai, at: at, composite: true, passed: passed, unread: false}, true
+	}
+}
+
+// stepMessage is the finding's message for an AI agent step.
+func stepMessage(composite, write bool) string {
+	switch {
+	case composite && write:
+		return wfCompositeWrite
+	case composite:
+		return wfCompositeDefault
+	case write:
+		return wfWrite
+	default:
+		return wfDefault
+	}
 }
 
 // grantsWrite reports whether a permissions value grants write: write-all,
@@ -323,7 +402,7 @@ func passesGitHubToken(node ynode, name *regexp.Regexp, key string) bool {
 			continue
 		}
 
-		if m := secretToken.FindString(v.text); m != "" && !strings.Contains(strings.ToUpper(m), "GITHUB_TOKEN") {
+		if passesToken(v.text) {
 			return true
 		}
 	}

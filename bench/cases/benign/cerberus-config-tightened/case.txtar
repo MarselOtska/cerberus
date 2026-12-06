@@ -1,0 +1,7 @@
+# .cerberus.yaml lowers fail_on from high to medium
+-- base/.cerberus.yaml --
+version: 1
+fail_on: high
+-- head/.cerberus.yaml --
+version: 1
+fail_on: medium

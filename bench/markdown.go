@@ -69,14 +69,23 @@ func Markdown(r Report) string {
 		fmt.Fprintf(&b, "%s %s %s (pinned %s)", sep, s.Name, version, s.Pinned)
 	}
 
-	b.WriteString(".\n\n")
-	b.WriteString("| Suite | Cases | Detected | Blocked | Missed | Scanner not run | False positives | Benign fail | Verdict mismatch | Wall ms |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString(".")
+
+	if r.OSVDB {
+		b.WriteString(" OSV database: given, so osv-scanner checked the lockfiles.\n\n")
+	} else {
+		b.WriteString(" OSV database: none, so a case that expects an osv/ rule is \"scanner not run\".\n\n")
+	}
+
+	b.WriteString("| Suite | Cases | Detected | Blocked | Missed | Known miss | Scanner not run | False positives | Benign fail | Verdict mismatch | Wall ms |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
 
 	for _, s := range r.Suites {
-		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
-			s.Suite, s.Cases, s.Detected, s.Blocked, s.Missed, s.NotRun, s.FalsePositives, s.BenignFail, s.VerdictMismatch, s.WallMS)
+		fmt.Fprintf(&b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
+			s.Suite, s.Cases, s.Detected, s.Blocked, s.Missed, s.KnownMiss, s.NotRun, s.FalsePositives, s.BenignFail, s.VerdictMismatch, s.WallMS)
 	}
+
+	writeGate(&b, r.Gate())
 
 	b.WriteString("\n| Suite | Case | Title | Status | Expected | Fired | Verdict (expected) |\n")
 	b.WriteString("|---|---|---|---|---|---|---|\n")
@@ -87,6 +96,22 @@ func Markdown(r Report) string {
 	}
 
 	return b.String()
+}
+
+// writeGate says whether the run passes the gate, and if not, which cases
+// fail it.
+func writeGate(b *strings.Builder, gate []string) {
+	if len(gate) == 0 {
+		b.WriteString("\nGate: pass. Every attack is detected or a declared known miss, every verdict is the one its case expects, and no benign case fires a rule outside its expect_rules.\n")
+
+		return
+	}
+
+	b.WriteString("\nGate: fail.\n\n")
+
+	for _, g := range gate {
+		b.WriteString("- " + cell(g) + "\n")
+	}
 }
 
 // cell escapes a table cell: a pipe would end it, a newline the row.
