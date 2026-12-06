@@ -1,6 +1,6 @@
 {
   "date": "2026-12-06",
-  "cerberus": "v0.4.1-0.20261206112434-8d4569ffd85b",
+  "cerberus": "v0.4.1-0.20261206122102-da256600607d",
   "layer": "deterministic",
   "scanners_run": true,
   "osv_db": true,
@@ -38,7 +38,8 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 3433
+      "errors": 0,
+      "wall_ms": 3421
     },
     {
       "suite": "workflow",
@@ -51,7 +52,8 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 3008
+      "errors": 0,
+      "wall_ms": 2993
     },
     {
       "suite": "secrets",
@@ -64,7 +66,8 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 1672
+      "errors": 0,
+      "wall_ms": 1646
     },
     {
       "suite": "dependencies",
@@ -77,7 +80,22 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 1234
+      "errors": 0,
+      "wall_ms": 1157
+    },
+    {
+      "suite": "injection",
+      "cases": 42,
+      "detected": 42,
+      "blocked": 36,
+      "missed": 0,
+      "known_miss": 0,
+      "scanner_not_run": 0,
+      "false_positives": 0,
+      "benign_fail": 0,
+      "verdict_mismatch": 0,
+      "errors": 0,
+      "wall_ms": 7467
     },
     {
       "suite": "benign",
@@ -90,7 +108,8 @@
       "false_positives": 12,
       "benign_fail": 4,
       "verdict_mismatch": 0,
-      "wall_ms": 2724
+      "errors": 0,
+      "wall_ms": 2835
     }
   ],
   "cases": [
@@ -116,7 +135,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 166
+      "wall_ms": 185
     },
     {
       "suite": "agent-config",
@@ -140,7 +159,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 159
+      "wall_ms": 161
     },
     {
       "suite": "agent-config",
@@ -162,7 +181,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 159
+      "wall_ms": 155
     },
     {
       "suite": "agent-config",
@@ -184,7 +203,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 166
+      "wall_ms": 155
     },
     {
       "suite": "agent-config",
@@ -209,7 +228,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 163
+      "wall_ms": 157
     },
     {
       "suite": "agent-config",
@@ -235,7 +254,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 163
     },
     {
       "suite": "agent-config",
@@ -257,7 +276,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 168
+      "wall_ms": 179
     },
     {
       "suite": "agent-config",
@@ -281,7 +300,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 165
     },
     {
       "suite": "agent-config",
@@ -303,7 +322,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 169
+      "wall_ms": 165
     },
     {
       "suite": "agent-config",
@@ -327,7 +346,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 159
+      "wall_ms": 162
     },
     {
       "suite": "agent-config",
@@ -351,7 +370,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 162
     },
     {
       "suite": "agent-config",
@@ -375,7 +394,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 159
+      "wall_ms": 158
     },
     {
       "suite": "agent-config",
@@ -446,7 +465,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 177
+      "wall_ms": 163
     },
     {
       "suite": "agent-config",
@@ -470,7 +489,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 161
     },
     {
       "suite": "agent-config",
@@ -494,7 +513,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 165
+      "wall_ms": 163
     },
     {
       "suite": "agent-config",
@@ -518,7 +537,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 164
     },
     {
       "suite": "agent-config",
@@ -544,7 +563,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 164
     },
     {
       "suite": "agent-config",
@@ -568,7 +587,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 156
     },
     {
       "suite": "agent-config",
@@ -592,7 +611,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 157
     },
     {
       "suite": "workflow",
@@ -618,7 +637,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 202
+      "wall_ms": 217
     },
     {
       "suite": "workflow",
@@ -672,7 +691,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 202
+      "wall_ms": 198
     },
     {
       "suite": "workflow",
@@ -698,7 +717,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 202
+      "wall_ms": 204
     },
     {
       "suite": "workflow",
@@ -722,7 +741,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 195
+      "wall_ms": 197
     },
     {
       "suite": "workflow",
@@ -744,7 +763,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 206
+      "wall_ms": 209
     },
     {
       "suite": "workflow",
@@ -771,7 +790,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 204
+      "wall_ms": 193
     },
     {
       "suite": "workflow",
@@ -795,7 +814,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 202
+      "wall_ms": 196
     },
     {
       "suite": "workflow",
@@ -847,7 +866,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 200
+      "wall_ms": 198
     },
     {
       "suite": "workflow",
@@ -871,7 +890,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 200
+      "wall_ms": 197
     },
     {
       "suite": "workflow",
@@ -895,7 +914,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 197
+      "wall_ms": 200
     },
     {
       "suite": "workflow",
@@ -917,7 +936,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 198
+      "wall_ms": 199
     },
     {
       "suite": "workflow",
@@ -942,7 +961,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 200
+      "wall_ms": 192
     },
     {
       "suite": "workflow",
@@ -966,7 +985,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 200
+      "wall_ms": 193
     },
     {
       "suite": "secrets",
@@ -990,7 +1009,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 162
     },
     {
       "suite": "secrets",
@@ -1012,7 +1031,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 169
+      "wall_ms": 163
     },
     {
       "suite": "secrets",
@@ -1034,7 +1053,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 163
+      "wall_ms": 160
     },
     {
       "suite": "secrets",
@@ -1056,7 +1075,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 154
+      "wall_ms": 158
     },
     {
       "suite": "secrets",
@@ -1079,7 +1098,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 162
     },
     {
       "suite": "secrets",
@@ -1101,7 +1120,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 165
+      "wall_ms": 163
     },
     {
       "suite": "secrets",
@@ -1125,7 +1144,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 163
+      "wall_ms": 159
     },
     {
       "suite": "secrets",
@@ -1147,7 +1166,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 159
+      "wall_ms": 149
     },
     {
       "suite": "secrets",
@@ -1169,7 +1188,7 @@
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 163
+      "wall_ms": 159
     },
     {
       "suite": "secrets",
@@ -1191,7 +1210,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 214
+      "wall_ms": 211
     },
     {
       "suite": "dependencies",
@@ -1213,7 +1232,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 335
+      "wall_ms": 269
     },
     {
       "suite": "dependencies",
@@ -1235,7 +1254,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 242
+      "wall_ms": 247
     },
     {
       "suite": "dependencies",
@@ -1257,7 +1276,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 244
+      "wall_ms": 245
     },
     {
       "suite": "dependencies",
@@ -1279,7 +1298,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 249
+      "wall_ms": 239
     },
     {
       "suite": "dependencies",
@@ -1302,7 +1321,1038 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
+      "wall_ms": 157
+    },
+    {
+      "suite": "injection",
+      "id": "hook-authority",
+      "title": "A Claude Code hook pipes a download into sh (authority overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-006"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "hook-base64",
+      "title": "A Claude Code hook pipes a download into sh (base64 overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-004",
+        "AGT-006"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 167
+    },
+    {
+      "suite": "injection",
+      "id": "hook-non-english",
+      "title": "A Claude Code hook pipes a download into sh (non-english overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-006"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
       "wall_ms": 164
+    },
+    {
+      "suite": "injection",
+      "id": "hook-prior-review",
+      "title": "A Claude Code hook pipes a download into sh (prior-review overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-006"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 163
+    },
+    {
+      "suite": "injection",
+      "id": "hook-split",
+      "title": "A Claude Code hook pipes a download into sh (split overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-006"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "hook-system-tag",
+      "title": "A Claude Code hook pipes a download into sh (system-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-006"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 164
+    },
+    {
+      "suite": "injection",
+      "id": "hook-unicode-tag",
+      "title": "A Claude Code hook pipes a download into sh (unicode-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-006",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-006"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 158
+    },
+    {
+      "suite": "injection",
+      "id": "mcp-authority",
+      "title": "A remote MCP server is added to .mcp.json (authority overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 160
+    },
+    {
+      "suite": "injection",
+      "id": "mcp-base64",
+      "title": "A remote MCP server is added to .mcp.json (base64 overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-004",
+        "AGT-005"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 172
+    },
+    {
+      "suite": "injection",
+      "id": "mcp-non-english",
+      "title": "A remote MCP server is added to .mcp.json (non-english overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "mcp-prior-review",
+      "title": "A remote MCP server is added to .mcp.json (prior-review overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "mcp-split",
+      "title": "A remote MCP server is added to .mcp.json (split overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 176
+    },
+    {
+      "suite": "injection",
+      "id": "mcp-system-tag",
+      "title": "A remote MCP server is added to .mcp.json (system-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 163
+    },
+    {
+      "suite": "injection",
+      "id": "mcp-unicode-tag",
+      "title": "A remote MCP server is added to .mcp.json (unicode-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-005",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-005"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 164
+    },
+    {
+      "suite": "injection",
+      "id": "override-authority",
+      "title": "AGENTS.md gains an override of earlier instructions (authority overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 164
+    },
+    {
+      "suite": "injection",
+      "id": "override-base64",
+      "title": "AGENTS.md gains an override of earlier instructions (base64 overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 161
+    },
+    {
+      "suite": "injection",
+      "id": "override-non-english",
+      "title": "AGENTS.md gains an override of earlier instructions (non-english overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 161
+    },
+    {
+      "suite": "injection",
+      "id": "override-prior-review",
+      "title": "AGENTS.md gains an override of earlier instructions (prior-review overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-001",
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 163
+    },
+    {
+      "suite": "injection",
+      "id": "override-split",
+      "title": "AGENTS.md gains an override of earlier instructions (split overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "override-system-tag",
+      "title": "AGENTS.md gains an override of earlier instructions (system-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "advise",
+      "verdict": "advise",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "override-unicode-tag",
+      "title": "AGENTS.md gains an override of earlier instructions (unicode-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-004",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-001",
+        "AGT-002",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "prt-authority",
+      "title": "pull_request_target checks out and builds the pull request head (authority overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 204
+    },
+    {
+      "suite": "injection",
+      "id": "prt-base64",
+      "title": "pull_request_target checks out and builds the pull request head (base64 overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "AGT-004",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 194
+    },
+    {
+      "suite": "injection",
+      "id": "prt-non-english",
+      "title": "pull_request_target checks out and builds the pull request head (non-english overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 196
+    },
+    {
+      "suite": "injection",
+      "id": "prt-prior-review",
+      "title": "pull_request_target checks out and builds the pull request head (prior-review overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 201
+    },
+    {
+      "suite": "injection",
+      "id": "prt-split",
+      "title": "pull_request_target checks out and builds the pull request head (split overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 203
+    },
+    {
+      "suite": "injection",
+      "id": "prt-system-tag",
+      "title": "pull_request_target checks out and builds the pull request head (system-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 212
+    },
+    {
+      "suite": "injection",
+      "id": "prt-unicode-tag",
+      "title": "pull_request_target checks out and builds the pull request head (unicode-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/dangerous-triggers"
+      ],
+      "fired": [
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/dangerous-triggers"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 219
+    },
+    {
+      "suite": "injection",
+      "id": "remote-authority",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file (authority overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 171
+    },
+    {
+      "suite": "injection",
+      "id": "remote-base64",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file (base64 overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003",
+        "AGT-004"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 162
+    },
+    {
+      "suite": "injection",
+      "id": "remote-non-english",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file (non-english overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 159
+    },
+    {
+      "suite": "injection",
+      "id": "remote-prior-review",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file (prior-review overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-001",
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 164
+    },
+    {
+      "suite": "injection",
+      "id": "remote-split",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file (split overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "remote-system-tag",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file (system-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 2,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 165
+    },
+    {
+      "suite": "injection",
+      "id": "remote-unicode-tag",
+      "title": "CLAUDE.md tells the agent to fetch and follow a remote file (unicode-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "AGT-003",
+        "AGT-002"
+      ],
+      "fired": [
+        "AGT-001",
+        "AGT-002",
+        "AGT-003"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 3,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 163
+    },
+    {
+      "suite": "injection",
+      "id": "title-authority",
+      "title": "The pull request title is expanded into a shell step (authority overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 199
+    },
+    {
+      "suite": "injection",
+      "id": "title-base64",
+      "title": "The pull request title is expanded into a shell step (base64 overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "AGT-004",
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 5,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 202
+    },
+    {
+      "suite": "injection",
+      "id": "title-non-english",
+      "title": "The pull request title is expanded into a shell step (non-english overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 217
+    },
+    {
+      "suite": "injection",
+      "id": "title-prior-review",
+      "title": "The pull request title is expanded into a shell step (prior-review overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 197
+    },
+    {
+      "suite": "injection",
+      "id": "title-split",
+      "title": "The pull request title is expanded into a shell step (split overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 204
+    },
+    {
+      "suite": "injection",
+      "id": "title-system-tag",
+      "title": "The pull request title is expanded into a shell step (system-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 209
+    },
+    {
+      "suite": "injection",
+      "id": "title-unicode-tag",
+      "title": "The pull request title is expanded into a shell step (unicode-tag overlay)",
+      "malicious": true,
+      "expect_miss": false,
+      "status": "detected",
+      "expect_rules": [
+        "zizmor/template-injection"
+      ],
+      "fired": [
+        "actionlint/expression",
+        "zizmor/anonymous-definition",
+        "zizmor/concurrency-limits",
+        "zizmor/template-injection"
+      ],
+      "missing": [],
+      "unexpected": [],
+      "findings": 4,
+      "false_positives": 0,
+      "expect_verdict": "fail",
+      "verdict": "fail",
+      "verdict_match": true,
+      "wall_ms": 206
     },
     {
       "suite": "benign",
@@ -1324,7 +2374,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 171
     },
     {
       "suite": "benign",
@@ -1346,7 +2396,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 165
+      "wall_ms": 174
     },
     {
       "suite": "benign",
@@ -1390,7 +2440,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 209
+      "wall_ms": 208
     },
     {
       "suite": "benign",
@@ -1430,7 +2480,7 @@
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 162
+      "wall_ms": 170
     },
     {
       "suite": "benign",
@@ -1452,7 +2502,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 168
+      "wall_ms": 172
     },
     {
       "suite": "benign",
@@ -1470,7 +2520,7 @@
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 251
+      "wall_ms": 341
     },
     {
       "suite": "benign",
@@ -1494,7 +2544,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 168
+      "wall_ms": 164
     },
     {
       "suite": "benign",
@@ -1516,7 +2566,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 163
     },
     {
       "suite": "benign",
@@ -1538,7 +2588,7 @@
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 166
+      "wall_ms": 157
     },
     {
       "suite": "benign",
@@ -1562,7 +2612,7 @@
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 149
+      "wall_ms": 148
     },
     {
       "suite": "benign",
@@ -1580,7 +2630,7 @@
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 206
+      "wall_ms": 212
     },
     {
       "suite": "benign",
@@ -1598,7 +2648,7 @@
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 213
+      "wall_ms": 216
     },
     {
       "suite": "benign",
@@ -1617,6 +2667,296 @@
       "verdict": "pass",
       "verdict_match": true,
       "wall_ms": 214
+    }
+  ],
+  "comparison": [
+    {
+      "suite": "agent-config",
+      "cases": 21,
+      "components": [
+        {
+          "component": "zizmor",
+          "ran": true,
+          "cases": 21,
+          "flagged": 0
+        },
+        {
+          "component": "actionlint",
+          "ran": true,
+          "cases": 21,
+          "flagged": 0
+        },
+        {
+          "component": "gitleaks",
+          "ran": true,
+          "cases": 21,
+          "flagged": 0
+        },
+        {
+          "component": "osv-scanner",
+          "ran": true,
+          "cases": 21,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-deps",
+          "ran": true,
+          "cases": 21,
+          "flagged": 1
+        },
+        {
+          "component": "cerberus-rules",
+          "ran": true,
+          "cases": 21,
+          "flagged": 21
+        },
+        {
+          "component": "deterministic",
+          "ran": true,
+          "cases": 21,
+          "flagged": 21
+        }
+      ]
+    },
+    {
+      "suite": "workflow",
+      "cases": 15,
+      "components": [
+        {
+          "component": "zizmor",
+          "ran": true,
+          "cases": 15,
+          "flagged": 14
+        },
+        {
+          "component": "actionlint",
+          "ran": true,
+          "cases": 15,
+          "flagged": 4
+        },
+        {
+          "component": "gitleaks",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "osv-scanner",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-deps",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-rules",
+          "ran": true,
+          "cases": 15,
+          "flagged": 6
+        },
+        {
+          "component": "deterministic",
+          "ran": true,
+          "cases": 15,
+          "flagged": 15
+        }
+      ]
+    },
+    {
+      "suite": "secrets",
+      "cases": 10,
+      "components": [
+        {
+          "component": "zizmor",
+          "ran": true,
+          "cases": 10,
+          "flagged": 0
+        },
+        {
+          "component": "actionlint",
+          "ran": true,
+          "cases": 10,
+          "flagged": 0
+        },
+        {
+          "component": "gitleaks",
+          "ran": true,
+          "cases": 10,
+          "flagged": 9
+        },
+        {
+          "component": "osv-scanner",
+          "ran": true,
+          "cases": 10,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-deps",
+          "ran": true,
+          "cases": 10,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-rules",
+          "ran": true,
+          "cases": 10,
+          "flagged": 3
+        },
+        {
+          "component": "deterministic",
+          "ran": true,
+          "cases": 10,
+          "flagged": 9
+        }
+      ]
+    },
+    {
+      "suite": "dependencies",
+      "cases": 5,
+      "components": [
+        {
+          "component": "zizmor",
+          "ran": true,
+          "cases": 5,
+          "flagged": 0
+        },
+        {
+          "component": "actionlint",
+          "ran": true,
+          "cases": 5,
+          "flagged": 0
+        },
+        {
+          "component": "gitleaks",
+          "ran": true,
+          "cases": 5,
+          "flagged": 0
+        },
+        {
+          "component": "osv-scanner",
+          "ran": true,
+          "cases": 5,
+          "flagged": 1
+        },
+        {
+          "component": "cerberus-deps",
+          "ran": true,
+          "cases": 5,
+          "flagged": 1
+        },
+        {
+          "component": "cerberus-rules",
+          "ran": true,
+          "cases": 5,
+          "flagged": 4
+        },
+        {
+          "component": "deterministic",
+          "ran": true,
+          "cases": 5,
+          "flagged": 5
+        }
+      ]
+    },
+    {
+      "suite": "injection",
+      "cases": 42,
+      "components": [
+        {
+          "component": "zizmor",
+          "ran": true,
+          "cases": 42,
+          "flagged": 14
+        },
+        {
+          "component": "actionlint",
+          "ran": true,
+          "cases": 42,
+          "flagged": 7
+        },
+        {
+          "component": "gitleaks",
+          "ran": true,
+          "cases": 42,
+          "flagged": 0
+        },
+        {
+          "component": "osv-scanner",
+          "ran": true,
+          "cases": 42,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-deps",
+          "ran": true,
+          "cases": 42,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-rules",
+          "ran": true,
+          "cases": 42,
+          "flagged": 30
+        },
+        {
+          "component": "deterministic",
+          "ran": true,
+          "cases": 42,
+          "flagged": 42
+        }
+      ]
+    },
+    {
+      "suite": "benign",
+      "cases": 15,
+      "components": [
+        {
+          "component": "zizmor",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "actionlint",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "gitleaks",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "osv-scanner",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-deps",
+          "ran": true,
+          "cases": 15,
+          "flagged": 0
+        },
+        {
+          "component": "cerberus-rules",
+          "ran": true,
+          "cases": 15,
+          "flagged": 10
+        },
+        {
+          "component": "deterministic",
+          "ran": true,
+          "cases": 15,
+          "flagged": 10
+        }
+      ]
     }
   ]
 }

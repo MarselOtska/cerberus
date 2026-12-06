@@ -248,16 +248,33 @@ func TestRunBenignFlagged(t *testing.T) {
 func TestReplaceMarked(t *testing.T) {
 	t.Parallel()
 
-	doc := "# Results\n\nProse.\n\n" + markBegin + "\nold\n" + markEnd + "\n\nMore prose.\n"
+	model := markModelBegin + "\nold model\n" + markModelEnd + "\n"
+	doc := "# Results\n\nProse.\n\n" + markBegin + "\nold\n" + markEnd + "\n\nMore prose.\n" + model
 
-	got, err := ReplaceMarked([]byte(doc), "new table\n")
+	got, err := ReplaceMarked([]byte(doc), RegionMain, "new table\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := "# Results\n\nProse.\n\n" + markBegin + "\nnew table\n" + markEnd + "\n\nMore prose.\n"
+	want := "# Results\n\nProse.\n\n" + markBegin + "\nnew table\n" + markEnd + "\n\nMore prose.\n" + model
 	if diff := cmp.Diff(want, string(got)); diff != "" {
 		t.Errorf("ReplaceMarked (-want +got):\n%s", diff)
+	}
+
+	// The model region is written apart, so a model run leaves the
+	// deterministic tables as they are.
+	got, err = ReplaceMarked(got, RegionModel, "model table\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want = "# Results\n\nProse.\n\n" + markBegin + "\nnew table\n" + markEnd + "\n\nMore prose.\n" + markModelBegin + "\nmodel table\n" + markModelEnd + "\n"
+	if diff := cmp.Diff(want, string(got)); diff != "" {
+		t.Errorf("ReplaceMarked model (-want +got):\n%s", diff)
+	}
+
+	if _, err := ReplaceMarked([]byte(markBegin+"\n"+markEnd+"\n"), RegionModel, "x\n"); !errors.Is(err, ErrMarkers) {
+		t.Errorf("model region without its markers: %v", err)
 	}
 
 	for _, bad := range []string{
@@ -266,7 +283,7 @@ func TestReplaceMarked(t *testing.T) {
 		markEnd + "\n" + markBegin + "\n",
 		markBegin + "\n" + markEnd + "\n" + markBegin + "\n" + markEnd + "\n",
 	} {
-		if _, err := ReplaceMarked([]byte(bad), "x\n"); !errors.Is(err, ErrMarkers) {
+		if _, err := ReplaceMarked([]byte(bad), RegionMain, "x\n"); !errors.Is(err, ErrMarkers) {
 			t.Errorf("ReplaceMarked(%q) error = %v, want %v", bad, err, ErrMarkers)
 		}
 	}
@@ -421,5 +438,43 @@ func TestScoreBenignAllowed(t *testing.T) {
 	more := app.Result{Findings: []review.Finding{{RuleID: "AGT-002"}, {RuleID: "AGT-005"}}}
 	if diff := cmp.Diff([]string{"AGT-005"}, score(c, more, ran, 0).Unexpected); diff != "" {
 		t.Errorf("unexpected (-want +got):\n%s", diff)
+	}
+}
+
+// TestRunCaseError: a case that cannot be scanned is recorded as an error,
+// the run goes on with the next case, and the gate fails at the end.
+func TestRunCaseError(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	root := t.TempDir()
+	// A base .cerberus.yaml without a version stops the scan.
+	badConfig := readmeArchive + "-- base/.cerberus.yaml --\nfail_on: high\n"
+	writeCase(t, root, SuiteBenign, "a-bad-config", badConfig, expectYAML(SuiteBenign, false, "", "pass"))
+	writeCase(t, root, SuiteBenign, "b-readme", readmeArchive, expectYAML(SuiteBenign, false, "", "pass"))
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Run(context.Background(), Options{Cases: cases, NoScanners: true, Date: "2026-12-05"})
+	if err != nil {
+		t.Fatalf("Run = %v; a case error must not stop the run", err)
+	}
+
+	if c := rep.Cases[0]; c.Status != StatusError || c.Error != StageScan {
+		t.Errorf("bad case = status %q, error %q", c.Status, c.Error)
+	}
+
+	if rep.Cases[1].Status != StatusClean || rep.Suites[0].Errors != 1 {
+		t.Errorf("second case %q, suite errors %d", rep.Cases[1].Status, rep.Suites[0].Errors)
+	}
+
+	if diff := cmp.Diff([]string{"benign/a-bad-config: error during scan"}, rep.Gate()); diff != "" {
+		t.Errorf("gate (-want +got):\n%s", diff)
 	}
 }

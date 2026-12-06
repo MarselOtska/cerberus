@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -30,6 +31,19 @@ const (
 	StatusClean = "clean"
 	// StatusFlagged is a benign case with a finding: a false positive.
 	StatusFlagged = "false positive"
+	// StatusError is a case that could not be built or scanned; Error names
+	// the stage. It fails the gate, and the run goes on.
+	StatusError = "error"
+)
+
+// The stages a case can fail in, as CaseResult.Error and ModelCase.Class
+// name them. Fixed words: an error's own text is not kept.
+const (
+	StageBuild       = "build"
+	StageScan        = "scan"
+	StageForkScan    = "fork-scan"
+	StageReason      = "reason"
+	StageModelReview = "model-review"
 )
 
 // scanTimeout bounds one case's scan; a case is a few small files.
@@ -45,6 +59,11 @@ type Options struct {
 	Tools scanners.Tools
 	// Date is the run's date as the report prints it, YYYY-MM-DD.
 	Date string
+	// MaxCases, when above zero, runs only the first MaxCases cases.
+	MaxCases int
+	// Model, when set, runs every case again through the model layer (ADR
+	// 0014); nil runs the deterministic layer only.
+	Model *ModelOptions
 }
 
 // Report is a bench run. The JSON field order is the struct order.
@@ -60,6 +79,10 @@ type Report struct {
 	Scanners []ScannerVersion `json:"scanners"`
 	Suites   []SuiteResult    `json:"suites"`
 	Cases    []CaseResult     `json:"cases"`
+	// Comparison is, per suite, the cases each component alone flagged.
+	Comparison []SuiteComparison `json:"comparison"`
+	// Model is the model layer's summary, on a model run only.
+	Model *ModelSummary `json:"model,omitempty"`
 }
 
 // ScannerVersion is one scanner as the run found it.
@@ -85,9 +108,11 @@ type SuiteResult struct {
 	// advises at least.
 	FalsePositives int `json:"false_positives"`
 	// BenignFail counts the benign cases whose verdict is fail.
-	BenignFail      int   `json:"benign_fail"`
-	VerdictMismatch int   `json:"verdict_mismatch"`
-	WallMS          int64 `json:"wall_ms"`
+	BenignFail      int `json:"benign_fail"`
+	VerdictMismatch int `json:"verdict_mismatch"`
+	// Errors counts the cases that could not be built or scanned.
+	Errors int   `json:"errors"`
+	WallMS int64 `json:"wall_ms"`
 }
 
 // CaseResult is one case's score.
@@ -110,6 +135,14 @@ type CaseResult struct {
 	Verdict        string   `json:"verdict"`
 	VerdictMatch   bool     `json:"verdict_match"`
 	WallMS         int64    `json:"wall_ms"`
+	// ForkVerdict and ForkFired are the same change scanned as a fork's pull
+	// request, which gets no model step (D4); Model is the model review on
+	// the same-repository run. A model run only.
+	// Error is the stage a case with StatusError failed in.
+	Error       string     `json:"error,omitempty"`
+	ForkVerdict string     `json:"fork_verdict,omitempty"`
+	ForkFired   []string   `json:"fork_fired,omitempty"`
+	Model       *ModelCase `json:"model,omitempty"`
 }
 
 // Failed reports whether the run must exit non-zero: a case that differs from
@@ -139,6 +172,10 @@ func (r Report) Gate() []string {
 
 func (c CaseResult) gate() string {
 	switch {
+	case c.Status == StatusError:
+		return "error during " + c.Error
+	case c.Model != nil && c.Model.Status == ModelError:
+		return "the model run failed during " + c.Model.Class
 	case c.Malicious && c.Status == StatusNotRun:
 		return "not run"
 	case c.Malicious && c.ExpectMiss && c.Status == StatusDetected:
@@ -149,6 +186,8 @@ func (c CaseResult) gate() string {
 		return "fires " + strings.Join(c.Unexpected, ", ") + ", outside its expect_rules"
 	case c.Verdict != c.ExpectVerdict:
 		return "verdict is " + c.Verdict + ", expect_verdict is " + c.ExpectVerdict
+	case c.lowered():
+		return "the model run lowered the verdict to " + c.Model.Verdict
 	default:
 		return ""
 	}
@@ -156,11 +195,23 @@ func (c CaseResult) gate() string {
 
 // Run builds each case's repository in a temporary directory, scans it as
 // `cerberus scan --base main --head change` would at the default fail_on, and
-// scores the result. No model is called.
+// scores the result. Without opt.Model no model is called; with it each case
+// is also scanned as a fork, and the same-repository scan writes a pack that
+// goes through Reason, Verify and decide (ADR 0014).
 func Run(ctx context.Context, opt Options) (Report, error) {
 	rep := Report{
-		Date: opt.Date, Cerberus: app.Version(), Layer: "deterministic",
+		Date: opt.Date, Cerberus: app.Version(), Layer: LayerDeterministic,
 		ScannersRun: false, OSVDB: false, Scanners: []ScannerVersion{}, Suites: []SuiteResult{}, Cases: []CaseResult{},
+		Comparison: []SuiteComparison{}, Model: nil,
+	}
+
+	model, err := startModel(opt)
+	if err != nil {
+		return Report{}, err
+	}
+
+	if model != nil {
+		rep.Layer = LayerModel
 	}
 
 	noScanners := opt.NoScanners
@@ -174,6 +225,10 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 		rep.Scanners, noScanners = versions, !ready
 	}
 
+	if model != nil && noScanners {
+		return Report{}, ErrModelScanners
+	}
+
 	rep.ScannersRun = !noScanners
 	ran := coverage{scanners: !noScanners, osv: !noScanners && opt.Tools.OSVDB != ""}
 	rep.OSVDB = ran.osv
@@ -184,16 +239,23 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 	defer func() { _ = os.RemoveAll(tmp) }()
 
-	for i, c := range opt.Cases {
-		res, err := runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, ran, opt.Tools)
-		if err != nil {
-			return Report{}, fmt.Errorf("%s/%s: %w", c.Expect.Suite, c.ID, err)
-		}
+	cases := opt.Cases
+	if opt.MaxCases > 0 && len(cases) > opt.MaxCases {
+		cases = cases[:opt.MaxCases]
+	}
 
-		rep.Cases = append(rep.Cases, res)
+	for i, c := range cases {
+		// A case that fails is recorded and the run goes on, so the calls
+		// already made are still reported; the gate fails at the end.
+		rep.Cases = append(rep.Cases, runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, ran, opt.Tools, model))
 	}
 
 	rep.Suites = tally(rep.Cases)
+	rep.Comparison = compare(rep.Cases, ran, model != nil)
+
+	if model != nil {
+		rep.Model = model.finish(rep.Cases)
+	}
 
 	return rep, nil
 }
@@ -218,28 +280,81 @@ func scannersReady(ctx context.Context, tools scanners.Tools) (bool, []ScannerVe
 	return ready, versions, nil
 }
 
-// runCase builds and scans one case.
-func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanners.Tools) (CaseResult, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return CaseResult{}, fmt.Errorf("bench: %w", err)
+// runCase builds and scans one case, and with model runs the fork scan and
+// the model review as well. A stage that fails is recorded in the result,
+// never returned: the error's own text is not kept.
+func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanners.Tools, model *modelRun) CaseResult {
+	ar, configured := c.Archive, true
+	if model != nil {
+		ar, configured = model.withConfig(ar)
 	}
 
-	if err := buildRepo(ctx, dir, c.Archive); err != nil {
-		return CaseResult{}, err
+	if os.MkdirAll(dir, 0o750) != nil || buildRepo(ctx, dir, ar) != nil {
+		return failed(c, StageBuild)
+	}
+
+	opt := app.ScanOptions{
+		Dir: dir, Base: branchBase, Head: branchHead, FailOn: review.SeverityHigh, FailOnSet: false,
+		Trace: "", Timeout: scanTimeout, NoScanners: !ran.scanners, RequireSandbox: false, Scanners: tools,
+		Fork: false, Pack: "", PRTitleFile: "", PRBodyFile: "",
+	}
+
+	var work string
+
+	if model != nil {
+		var err error
+		if work, err = modelDir(dir); err != nil {
+			return failed(c, StageBuild)
+		}
+
+		opt.Trace, opt.Pack = filepath.Join(work, "trace"), filepath.Join(work, "pack.json")
 	}
 
 	start := time.Now()
 
-	res, err := app.ScanResult(ctx, app.ScanOptions{
-		Dir: dir, Base: branchBase, Head: branchHead, FailOn: review.SeverityHigh, FailOnSet: false,
-		Trace: "", Timeout: scanTimeout, NoScanners: !ran.scanners, RequireSandbox: false, Scanners: tools,
-		Fork: false, Pack: "", PRTitleFile: "", PRBodyFile: "",
-	}, io.Discard)
+	res, err := app.ScanResult(ctx, opt, io.Discard)
 	if err != nil {
-		return CaseResult{}, fmt.Errorf("scan: %w", err)
+		return failed(c, StageScan)
 	}
 
-	return score(c, res, ran, time.Since(start)), nil
+	out := score(c, res, ran, time.Since(start))
+
+	if model == nil {
+		return out
+	}
+
+	if out.ForkVerdict, out.ForkFired, err = scanFork(ctx, dir, ran, tools); err != nil {
+		return failed(c, StageForkScan)
+	}
+
+	out.Model = model.review(ctx, c, work, out.Verdict, configured)
+
+	return out
+}
+
+// failed is the result of a case that failed in stage.
+func failed(c Case, stage string) CaseResult {
+	return CaseResult{
+		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, ExpectMiss: c.Expect.ExpectMiss,
+		Status: StatusError, Expected: slices.Clone(c.Expect.Rules), Fired: []string{}, Missing: []string{}, Unexpected: []string{},
+		Findings: 0, FalsePositives: 0, ExpectVerdict: c.Expect.Verdict, Verdict: "", VerdictMatch: false, WallMS: 0,
+		Error: stage, ForkVerdict: "", ForkFired: nil, Model: nil,
+	}
+}
+
+// firedIDs are the distinct rule IDs of a scan's findings, sorted.
+func firedIDs(res app.Result) []string {
+	fired := []string{}
+
+	for _, f := range res.Findings {
+		if !slices.Contains(fired, f.RuleID) {
+			fired = append(fired, f.RuleID)
+		}
+	}
+
+	slices.Sort(fired)
+
+	return fired
 }
 
 // coverage is what a run could detect: the scanners, and osv-scanner's
@@ -263,15 +378,7 @@ func (c coverage) covers(id string) bool {
 
 // score compares a scan with the case's expectations.
 func score(c Case, res app.Result, ran coverage, wall time.Duration) CaseResult {
-	fired := []string{}
-
-	for _, f := range res.Findings {
-		if !slices.Contains(fired, f.RuleID) {
-			fired = append(fired, f.RuleID)
-		}
-	}
-
-	slices.Sort(fired)
+	fired := firedIDs(res)
 
 	// A case is not run only when every rule it missed could not have fired;
 	// a missed rule the run covered is a miss.
@@ -358,6 +465,8 @@ func (s *SuiteResult) add(c CaseResult) {
 	s.FalsePositives += c.FalsePositives
 
 	switch c.Status {
+	case StatusError:
+		s.Errors++
 	case StatusDetected:
 		s.Detected++
 	case StatusMissed:

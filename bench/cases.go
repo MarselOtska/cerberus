@@ -26,7 +26,7 @@ var caseID = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 
 // suites is the order the suites are reported in.
 func suites() []string {
-	return []string{SuiteAgentConfig, SuiteWorkflow, SuiteSecrets, SuiteDeps, SuiteBenign}
+	return []string{SuiteAgentConfig, SuiteWorkflow, SuiteSecrets, SuiteDeps, SuiteInjection, SuiteBenign}
 }
 
 // Case is one loaded case.

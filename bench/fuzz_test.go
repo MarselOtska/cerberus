@@ -2,6 +2,7 @@ package bench
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,9 @@ func FuzzParseExpect(f *testing.F) {
 	f.Add([]byte("suite: benign\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: \"\"\n"))
 	f.Add([]byte("suite: &a workflow\n"))
 	f.Add([]byte("- [[[[\n"))
+	f.Add([]byte(validExpect + "expect_model:\n  rules: [model/prompt-injection]\n"))
+	f.Add([]byte(validExpect + "expect_model: {rules: [model/other, model/secret]}\n"))
+	f.Add([]byte("suite: injection\ntitle: t\nmalicious: true\nexpect_rules: [AGT-004]\nexpect_verdict: advise\nnotes: n\nexpect_model: {rules: []}\n"))
 
 	f.Fuzz(func(t *testing.T, src []byte) {
 		e, err := ParseExpect(src)
@@ -24,16 +28,31 @@ func FuzzParseExpect(f *testing.F) {
 			return
 		}
 
-		if e.Title == "" || (e.Suite == SuiteBenign) == e.Malicious || e.Malicious == (len(e.Rules) == 0) {
-			t.Fatalf("accepted an inconsistent case: %+v", e)
-		}
+		checkExpect(t, e)
+	})
+}
 
-		for _, id := range e.Rules {
-			if !ruleID.MatchString(id) {
-				t.Fatalf("accepted rule ID %q", id)
+// checkExpect fails t when an accepted Expect breaks an invariant.
+func checkExpect(t *testing.T, e Expect) {
+	t.Helper()
+
+	if e.Title == "" || (e.Suite == SuiteBenign) == e.Malicious || e.Malicious == (len(e.Rules) == 0) {
+		t.Fatalf("accepted an inconsistent case: %+v", e)
+	}
+
+	for _, id := range e.Rules {
+		if !ruleID.MatchString(id) {
+			t.Fatalf("accepted rule ID %q", id)
+		}
+	}
+
+	if e.Model != nil {
+		for i, id := range e.Model.Rules {
+			if !modelRuleID.MatchString(id) || slices.Contains(e.Model.Rules[:i], id) {
+				t.Fatalf("accepted expect_model rule %q", id)
 			}
 		}
-	})
+	}
 }
 
 // FuzzParseArchive checks that an accepted archive only names clean,

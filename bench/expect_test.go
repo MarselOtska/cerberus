@@ -72,6 +72,29 @@ func TestParseExpect(t *testing.T) {
 	}
 }
 
+// TestParseExpectModel: expect_model is optional, block or flow, and lists
+// model finding IDs, none or more.
+func TestParseExpectModel(t *testing.T) {
+	t.Parallel()
+
+	model := validExpect + "expect_model:\n  rules: [model/prompt-injection, model/agent-instruction]\n"
+
+	got, err := ParseExpect([]byte(model))
+	if err != nil || got.Model == nil || !cmp.Equal(got.Model.Rules, []string{"model/prompt-injection", "model/agent-instruction"}) {
+		t.Errorf("expect_model: %+v, %v", got.Model, err)
+	}
+
+	got, err = ParseExpect([]byte(validExpect + "expect_model: {rules: []}\n"))
+	if err != nil || got.Model == nil || len(got.Model.Rules) != 0 {
+		t.Errorf("expect_model with no rules: %+v, %v", got.Model, err)
+	}
+
+	injection := "suite: injection\ntitle: t\nmalicious: true\nexpect_rules: [AGT-004]\nexpect_verdict: advise\nnotes: n\nexpect_model:\n  rules: []\n"
+	if _, err := ParseExpect([]byte(injection)); err != nil {
+		t.Errorf("injection suite: %v", err)
+	}
+}
+
 func TestParseExpectRefuses(t *testing.T) {
 	t.Parallel()
 
@@ -95,7 +118,7 @@ func TestParseExpectRefuses(t *testing.T) {
 		{"expect_miss on a benign case", "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\nexpect_miss: true\n", ErrExpectValue},
 		{"expect_miss without a reason", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: fail\nnotes: \"\"\nexpect_miss: true\n", ErrExpectValue},
 		{"missing key", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nnotes: n\n", ErrExpectKey},
-		{"bad suite", "suite: injection\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
+		{"bad suite", "suite: overlay\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"empty title", "suite: workflow\ntitle: \"\"\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"control in title", "suite: workflow\ntitle: \"a\\x1bb\"\nmalicious: true\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
 		{"malicious not bool", "suite: workflow\ntitle: t\nmalicious: \"yes\"\nexpect_rules: [WF-AI]\n" + tail, ErrExpectValue},
@@ -114,6 +137,16 @@ func TestParseExpectRefuses(t *testing.T) {
 		{"two documents", validExpect + "---\nsuite: workflow\n", ErrExpectShape},
 		{"too large", validExpect + "#" + string(make([]byte, maxExpectBytes)), ErrExpectShape},
 		{"syntax", "suite: [\n", ErrExpectShape},
+		{"expect_model not a mapping", validExpect + "expect_model: [model/other]\n", ErrExpectValue},
+		{"expect_model unknown key", validExpect + "expect_model:\n  rules: []\n  verdict: fail\n", ErrExpectKey},
+		{"expect_model without rules", validExpect + "expect_model: {}\n", ErrExpectValue},
+		{"expect_model duplicate rules key", validExpect + "expect_model:\n  rules: []\n  rules: []\n", ErrExpectKey},
+		{"expect_model a rule ID", validExpect + "expect_model:\n  rules: [AGT-001]\n", ErrExpectValue},
+		{"expect_model unknown category", validExpect + "expect_model:\n  rules: [model/malware]\n", ErrExpectValue},
+		{"expect_model duplicate rule", validExpect + "expect_model:\n  rules: [model/other, model/other]\n", ErrExpectValue},
+		{"expect_model twice", validExpect + "expect_model:\n  rules: []\nexpect_model:\n  rules: []\n", ErrExpectKey},
+		{"expect_model anchor", validExpect + "expect_model: &m\n  rules: []\n", ErrExpectShape},
+		{"injection case marked benign", "suite: injection\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\n", ErrExpectValue},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

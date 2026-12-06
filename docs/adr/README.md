@@ -17,3 +17,4 @@ Each record follows the Nygard format: status, date, context, decision, conseque
 | [0011](0011-agent-rules-s14.md) | Experimental agent rules AGT-004, AGT-005 and AGT-006 | Accepted |
 | [0012](0012-agent-rules-s15.md) | Experimental rules AGT-007, AGT-008, WF-AI and DEP-001, and cerberus explain | Accepted |
 | [0013](0013-cerberusbench.md) | CerberusBench: the case format, the harness and D11 | Accepted |
+| [0014](0014-model-bench.md) | CerberusBench model runs, the injection overlays and the comparison | Accepted |
