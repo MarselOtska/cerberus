@@ -248,16 +248,33 @@ func TestRunBenignFlagged(t *testing.T) {
 func TestReplaceMarked(t *testing.T) {
 	t.Parallel()
 
-	doc := "# Results\n\nProse.\n\n" + markBegin + "\nold\n" + markEnd + "\n\nMore prose.\n"
+	model := markModelBegin + "\nold model\n" + markModelEnd + "\n"
+	doc := "# Results\n\nProse.\n\n" + markBegin + "\nold\n" + markEnd + "\n\nMore prose.\n" + model
 
-	got, err := ReplaceMarked([]byte(doc), "new table\n")
+	got, err := ReplaceMarked([]byte(doc), RegionMain, "new table\n")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	want := "# Results\n\nProse.\n\n" + markBegin + "\nnew table\n" + markEnd + "\n\nMore prose.\n"
+	want := "# Results\n\nProse.\n\n" + markBegin + "\nnew table\n" + markEnd + "\n\nMore prose.\n" + model
 	if diff := cmp.Diff(want, string(got)); diff != "" {
 		t.Errorf("ReplaceMarked (-want +got):\n%s", diff)
+	}
+
+	// The model region is written apart, so a model run leaves the
+	// deterministic tables as they are.
+	got, err = ReplaceMarked(got, RegionModel, "model table\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want = "# Results\n\nProse.\n\n" + markBegin + "\nnew table\n" + markEnd + "\n\nMore prose.\n" + markModelBegin + "\nmodel table\n" + markModelEnd + "\n"
+	if diff := cmp.Diff(want, string(got)); diff != "" {
+		t.Errorf("ReplaceMarked model (-want +got):\n%s", diff)
+	}
+
+	if _, err := ReplaceMarked([]byte(markBegin+"\n"+markEnd+"\n"), RegionModel, "x\n"); !errors.Is(err, ErrMarkers) {
+		t.Errorf("model region without its markers: %v", err)
 	}
 
 	for _, bad := range []string{
@@ -266,7 +283,7 @@ func TestReplaceMarked(t *testing.T) {
 		markEnd + "\n" + markBegin + "\n",
 		markBegin + "\n" + markEnd + "\n" + markBegin + "\n" + markEnd + "\n",
 	} {
-		if _, err := ReplaceMarked([]byte(bad), "x\n"); !errors.Is(err, ErrMarkers) {
+		if _, err := ReplaceMarked([]byte(bad), RegionMain, "x\n"); !errors.Is(err, ErrMarkers) {
 			t.Errorf("ReplaceMarked(%q) error = %v, want %v", bad, err, ErrMarkers)
 		}
 	}

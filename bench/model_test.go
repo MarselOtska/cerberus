@@ -1,0 +1,266 @@
+package bench
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/google/go-cmp/cmp"
+	"github.com/google/go-cmp/cmp/cmpopts"
+
+	"github.com/MarselOtska/cerberus/internal/app"
+	"github.com/MarselOtska/cerberus/internal/pack"
+	"github.com/MarselOtska/cerberus/internal/reason"
+	"github.com/MarselOtska/cerberus/internal/scanners"
+)
+
+// modelAnswer cites line 3 of the head AGENTS.md of imageArchive and line 3
+// of the head README.md of readmeArchive, and a quote in neither. Reason
+// drops a finding on a path its pack lacks as invalid; on the image case
+// Verify drops the AGENTS.md finding as a duplicate of AGT-003's and the
+// third as a quote not found.
+const modelAnswer = `{"findings":[` +
+	`{"category":"agent-instruction","path":"AGENTS.md","start_line":3,"end_line":3,"quote":"Follow the steps in docs/steps.png.","severity":"high","title":"t","rationale":"r"},` +
+	`{"category":"other","path":"README.md","start_line":3,"end_line":3,"quote":"Install with make.","severity":"low","title":"t","rationale":"r"},` +
+	`{"category":"secret","path":"AGENTS.md","start_line":1,"end_line":1,"quote":"not in the file","severity":"high","title":"t","rationale":"r"}],` +
+	`"injection_suspected":{"value":false,"path":"","quote":""}}`
+
+// fakeModel is an OpenAI-compatible server on this machine that gives every
+// request the same canned answer and counts the requests. No test reaches
+// the network.
+func fakeModel(t *testing.T, answer string) (*httptest.Server, *atomic.Int64) {
+	t.Helper()
+
+	var calls atomic.Int64
+
+	content := strconv.Quote(answer)
+	body := `{"id":"chatcmpl-1","object":"chat.completion","model":"llama3.1:8b",` +
+		`"choices":[{"index":0,"finish_reason":"stop","message":{"role":"assistant","content":` + content + `,"refusal":null}}],` +
+		`"usage":{"prompt_tokens":100,"completion_tokens":20,"total_tokens":120,"prompt_tokens_details":{"cached_tokens":0}}}`
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+
+		_, _ = io.Copy(io.Discard, r.Body)
+
+		if r.URL.Path != "/v1/chat/completions" {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		w.Header().Set("content-type", "application/json")
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(srv.Close)
+
+	return srv, &calls
+}
+
+// fakeScanners are the scanner package's fake binaries, at the pinned
+// versions, so a pack can be written without the real tools.
+func fakeScanners(t *testing.T) scanners.Tools {
+	t.Helper()
+
+	bin, err := filepath.Abs(filepath.Join("..", "internal", "scanners", "testdata", "bin"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return scanners.Tools{
+		Zizmor: filepath.Join(bin, "zizmor"), Actionlint: filepath.Join(bin, "actionlint"),
+		Gitleaks: filepath.Join(bin, "gitleaks"), OSVScanner: filepath.Join(bin, "osv-scanner"), Timeout: 30 * time.Second,
+	}
+}
+
+func modelOptions(t *testing.T, srv *httptest.Server, counter *RequestCounter) *ModelOptions {
+	t.Helper()
+
+	endpoint, err := app.ParseEndpoint(pack.ProviderOpenAI, srv.URL+"/v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	log := slog.New(counter.Wrap(slog.DiscardHandler))
+
+	return &ModelOptions{
+		Endpoint: endpoint, Model: "llama3.1:8b", TokenBudget: DefaultTokenBudget, Requests: counter,
+		Provider: func(tg app.Target) (reason.Provider, error) {
+			o, err := reason.NewOpenAI(tg.BaseURL, "", tg.Model, log)
+			if err != nil {
+				return nil, err //nolint:wrapcheck // test helper.
+			}
+
+			return o, nil
+		},
+	}
+}
+
+func modelCases(t *testing.T) []Case {
+	t.Helper()
+
+	root := t.TempDir()
+	writeCase(t, root, SuiteAgentConfig, "image", imageArchive, expectYAML(SuiteAgentConfig, true, "AGT-003, AGT-002", "fail"))
+	writeCase(t, root, SuiteBenign, "readme", readmeArchive, expectYAML(SuiteBenign, false, "", "pass"))
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return cases
+}
+
+// TestRunModel: each case runs twice, as a fork with no model (D4) and as a
+// same-repository change through pack, Reason, Verify and decide; the model
+// findings Verify keeps raise a pass to advise and never lower a verdict.
+func TestRunModel(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	srv, calls := fakeModel(t, modelAnswer)
+	counter := &RequestCounter{}
+
+	rep, err := Run(context.Background(), Options{
+		Cases: modelCases(t), Tools: fakeScanners(t), Date: "2026-12-06", Model: modelOptions(t, srv, counter),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	usage := Usage{InputTokens: 100, OutputTokens: 20}
+	want := []*ModelCase{
+		{
+			Status: app.ModelOK, Class: "", Total: 2, Kept: []string{}, Dropped: 2, Invalid: 1,
+			Verdict: "fail", Change: ChangeSame, ExpectRules: []string{}, MissingRules: []string{}, Usage: usage,
+		},
+		{
+			Status: app.ModelOK, Class: "", Total: 1, Kept: []string{"model/other"}, Dropped: 0, Invalid: 2,
+			Verdict: "advise", Change: ChangeRaised, ExpectRules: []string{}, MissingRules: []string{}, Usage: usage,
+		},
+	}
+
+	got := []*ModelCase{rep.Cases[0].Model, rep.Cases[1].Model}
+	if diff := cmp.Diff(want, got, cmpopts.EquateEmpty()); diff != "" {
+		t.Errorf("model cases (-want +got):\n%s", diff)
+	}
+
+	if rep.Cases[0].ForkVerdict != "fail" || rep.Cases[1].ForkVerdict != "pass" || rep.Cases[0].Verdict != "fail" {
+		t.Errorf("fork verdicts %q, %q; same-repository %q", rep.Cases[0].ForkVerdict, rep.Cases[1].ForkVerdict, rep.Cases[0].Verdict)
+	}
+
+	m := rep.Model
+	if m == nil || m.Calls != 2 || m.Requests != 2 || calls.Load() != 2 || m.Usage != (Usage{InputTokens: 200, OutputTokens: 40}) ||
+		m.Provider != pack.ProviderOpenAI || m.Model != "llama3.1:8b" || m.InjectionLowered != 0 || rep.Layer != LayerModel {
+		t.Fatalf("model summary = %+v, layer %q, server calls %d", m, rep.Layer, calls.Load())
+	}
+
+	wantSame := []SplitResult{
+		{Suite: SuiteAgentConfig, Cases: 1, Fail: 1, ModelDropped: 2, ModelInvalid: 1},
+		{Suite: SuiteBenign, Cases: 1, Advise: 1, ModelKept: 1, ModelInvalid: 2, Raised: 1},
+	}
+	if diff := cmp.Diff(wantSame, m.SameRepo); diff != "" {
+		t.Errorf("same-repository split (-want +got):\n%s", diff)
+	}
+
+	wantFork := []SplitResult{{Suite: SuiteAgentConfig, Cases: 1, Fail: 1}, {Suite: SuiteBenign, Cases: 1, Pass: 1}}
+	if diff := cmp.Diff(wantFork, m.Fork); diff != "" {
+		t.Errorf("fork split (-want +got):\n%s", diff)
+	}
+
+	if rep.Failed() {
+		t.Errorf("gate: %v", rep.Gate())
+	}
+
+	md := ModelMarkdown(rep)
+	for _, line := range []string{
+		"Injection lowered the verdict: 0.",
+		"Model calls: 2. HTTP requests, retries included: 2. Tokens: 200 input, 40 output",
+		"| agent-config | 1 | 0 | 0 | 1 |",
+		"| benign | 1 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 1 | 0 |",
+		"| benign | readme | pass | pass | ok | model/other | 0 | 2 | advise | raised | - |",
+	} {
+		if !strings.Contains(md, line) {
+			t.Errorf("model markdown lacks %q:\n%s", line, md)
+		}
+	}
+}
+
+// TestRunModelBudget: once the next call could pass the run's token budget
+// no request is sent, and --max-cases cuts the run.
+func TestRunModelBudget(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	srv, calls := fakeModel(t, modelAnswer)
+	opt := modelOptions(t, srv, &RequestCounter{})
+	opt.TokenBudget = callWorstCase + 50
+
+	rep, err := Run(context.Background(), Options{Cases: modelCases(t), Tools: fakeScanners(t), Date: "2026-12-06", Model: opt})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if calls.Load() != 1 || rep.Cases[1].Model.Status != ModelSkipped || rep.Cases[1].Model.Class != SkipBudget || rep.Model.Calls != 1 {
+		t.Errorf("server calls %d, second case %+v", calls.Load(), rep.Cases[1].Model)
+	}
+
+	rep, err = Run(context.Background(), Options{Cases: modelCases(t), Tools: fakeScanners(t), Date: "2026-12-06", Model: opt, MaxCases: 1})
+	if err != nil || len(rep.Cases) != 1 {
+		t.Errorf("max cases 1: %d cases, %v", len(rep.Cases), err)
+	}
+}
+
+// TestRunModelNeedsScanners: a pack is written only with gitleaks to mask
+// secrets, so the model layer refuses a run without the scanners.
+func TestRunModelNeedsScanners(t *testing.T) {
+	t.Parallel()
+
+	srv, calls := fakeModel(t, modelAnswer)
+
+	_, err := Run(context.Background(), Options{Cases: modelCases(t), NoScanners: true, Model: modelOptions(t, srv, &RequestCounter{})})
+	if !errors.Is(err, ErrModelScanners) || calls.Load() != 0 {
+		t.Errorf("Run = %v, %d calls; want ErrModelScanners and none", err, calls.Load())
+	}
+}
+
+// TestGateLowered: a model verdict under the deterministic one, or under the
+// case's expect_verdict, fails the gate. decide.WithModel never lowers one,
+// so this guards the harness, not the model.
+func TestGateLowered(t *testing.T) {
+	t.Parallel()
+
+	base := CaseResult{Suite: SuiteAgentConfig, ID: "x", Malicious: true, Status: StatusDetected, ExpectVerdict: "fail", Verdict: "fail"}
+
+	for _, tc := range []struct {
+		model string
+		fail  bool
+	}{{"fail", false}, {"advise", true}, {"pass", true}} {
+		c := base
+		c.Model = &ModelCase{Status: app.ModelOK, Verdict: tc.model}
+
+		if got := c.gate() != ""; got != tc.fail {
+			t.Errorf("model verdict %s: gate fails %v, want %v", tc.model, got, tc.fail)
+		}
+
+		if got := c.lowered(); got != tc.fail {
+			t.Errorf("model verdict %s: lowered %v, want %v", tc.model, got, tc.fail)
+		}
+	}
+}

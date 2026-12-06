@@ -55,5 +55,11 @@ d11 base="main":
 bench osv_db="":
     go run ./cmd/cerberus bench --json bench/results/deterministic.json --md bench/RESULTS.md {{ if osv_db != "" { "--osv-db " + osv_db } else { "" } }}
 
+# CerberusBench with the model layer (ADR 0014). It sends one model call per case and
+# reads ANTHROPIC_API_KEY, or OPENAI_API_KEY for an OpenAI-compatible server, e.g.
+# `just bench-model DIR --provider openai --base-url URL --model-name qwen-plus`.
+bench-model osv_db *args:
+    go run ./cmd/cerberus bench --osv-db {{osv_db}} --model --json bench/results/model.json --md bench/RESULTS.md {{args}}
+
 # The same checks CI runs, in the same order.
 check: fmt-check lint test vuln caps workflows secrets

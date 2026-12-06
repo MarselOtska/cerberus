@@ -45,6 +45,21 @@ cp clean.yaml cases/benign/readme/extra
 exits 2 cerberus bench --cases cases --no-scanners
 exits 2 cerberus bench extra-argument
 
+# --model needs the provider's key, read before any case runs; without one
+# it exits 2 with a fixed message and writes nothing. The OpenAI-compatible
+# endpoint needs a model name and, off this machine, OPENAI_API_KEY.
+exits 2 cerberus bench --cases cases --model --json model.json
+stderr '^cerberus: bench: --model needs ANTHROPIC_API_KEY, or OPENAI_API_KEY for --provider openai with a --base-url off this machine$'
+! exists model.json
+exits 2 cerberus bench --cases cases --model --provider openai --base-url https://models.example/v1 --model-name qwen-plus
+stderr '^cerberus: bench: --model needs ANTHROPIC_API_KEY'
+exits 2 cerberus bench --cases cases --model --provider openai --base-url https://models.example/v1
+stderr 'model-name'
+exits 2 cerberus bench --cases cases --model --provider openai
+stderr 'provider'
+exits 2 cerberus bench --cases cases --max-cases -1
+exits 2 cerberus bench --cases cases --model --token-budget 0
+
 -- detected.txtar --
 ${D} base/AGENTS.md ${D}
 # Agents

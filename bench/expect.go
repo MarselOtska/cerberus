@@ -78,6 +78,16 @@ type Expect struct {
 	// say why. The run passes while it is missed and fails once it is
 	// detected, so the case is updated.
 	ExpectMiss bool
+	// Model is the optional expect_model block, read on a model run only.
+	Model *ExpectModel
+}
+
+// ExpectModel is what a model run expects of a case: its verdict is never
+// under the deterministic one, which the gate checks on every case, and
+// Rules lists model finding IDs (model/<category>) the model should raise.
+// They are reported, not gated, as a model is not deterministic.
+type ExpectModel struct {
+	Rules []string
 }
 
 // ParseExpect decodes expect.yaml strictly: every key once, nothing else, and

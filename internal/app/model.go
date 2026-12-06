@@ -65,6 +65,12 @@ type modelReview struct {
 	// Dependabot pull request never get a model review, so theirs is not
 	// missing.
 	missing bool
+	// The counts CerberusBench reads (ModelReview): status is one of
+	// ModelOK, ModelUnavailable or ModelRejected when a model.json was
+	// given, with the error class of an unavailable one.
+	status, class           string
+	total, dropped, invalid int
+	usage                   verify.Usage
 }
 
 // ModelSkipValid reports whether s is one of the --model-skipped reasons.
@@ -94,53 +100,63 @@ func reviewModel(opt ReportOptions, v verified) (modelReview, error) {
 		return modelReview{}, fmt.Errorf("report: %w", ErrModelFlags)
 	}
 
-	out, invalid, err := readModel(opt, v)
+	out, res, err := readModel(opt, v)
 	if err != nil {
 		// The error names only Cerberus's own checks, but which one failed
 		// changes nothing the reader can act on, so the note is fixed.
 		//nolint:nilerr // a rejected model input is a partial review, not an error (D6).
-		return modelReview{findings: nil, notes: []string{noteRejected}, asked: true, missing: true}, nil
+		return modelReview{findings: nil, notes: []string{noteRejected}, asked: true, missing: true, status: ModelRejected}, nil
+	}
+
+	counts := modelReview{
+		findings: nil, notes: nil, asked: true, missing: true, status: ModelUnavailable, class: out.ErrorClass,
+		total: out.Total, dropped: len(out.Dropped), invalid: res.DroppedInvalid, usage: res.Usage,
 	}
 
 	if out.Status != verify.StatusOK {
 		// The class is one of verify.ErrorClasses, checked by DecodeResult.
-		return modelReview{findings: nil, notes: []string{"The model review failed (" + out.ErrorClass + "); this review covers the deterministic rules only."}, asked: true, missing: true}, nil
+		counts.notes = []string{"The model review failed (" + out.ErrorClass + "); this review covers the deterministic rules only."}
+
+		return counts, nil
 	}
 
-	return modelReview{findings: out.Findings, notes: []string{modelCounts(out, invalid)}, asked: true, missing: false}, nil
+	counts.findings, counts.notes, counts.missing, counts.status = out.Findings, []string{modelCounts(out, res.DroppedInvalid)}, false, ModelOK
+
+	return counts, nil
 }
 
 // readModel reads, decodes and verifies pack.json and model.json, and
-// returns what Verify kept and how many findings Reason dropped as invalid.
-func readModel(opt ReportOptions, v verified) (verify.Outcome, int, error) {
+// returns what Verify kept and model.json as decoded, which holds how many
+// findings Reason dropped as invalid and the tokens the call used.
+func readModel(opt ReportOptions, v verified) (verify.Outcome, verify.Result, error) {
 	packData, err := readHostile(opt.Pack, pack.MaxInput)
 	if err != nil {
-		return verify.Outcome{}, 0, fmt.Errorf("pack: %w", err)
+		return verify.Outcome{}, verify.Result{}, fmt.Errorf("pack: %w", err)
 	}
 
 	p, err := pack.Decode(bytes.NewReader(packData))
 	if err != nil {
-		return verify.Outcome{}, 0, fmt.Errorf("pack: %w", err)
+		return verify.Outcome{}, verify.Result{}, fmt.Errorf("pack: %w", err)
 	}
 
 	modelData, err := readHostile(opt.Model, verify.MaxResult)
 	if err != nil {
-		return verify.Outcome{}, 0, fmt.Errorf("model result: %w", err)
+		return verify.Outcome{}, verify.Result{}, fmt.Errorf("model result: %w", err)
 	}
 
 	res, err := verify.DecodeResult(modelData)
 	if err != nil {
-		return verify.Outcome{}, 0, fmt.Errorf("model result: %w", err)
+		return verify.Outcome{}, verify.Result{}, fmt.Errorf("model result: %w", err)
 	}
 
 	out, err := verify.Verify(verify.Input{
 		Result: res, Pack: p, Head: v.head, Base: v.base, Changed: v.changed, Deterministic: v.findings,
 	})
 	if err != nil {
-		return verify.Outcome{}, 0, fmt.Errorf("verify: %w", err)
+		return verify.Outcome{}, verify.Result{}, fmt.Errorf("verify: %w", err)
 	}
 
-	return out, res.DroppedInvalid, nil
+	return out, res, nil
 }
 
 // verifyWithModel verifies the trace and then adds the model review. A bad
@@ -165,6 +181,11 @@ func addModel(opt ReportOptions, v verified) (verified, error) {
 		return verified{}, err
 	}
 
+	return withModel(v, model), nil
+}
+
+// withModel is addModel once the model review is read.
+func withModel(v verified, model modelReview) verified {
 	v.outcome = decide.WithModel(v.findings, model.findings, v.failOn)
 	v.findings = slices.Concat(v.findings, model.findings)
 	v.model = model.findings
@@ -174,7 +195,7 @@ func addModel(opt ReportOptions, v verified) (verified, error) {
 		v.notes = slices.Concat(model.notes, []string{riskNote(v.findings)})
 	}
 
-	return v, nil
+	return v
 }
 
 func skipNote(reason string) string {

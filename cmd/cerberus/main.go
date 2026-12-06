@@ -49,6 +49,8 @@ const usageText = `usage:
   cerberus doctor [--dir .] [--osv-db DIR]
   cerberus explain [RULE-ID]
   cerberus bench [--cases bench/cases] [--json FILE] [--md FILE] [--no-scanners] [--osv-db DIR]
+                 [--max-cases N] [--model [--provider anthropic|openai] [--base-url URL]
+                  [--model-name NAME] [--token-budget N]]
 
 exit codes: 0 no blocking findings, 1 findings blocked the change, 2 error
 bench exits 1 when an attack was missed or not run, or a benign case failed
@@ -145,16 +147,31 @@ func benchCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	fs := newFlagSet("bench", stderr)
 	casesDir := fs.String("cases", "bench/cases", "the directory of <suite>/<id>/ cases")
 	jsonOut := fs.String("json", "", "write the results as JSON to this file, such as bench/results/deterministic.json")
-	mdOut := fs.String("md", "", "replace the tables between the bench markers of this file, such as bench/RESULTS.md")
+	mdOut := fs.String("md", "", "replace the tables between the bench markers of this file, such as bench/RESULTS.md; a model run replaces the bench:model markers")
 	noScanners := fs.Bool("no-scanners", false, "run the rules only; a case that needs a scanner is reported as not run")
 	osvDB := osvDBFlag(fs)
+	maxCases := fs.Int("max-cases", 0, "run only the first N cases; 0 runs all")
+	model := fs.Bool("model", false, "also run each case as a fork (no model) and through the model review as a same-repository change; reads ANTHROPIC_API_KEY, or OPENAI_API_KEY for provider openai")
+	provider := fs.String("provider", "anthropic", "with --model: anthropic, or openai with --base-url and --model-name, as for cerberus reason")
+	baseURL := fs.String("base-url", "", "with --model --provider openai: the OpenAI-compatible server, https, or http to localhost, 127.0.0.1 or ::1")
+	modelName := fs.String("model-name", "", "with --model: the model each case's .cerberus.yaml names; required for provider openai")
+	budget := fs.Int("token-budget", bench.DefaultTokenBudget, "with --model: no model call starts once the tokens used and one call's worst case would pass this")
 
 	if code, ok := parse(fs, args); !ok {
 		return code
 	}
 
-	if fs.NArg() != 0 {
+	if fs.NArg() != 0 || *maxCases < 0 || *budget <= 0 {
 		return usage(stderr)
+	}
+
+	var modelOpt *bench.ModelOptions
+
+	if *model {
+		var code int
+		if modelOpt, code = benchModel(*provider, *baseURL, *modelName, *budget, stderr); modelOpt == nil {
+			return code
+		}
 	}
 
 	cases, err := bench.LoadCases(*casesDir)
@@ -164,14 +181,18 @@ func benchCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	rep, err := bench.Run(ctx, bench.Options{
 		Cases: cases, NoScanners: *noScanners, Tools: scanners.Tools{OSVDB: *osvDB}, Date: time.Now().UTC().Format(time.DateOnly),
+		MaxCases: *maxCases, Model: modelOpt,
 	})
 	if err != nil {
 		return exit(false, err, stderr)
 	}
 
-	md := bench.Markdown(rep)
+	md, region := bench.Markdown(rep), bench.RegionMain
+	if rep.Model != nil {
+		md, region = bench.ModelMarkdown(rep), bench.RegionModel
+	}
 
-	if err := writeBench(rep, md, *jsonOut, *mdOut); err != nil {
+	if err := writeBench(rep, md, region, *jsonOut, *mdOut); err != nil {
 		return exit(false, err, stderr)
 	}
 
@@ -182,15 +203,56 @@ func benchCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	return exit(rep.Failed(), nil, stderr)
 }
 
+// errBenchKey is the fixed message of a model run with no key to send.
+var errBenchKey = errors.New("bench: --model needs ANTHROPIC_API_KEY, or OPENAI_API_KEY for --provider openai with a --base-url off this machine")
+
+// benchModel checks the model flags and reads the key before any case runs,
+// as cerberus reason does (ADR 0010). It returns nil and the exit code when
+// the flags do not fit or the key is missing.
+func benchModel(provider, baseURL, modelName string, budget int, stderr io.Writer) (*bench.ModelOptions, int) {
+	endpoint, err := app.ParseEndpoint(provider, baseURL)
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus: bench:", err)
+
+		return nil, exitUsage
+	}
+
+	if (endpoint.Provider == pack.ProviderOpenAI && modelName == "") || (modelName != "" && !pack.ValidModelFor(endpoint.Provider, modelName)) {
+		_, _ = fmt.Fprintln(stderr, "cerberus: bench: --model-name must name a model of the provider; provider openai needs one")
+
+		return nil, exitUsage
+	}
+
+	if endpoint.Provider == pack.ProviderOpenAI {
+		_, err = config.OpenAIEnv(endpoint.BaseURL)
+	} else {
+		_, err = config.AnthropicEnv()
+	}
+
+	if err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus:", errBenchKey)
+
+		return nil, exitError
+	}
+
+	requests := &bench.RequestCounter{}
+	log := slog.New(requests.Wrap(slog.NewTextHandler(stderr, nil)))
+
+	return &bench.ModelOptions{
+		Provider: func(t app.Target) (reason.Provider, error) { return newProvider(t, log) },
+		Endpoint: endpoint, Model: modelName, TokenBudget: budget, Requests: requests,
+	}, exitOK
+}
+
 // writeBench writes the JSON results and the Markdown tables where asked.
-func writeBench(rep bench.Report, md, jsonOut, mdOut string) error {
+func writeBench(rep bench.Report, md, region, jsonOut, mdOut string) error {
 	if mdOut != "" {
 		doc, err := os.ReadFile(mdOut) //nolint:gosec // G304: the file the user named with --md.
 		if err != nil {
 			return fmt.Errorf("bench: %w", err)
 		}
 
-		out, err := bench.ReplaceMarked(doc, md)
+		out, err := bench.ReplaceMarked(doc, region, md)
 		if err != nil {
 			return fmt.Errorf("bench: %w", err)
 		}
