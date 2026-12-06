@@ -9,6 +9,7 @@ set -eu
 base=${1:-http://localhost:3000}
 
 # llms.txt lists every page as /md/<slug>.md; the HTML page is /docs/<slug>.
+# The landing page at / is not in llms.txt, so it is checked by name below.
 pages=$(curl -fsS "$base/llms.txt" |
   sed -n 's#.*](/md/\([^)]*\)\.md).*#\1#p' |
   sed -e 's#^index$##' -e "s#^#$base/docs/#" -e 's#/$##')
@@ -22,4 +23,4 @@ fi
 exec lychee --no-progress --max-concurrency 8 \
   --include "^$base/" --exclude '.*' \
   --base-url "$base" \
-  "$base/llms.txt" $pages
+  "$base/" "$base/llms.txt" $pages
