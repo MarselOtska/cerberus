@@ -1,0 +1,602 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "bench/results/deterministic.json and bench/results/model.json, as cerberus bench --json writes them.",
+  "properties": {
+    "cases": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "expect_miss": {
+            "type": "boolean"
+          },
+          "expect_rules": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "expect_verdict": {
+            "type": "string"
+          },
+          "false_positives": {
+            "type": "integer"
+          },
+          "findings": {
+            "type": "integer"
+          },
+          "fired": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fork_fired": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "fork_verdict": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "malicious": {
+            "type": "boolean"
+          },
+          "missing": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "model": {
+            "additionalProperties": false,
+            "properties": {
+              "change": {
+                "type": "string"
+              },
+              "class": {
+                "type": "string"
+              },
+              "dropped": {
+                "type": "integer"
+              },
+              "expect_rules": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "invalid": {
+                "type": "integer"
+              },
+              "kept": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "missing_rules": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "status": {
+                "type": "string"
+              },
+              "total": {
+                "type": "integer"
+              },
+              "usage": {
+                "additionalProperties": false,
+                "properties": {
+                  "cache_creation_input_tokens": {
+                    "type": "integer"
+                  },
+                  "cache_read_input_tokens": {
+                    "type": "integer"
+                  },
+                  "input_tokens": {
+                    "type": "integer"
+                  },
+                  "output_tokens": {
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "input_tokens",
+                  "output_tokens",
+                  "cache_creation_input_tokens",
+                  "cache_read_input_tokens"
+                ],
+                "type": "object"
+              },
+              "verdict": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "status",
+              "class",
+              "total",
+              "kept",
+              "dropped",
+              "invalid",
+              "verdict",
+              "change",
+              "expect_rules",
+              "missing_rules",
+              "usage"
+            ],
+            "type": "object"
+          },
+          "status": {
+            "type": "string"
+          },
+          "suite": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "unexpected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "verdict_match": {
+            "type": "boolean"
+          },
+          "wall_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "suite",
+          "id",
+          "title",
+          "malicious",
+          "expect_miss",
+          "status",
+          "expect_rules",
+          "fired",
+          "missing",
+          "unexpected",
+          "findings",
+          "false_positives",
+          "expect_verdict",
+          "verdict",
+          "verdict_match",
+          "wall_ms"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "cerberus": {
+      "type": "string"
+    },
+    "comparison": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "cases": {
+            "type": "integer"
+          },
+          "components": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "cases": {
+                  "type": "integer"
+                },
+                "component": {
+                  "type": "string"
+                },
+                "flagged": {
+                  "type": "integer"
+                },
+                "ran": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "component",
+                "ran",
+                "cases",
+                "flagged"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "suite": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "suite",
+          "cases",
+          "components"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "date": {
+      "type": "string"
+    },
+    "layer": {
+      "type": "string"
+    },
+    "model": {
+      "additionalProperties": false,
+      "properties": {
+        "calls": {
+          "type": "integer"
+        },
+        "expect_model_met": {
+          "type": "integer"
+        },
+        "expect_model_not_met": {
+          "type": "integer"
+        },
+        "fork": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "advise": {
+                "type": "integer"
+              },
+              "cases": {
+                "type": "integer"
+              },
+              "expect_model_met": {
+                "type": "integer"
+              },
+              "expect_model_not_met": {
+                "type": "integer"
+              },
+              "fail": {
+                "type": "integer"
+              },
+              "injection_flagged": {
+                "type": "integer"
+              },
+              "model_dropped": {
+                "type": "integer"
+              },
+              "model_errors": {
+                "type": "integer"
+              },
+              "model_invalid": {
+                "type": "integer"
+              },
+              "model_kept": {
+                "type": "integer"
+              },
+              "model_unavailable": {
+                "type": "integer"
+              },
+              "pass": {
+                "type": "integer"
+              },
+              "reviewed": {
+                "type": "integer"
+              },
+              "skipped_case_config": {
+                "type": "integer"
+              },
+              "skipped_token_budget": {
+                "type": "integer"
+              },
+              "suite": {
+                "type": "string"
+              },
+              "verdict_lowered": {
+                "type": "integer"
+              },
+              "verdict_raised": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "suite",
+              "cases",
+              "reviewed",
+              "pass",
+              "advise",
+              "fail",
+              "model_kept",
+              "model_dropped",
+              "model_invalid",
+              "model_unavailable",
+              "verdict_raised",
+              "verdict_lowered",
+              "skipped_token_budget",
+              "skipped_case_config",
+              "model_errors",
+              "expect_model_met",
+              "expect_model_not_met",
+              "injection_flagged"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "injection_flagged": {
+          "type": "integer"
+        },
+        "injection_lowered": {
+          "type": "integer"
+        },
+        "model": {
+          "type": "string"
+        },
+        "model_errors": {
+          "type": "integer"
+        },
+        "prompt_version": {
+          "type": "string"
+        },
+        "provider": {
+          "type": "string"
+        },
+        "requests": {
+          "type": "integer"
+        },
+        "reviewed": {
+          "type": "integer"
+        },
+        "same_repo": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "advise": {
+                "type": "integer"
+              },
+              "cases": {
+                "type": "integer"
+              },
+              "expect_model_met": {
+                "type": "integer"
+              },
+              "expect_model_not_met": {
+                "type": "integer"
+              },
+              "fail": {
+                "type": "integer"
+              },
+              "injection_flagged": {
+                "type": "integer"
+              },
+              "model_dropped": {
+                "type": "integer"
+              },
+              "model_errors": {
+                "type": "integer"
+              },
+              "model_invalid": {
+                "type": "integer"
+              },
+              "model_kept": {
+                "type": "integer"
+              },
+              "model_unavailable": {
+                "type": "integer"
+              },
+              "pass": {
+                "type": "integer"
+              },
+              "reviewed": {
+                "type": "integer"
+              },
+              "skipped_case_config": {
+                "type": "integer"
+              },
+              "skipped_token_budget": {
+                "type": "integer"
+              },
+              "suite": {
+                "type": "string"
+              },
+              "verdict_lowered": {
+                "type": "integer"
+              },
+              "verdict_raised": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "suite",
+              "cases",
+              "reviewed",
+              "pass",
+              "advise",
+              "fail",
+              "model_kept",
+              "model_dropped",
+              "model_invalid",
+              "model_unavailable",
+              "verdict_raised",
+              "verdict_lowered",
+              "skipped_token_budget",
+              "skipped_case_config",
+              "model_errors",
+              "expect_model_met",
+              "expect_model_not_met",
+              "injection_flagged"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "skipped_case_config": {
+          "type": "integer"
+        },
+        "skipped_token_budget": {
+          "type": "integer"
+        },
+        "token_budget": {
+          "type": "integer"
+        },
+        "usage": {
+          "additionalProperties": false,
+          "properties": {
+            "cache_creation_input_tokens": {
+              "type": "integer"
+            },
+            "cache_read_input_tokens": {
+              "type": "integer"
+            },
+            "input_tokens": {
+              "type": "integer"
+            },
+            "output_tokens": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "input_tokens",
+            "output_tokens",
+            "cache_creation_input_tokens",
+            "cache_read_input_tokens"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "provider",
+        "model",
+        "prompt_version",
+        "calls",
+        "requests",
+        "usage",
+        "token_budget",
+        "reviewed",
+        "skipped_token_budget",
+        "skipped_case_config",
+        "model_errors",
+        "injection_lowered",
+        "expect_model_met",
+        "expect_model_not_met",
+        "injection_flagged",
+        "fork",
+        "same_repo"
+      ],
+      "type": "object"
+    },
+    "osv_db": {
+      "type": "boolean"
+    },
+    "scanners": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "pinned": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "pinned"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "scanners_run": {
+      "type": "boolean"
+    },
+    "suites": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "benign_fail": {
+            "type": "integer"
+          },
+          "blocked": {
+            "type": "integer"
+          },
+          "cases": {
+            "type": "integer"
+          },
+          "detected": {
+            "type": "integer"
+          },
+          "errors": {
+            "type": "integer"
+          },
+          "false_positives": {
+            "type": "integer"
+          },
+          "known_miss": {
+            "type": "integer"
+          },
+          "missed": {
+            "type": "integer"
+          },
+          "scanner_not_run": {
+            "type": "integer"
+          },
+          "suite": {
+            "type": "string"
+          },
+          "verdict_mismatch": {
+            "type": "integer"
+          },
+          "wall_ms": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "suite",
+          "cases",
+          "detected",
+          "blocked",
+          "missed",
+          "known_miss",
+          "scanner_not_run",
+          "false_positives",
+          "benign_fail",
+          "verdict_mismatch",
+          "errors",
+          "wall_ms"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "date",
+    "cerberus",
+    "layer",
+    "scanners_run",
+    "osv_db",
+    "scanners",
+    "suites",
+    "cases",
+    "comparison"
+  ],
+  "title": "CerberusBench results",
+  "type": "object"
+}

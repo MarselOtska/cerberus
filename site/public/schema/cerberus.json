@@ -1,0 +1,141 @@
+{
+  "$id": "https://raw.githubusercontent.com/MarselOtska/cerberus/main/site/public/schema/cerberus.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Cerberus configuration, read from the base branch only (ADR 0004). Unknown keys are an error.",
+  "examples": [
+    {
+      "fail_on": "medium",
+      "reason": {
+        "base_url": "http://localhost:11434/v1",
+        "model": "qwen2.5-coder:32b",
+        "provider": "openai"
+      },
+      "rules": {
+        "AGT-005": {
+          "allow_remote_mcp": [
+            "mcp.example.com"
+          ]
+        }
+      },
+      "suppressions": [
+        {
+          "path": "testdata/",
+          "reason": "Fixtures that hold prompt injection on purpose.",
+          "rule": "AGT-004"
+        }
+      ],
+      "version": 1
+    }
+  ],
+  "properties": {
+    "fail_on": {
+      "default": "high",
+      "description": "The lowest severity that fails the check. none is advise mode. Default high.",
+      "enum": [
+        "high",
+        "medium",
+        "low",
+        "none"
+      ],
+      "type": "string"
+    },
+    "reason": {
+      "additionalProperties": false,
+      "description": "The model review. provider openai needs base_url and model; base_url is for provider openai only.",
+      "properties": {
+        "base_url": {
+          "description": "The API root of an OpenAI-compatible server: https, or http to localhost, 127.0.0.1 or [::1]; no user, query or fragment.",
+          "maxLength": 256,
+          "pattern": "^https?://",
+          "type": "string"
+        },
+        "model": {
+          "default": "claude-opus-5-5",
+          "description": "The model Reason asks. For anthropic: claude- then 1 to 60 of a-z, 0-9, . and -. For openai: a name such as llama3.1:8b.",
+          "maxLength": 128,
+          "type": "string"
+        },
+        "provider": {
+          "default": "anthropic",
+          "description": "anthropic, the default, or openai for any OpenAI-compatible server (ADR 0010).",
+          "enum": [
+            "anthropic",
+            "openai"
+          ],
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "rules": {
+      "additionalProperties": false,
+      "description": "Per-rule settings.",
+      "properties": {
+        "AGT-005": {
+          "additionalProperties": false,
+          "description": "MCP configuration rule.",
+          "properties": {
+            "allow_remote_mcp": {
+              "description": "Hosts a remote MCP server may be on without a finding, matched exactly: lowercase, no scheme, port, wildcard or trailing dot.",
+              "items": {
+                "description": "A host name.",
+                "maxLength": 253,
+                "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$",
+                "type": "string"
+              },
+              "maxItems": 100,
+              "type": "array",
+              "uniqueItems": true
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
+    "suppressions": {
+      "description": "Findings to suppress, each for one rule and one path or directory prefix, with a reason (ADR 0009).",
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "A repository-relative file path, or a directory prefix ending in /.",
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reason": {
+            "description": "Why the finding is accepted: 1 to 200 characters on one line.",
+            "maxLength": 200,
+            "minLength": 1,
+            "type": "string"
+          },
+          "rule": {
+            "description": "A rule ID Cerberus emits, such as AGT-002 or zizmor/excessive-permissions.",
+            "maxLength": 75,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "rule",
+          "path",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
+    "version": {
+      "const": 1,
+      "description": "Schema version. Must be 1."
+    }
+  },
+  "required": [
+    "version"
+  ],
+  "title": ".cerberus.yaml",
+  "type": "object"
+}

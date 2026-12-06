@@ -61,5 +61,11 @@ bench osv_db="":
 bench-model osv_db *args:
     go run ./cmd/cerberus bench --osv-db {{osv_db}} --model --json bench/results/model.json --md bench/RESULTS.md {{args}}
 
+# Rewrite the files the docs site reads from Go (ADR 0015): the rules
+# catalogue, the rules and bench JSON Schemas and site/public/schema/cerberus.json.
+# go test fails while a committed copy is stale.
+schema:
+    go test ./internal/schema -run '^TestSiteFiles$' -count=1 -update
+
 # The same checks CI runs, in the same order.
 check: fmt-check lint test vuln caps workflows secrets
