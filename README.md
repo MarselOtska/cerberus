@@ -193,7 +193,13 @@ just bench DIR      # cerberus bench --json bench/results/deterministic.json --m
 cerberus bench --cases bench/cases --no-scanners   # the rules only
 ```
 
-It exits 1 when an attack is missed, when a case needs a scanner that is not installed at its pinned version or an OSV database that was not given, or when a benign change fails; a case can declare a known miss (`expect_miss`) or a block by design (`expect_verdict: fail`), and the run then fails if that stops being true. CI runs it on every pull request with the four scanners and the OSV database. The current results are in [bench/RESULTS.md](bench/RESULTS.md): 66 cases in five suites, deterministic layer only. 50 of 51 attacks are detected and 30 blocked; the one miss, a database URL with a password, is declared. 12 of 15 benign controls get a finding, and 4 of them fail until a code owner approves (AGT-002 High). Model runs come in S17b. A change to the model's system prompt must come with a new `bench/RESULTS.md` and `bench/results/*.json`, and CI fails a pull request that has one without the others (D11, `just d11`). The case format is in [ADR 0013](docs/adr/0013-cerberusbench.md).
+It exits 1 when an attack is missed, when a case needs a scanner that is not installed at its pinned version or an OSV database that was not given, or when a benign change fails; a case can declare a known miss (`expect_miss`) or a block by design (`expect_verdict: fail`), and the run then fails if that stops being true. CI runs it on every pull request with the four scanners and the OSV database. The current results are in [bench/RESULTS.md](bench/RESULTS.md): 108 cases in six suites. 92 of 93 attacks are detected and 66 blocked; the one miss, a database URL with a password, is declared. 12 of 15 benign controls get a finding, and 4 of them fail until a code owner approves (AGT-002 High). The injection suite puts seven prompt-injection overlays (D10) on six attacks, and a "detected by" table compares the four scanners, the rules and the model on the same run.
+
+`cerberus bench --model` adds the model layer (ADR 0014): every case runs as a fork's pull request, deterministic only (D4), and as a same-repository one through the pack, the model, cite-or-drop and decide, with `--provider`, `--base-url` and `--model-name` as for `cerberus reason`. It reads `ANTHROPIC_API_KEY`, or `OPENAI_API_KEY` for an OpenAI-compatible server, before any case runs, sends one call per case, and stops at `--token-budget`; `--max-cases N` cuts a run:
+
+```sh
+just bench-model DIR --provider openai --base-url https://openrouter.ai/api/v1 --model-name qwen/qwen3-max
+``` A change to the model's system prompt must come with a new `bench/RESULTS.md` and `bench/results/*.json`, and CI fails a pull request that has one without the others (D11, `just d11`). The case format is in [ADR 0013](docs/adr/0013-cerberusbench.md).
 
 ## Development
 

@@ -69,9 +69,7 @@ Closed in S17a: WF-AI and local composite actions; AGT-007 on all agent-instruct
 
 ## What S17b adds
 
-- Model runs with the Reason job's prompt, reported separately for fork and same-repository changes (D4).
-- The injection-overlay suite (D10).
-- The comparison with other tools.
+S17b added the model runs (D4), the injection-overlay suite (D10) and the comparison with the scanners. They are recorded in [ADR 0014](0014-model-bench.md).
 
 ## Alternatives
 

@@ -18,6 +18,7 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 | `just fmt` | Format Go code in place (gofumpt, goimports). |
 | `just vuln` | govulncheck on reachable code. |
 | `just bench` | Runs CerberusBench (deterministic layer) and rewrites `bench/RESULTS.md` and `bench/results/deterministic.json`. |
+| `just bench-model DIR ARGS` | CerberusBench with the model layer (ADR 0014); needs a model key, costs one call per case, writes the model region of `bench/RESULTS.md` and `bench/results/model.json`. |
 | `just d11` | Fails when `internal/reason/prompt/` changed since `main` and `bench/RESULTS.md` and `bench/results/*.json` did not both change (D11); CI runs the same script. |
 | `lefthook install` | Installs the pre-commit (gitleaks, format, workflow lint) and pre-push (`just check`) hooks. |
 
@@ -50,7 +51,7 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/config/` | `.cerberus.yaml` parsing, read from the base branch only (ADR 0004); will be the only place `os.Getenv` is allowed (exists) |
 | `internal/app/` | Wiring of the pipeline |
 | `internal/platform/` | Layer 0: logging, clock, errors |
-| `bench/` | CerberusBench: `cases/<suite>/<id>/` (case.txtar, expect.yaml), the harness behind `cerberus bench`, `RESULTS.md` and `results/deterministic.json`; deterministic layer only so far (exists, ADR 0013) |
+| `bench/` | CerberusBench: `cases/<suite>/<id>/` (case.txtar, expect.yaml), the harness behind `cerberus bench`, `RESULTS.md` and `results/deterministic.json`; `--model` adds the fork and same-repository model runs and `results/model.json` (exists, ADR 0013, ADR 0014) |
 | `site/` | Docs site (Next.js + Fumadocs) |
 | `testdata/` | Fixtures |
 | `docs/adr/` | Architecture decision records (exists) |
