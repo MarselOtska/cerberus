@@ -18,6 +18,11 @@ on:
   pull_request:
 permissions:
   contents: read
+# One run per pull request posts at a time, so two pushes never race on the
+# sticky comment (the group in Cerberus' own cerberus.yml, for pull_request).
+concurrency:
+  group: cerberus-\${{ github.event.pull_request.number }}
+  cancel-in-progress: true
 jobs:
   review:
     permissions:
