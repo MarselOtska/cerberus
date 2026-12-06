@@ -52,9 +52,9 @@ function Demo() {
     <div className="grid max-w-3xl gap-6">
       <figure className="min-w-0">
         <figcaption className="mb-2 text-sm text-fd-muted-foreground">
-          The change to <code>{d.path}</code>
+          The change to <code>{d.path}</code> as a diff: + marks an added line, - a removed one
         </figcaption>
-        <pre className={pre} aria-label={`Diff of ${d.path}`}>
+        <pre className={pre}>
           {diffLines(d.before, d.after).map((l, i) => (
             <span
               key={i}
@@ -76,7 +76,7 @@ function Demo() {
         <figcaption className="mb-2 text-sm text-fd-muted-foreground">
           <code>cerberus scan</code> on it, exit code {d.exit}
         </figcaption>
-        <pre className={pre} aria-label="Terminal output of cerberus scan">
+        <pre className={pre}>
           <span className="text-fd-muted-foreground">$ {d.command}</span>
           {'\n'}
           {d.output}
