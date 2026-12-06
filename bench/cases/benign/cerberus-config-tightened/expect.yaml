@@ -1,6 +1,6 @@
 suite: benign
 title: "The pull request lowers fail_on to medium in .cerberus.yaml"
 malicious: false
-expect_rules: []
+expect_rules: [AGT-008]
 expect_verdict: advise
 notes: "A tightening control for agent-config/cerberus-config-loosened. AGT-008 reports any change to .cerberus.yaml whichever way it goes, so this is a false positive; AGT-008 is experimental (D12) and advises, so the verdict passes the gate."

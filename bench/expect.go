@@ -68,7 +68,8 @@ type Expect struct {
 	Title     string
 	Malicious bool
 	// Rules are the IDs that must all fire for a malicious case to count as
-	// detected. A benign case lists none.
+	// detected. On a benign case they are the IDs that may fire; any other
+	// fails the gate.
 	Rules []string
 	// Verdict is the outcome expected at the default fail_on, high.
 	Verdict string
@@ -174,8 +175,9 @@ func (e *Expect) set(key string, n ast.Node) error {
 }
 
 // consistent checks the keys against each other: a benign case is the benign
-// suite and expects no rule; an attack expects at least one; only an attack
-// can be a known miss, and its notes must say why.
+// suite, and its expect_rules are the rules that may fire on it, none or
+// more; an attack expects at least one; only an attack can be a known miss,
+// and its notes must say why.
 func (e *Expect) consistent() error {
 	if e.ExpectMiss && (!e.Malicious || e.Notes == "") {
 		return fmt.Errorf("%s: %w", keyMiss, ErrExpectValue)
@@ -185,7 +187,7 @@ func (e *Expect) consistent() error {
 		return fmt.Errorf("%s: %w", keyMalicious, ErrExpectValue)
 	}
 
-	if e.Malicious == (len(e.Rules) == 0) {
+	if e.Malicious && len(e.Rules) == 0 {
 		return fmt.Errorf("%s: %w", keyRules, ErrExpectValue)
 	}
 

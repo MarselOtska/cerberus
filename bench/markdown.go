@@ -102,7 +102,7 @@ func Markdown(r Report) string {
 // fail it.
 func writeGate(b *strings.Builder, gate []string) {
 	if len(gate) == 0 {
-		b.WriteString("\nGate: pass. Every attack is detected or a declared known miss, and no benign case fails unless it declares the block.\n")
+		b.WriteString("\nGate: pass. Every attack is detected or a declared known miss, every verdict is the one its case expects, and no benign case fires a rule outside its expect_rules.\n")
 
 		return
 	}

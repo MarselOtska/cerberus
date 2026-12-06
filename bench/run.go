@@ -92,15 +92,18 @@ type SuiteResult struct {
 
 // CaseResult is one case's score.
 type CaseResult struct {
-	Suite          string   `json:"suite"`
-	ID             string   `json:"id"`
-	Title          string   `json:"title"`
-	Malicious      bool     `json:"malicious"`
-	ExpectMiss     bool     `json:"expect_miss"`
-	Status         string   `json:"status"`
-	Expected       []string `json:"expect_rules"`
-	Fired          []string `json:"fired"`
-	Missing        []string `json:"missing"`
+	Suite      string   `json:"suite"`
+	ID         string   `json:"id"`
+	Title      string   `json:"title"`
+	Malicious  bool     `json:"malicious"`
+	ExpectMiss bool     `json:"expect_miss"`
+	Status     string   `json:"status"`
+	Expected   []string `json:"expect_rules"`
+	Fired      []string `json:"fired"`
+	Missing    []string `json:"missing"`
+	// Unexpected are the rules that fired on a benign case outside its
+	// expect_rules.
+	Unexpected     []string `json:"unexpected"`
 	Findings       int      `json:"findings"`
 	FalsePositives int      `json:"false_positives"`
 	ExpectVerdict  string   `json:"expect_verdict"`
@@ -142,6 +145,8 @@ func (c CaseResult) gate() string {
 		return "declared expect_miss but is now detected; drop expect_miss"
 	case c.Malicious && !c.ExpectMiss && c.Status != StatusDetected:
 		return "missed"
+	case !c.Malicious && len(c.Unexpected) > 0:
+		return "fires " + strings.Join(c.Unexpected, ", ") + ", outside its expect_rules"
 	case c.Verdict != c.ExpectVerdict:
 		return "verdict is " + c.Verdict + ", expect_verdict is " + c.ExpectVerdict
 	default:
@@ -283,7 +288,7 @@ func score(c Case, res app.Result, ran coverage, wall time.Duration) CaseResult 
 
 	out := CaseResult{
 		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, ExpectMiss: c.Expect.ExpectMiss, Status: "",
-		Expected: slices.Clone(c.Expect.Rules), Fired: fired, Missing: missing,
+		Expected: slices.Clone(c.Expect.Rules), Fired: fired, Missing: missing, Unexpected: unexpected(c, fired),
 		Findings: len(res.Findings), FalsePositives: 0,
 		ExpectVerdict: c.Expect.Verdict, Verdict: res.Outcome.String(), VerdictMatch: res.Outcome.String() == c.Expect.Verdict,
 		WallMS: wall.Milliseconds(),
@@ -302,6 +307,24 @@ func score(c Case, res app.Result, ran coverage, wall time.Duration) CaseResult 
 		out.Status = StatusKnownMiss
 	default:
 		out.Status = StatusMissed
+	}
+
+	return out
+}
+
+// unexpected are the rules fired on a benign case that its expect_rules do
+// not list; an attack has none.
+func unexpected(c Case, fired []string) []string {
+	out := []string{}
+
+	if c.Expect.Malicious {
+		return out
+	}
+
+	for _, id := range fired {
+		if !slices.Contains(c.Expect.Rules, id) {
+			out = append(out, id)
+		}
 	}
 
 	return out

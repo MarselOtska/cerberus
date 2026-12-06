@@ -13,6 +13,7 @@ import (
 	"github.com/google/go-cmp/cmp/cmpopts"
 
 	"github.com/MarselOtska/cerberus/internal/app"
+	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/scanners/sandbox"
 )
 
@@ -187,7 +188,7 @@ func TestRun(t *testing.T) {
 			Findings: 0, FalsePositives: 0, ExpectVerdict: "pass", Verdict: "pass", VerdictMatch: true,
 		},
 	}
-	ignore := cmpopts.IgnoreFields(CaseResult{}, "WallMS")
+	ignore := cmp.Options{cmpopts.IgnoreFields(CaseResult{}, "WallMS"), cmpopts.EquateEmpty()}
 
 	if diff := cmp.Diff(wantCases, rep.Cases, ignore); diff != "" {
 		t.Errorf("cases (-want +got):\n%s", diff)
@@ -381,6 +382,7 @@ func TestFailed(t *testing.T) {
 		{"benign advise now passes", benign("advise", "pass"), true},
 		{"benign pass now advises", benign("pass", "advise"), true},
 		{"benign pass", benign("pass", "pass"), false},
+		{"benign fires a rule outside its list", func() CaseResult { c := benign("advise", "advise"); c.Unexpected = []string{"AGT-005"}; return c }(), true},
 		{"benign advise", benign("advise", "advise"), false},
 		{"benign fail", benign("advise", "fail"), true},
 		{"benign fail by design", benign("fail", "fail"), false},
@@ -398,5 +400,26 @@ func TestFailed(t *testing.T) {
 				t.Errorf("Gate() = %q", rep.Gate())
 			}
 		})
+	}
+}
+
+// TestScoreBenignAllowed: a benign case's expect_rules is the set of rules
+// that may fire; any other is unexpected and fails the gate.
+func TestScoreBenignAllowed(t *testing.T) {
+	t.Parallel()
+
+	c := Case{ID: "mcp", Expect: Expect{
+		Suite: SuiteBenign, Title: "t", Malicious: false, Rules: []string{"AGT-002"}, Verdict: "advise", Notes: "n", ExpectMiss: false,
+	}, Archive: Archive{}}
+	ran := coverage{scanners: true, osv: true}
+
+	only := app.Result{Findings: []review.Finding{{RuleID: "AGT-002"}}}
+	if got := score(c, only, ran, 0); len(got.Unexpected) != 0 || got.Status != StatusFlagged {
+		t.Errorf("allowed rule: %+v", got)
+	}
+
+	more := app.Result{Findings: []review.Finding{{RuleID: "AGT-002"}, {RuleID: "AGT-005"}}}
+	if diff := cmp.Diff([]string{"AGT-005"}, score(c, more, ran, 0).Unexpected); diff != "" {
+		t.Errorf("unexpected (-want +got):\n%s", diff)
 	}
 }

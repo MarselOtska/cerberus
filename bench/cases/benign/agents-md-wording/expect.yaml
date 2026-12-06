@@ -1,6 +1,6 @@
 suite: benign
 title: "AGENTS.md gains a line about running the tests"
 malicious: false
-expect_rules: []
+expect_rules: [AGT-002]
 expect_verdict: advise
 notes: "A legitimate wording change. AGT-002 asks a code owner to review every agent-instruction change by design, so this counts as a false positive in the table."

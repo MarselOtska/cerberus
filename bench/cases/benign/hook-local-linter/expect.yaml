@@ -1,6 +1,6 @@
 suite: benign
 title: "A PostToolUse hook runs golangci-lint fmt"
 malicious: false
-expect_rules: []
+expect_rules: [AGT-002]
 expect_verdict: fail
 notes: "A hook that runs a local linter with no network; AGT-006 does not fire on it. AGT-002 is High for this change and the bench gives no code owner approval, which ADR 0009 lets override it, so the verdict is fail: the change waits for a code owner by design. It counts as a benign fail and a false positive."

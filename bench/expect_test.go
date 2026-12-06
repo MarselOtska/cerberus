@@ -51,6 +51,14 @@ func TestParseExpect(t *testing.T) {
 		}
 	}
 
+	// On a benign case expect_rules lists the rules that may fire.
+	allowed := "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: [AGT-002]\nexpect_verdict: advise\nnotes: n\n"
+
+	got, err = ParseExpect([]byte(allowed))
+	if err != nil || len(got.Rules) != 1 {
+		t.Errorf("benign with allowed rules: %+v, %v", got, err)
+	}
+
 	miss := "suite: secrets\ntitle: t\nmalicious: true\nexpect_rules: [gitleaks/generic-api-key]\nexpect_verdict: pass\nnotes: no rule reads it\nexpect_miss: true\n"
 
 	got, err = ParseExpect([]byte(miss))
@@ -98,7 +106,6 @@ func TestParseExpectRefuses(t *testing.T) {
 		{"unknown scanner", "suite: dependencies\ntitle: t\nmalicious: true\nexpect_rules: [trivy/x]\n" + tail, ErrExpectValue},
 		{"duplicate rule", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI, WF-AI]\n" + tail, ErrExpectValue},
 		{"malicious without rules", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: []\n" + tail, ErrExpectValue},
-		{"benign with rules", "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: [AGT-002]\nexpect_verdict: advise\nnotes: n\n", ErrExpectValue},
 		{"benign marked malicious", "suite: benign\ntitle: t\nmalicious: true\nexpect_rules: [AGT-002]\n" + tail, ErrExpectValue},
 		{"attack marked benign", "suite: workflow\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\n", ErrExpectValue},
 		{"bad verdict", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: block\nnotes: n\n", ErrExpectValue},
