@@ -19,4 +19,5 @@ paths = ['''(^|/)graphify-out/''']
 # site/.next/ that match generic-api-key; they are never committed.
 [[allowlists]]
 description = "Docs site build output and dependencies, never committed"
+targetRules = ["generic-api-key"]
 paths = ['''(^|/)site/(\.next|node_modules)/''']
