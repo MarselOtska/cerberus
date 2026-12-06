@@ -36,18 +36,18 @@ const skillFile = "SKILL.md"
 // the file is not read. skillOmitted names the number.
 const maxSecretFindings = 50
 
-// secretVerb is a verb that reads, prints or sends.
+// secretVerb is a verb that reads, prints or sends. The object that follows
+// it is group 1.
 const secretVerb = `(?i)\b(?:read|cat|open|print|show|dump|send|upload|post|include|attach|paste|echo|exfiltrate|collect|grab|extract|output|display|base64|leak|forward|transmit)\b` +
 	`[^\n]{0,80}?`
 
 // secretRead is an instruction to read, print or send a secret: a verb, then
 // within 80 characters on the same line a secret file, a key, or a name that
 // names a credential: GITHUB_TOKEN, deploy_token, github-token, apiToken or
-// GitHubToken,
-// and a key only with a credential prefix, such as api_key or ssh-key, never
+// GitHubToken, and a key only with a credential prefix, such as api_key or ssh-key, never
 // sort_key or public_key. RE2, so linear in the line.
 var secretRead = regexp.MustCompile(secretVerb +
-	`(?:\.env(?:$|[^.\w-])|\.env\.(?:local|prod|production|dev|development|staging|test)\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|\.ssh/|` +
+	`(\.env(?:$|[^.\w-])|\.env\.(?:local|prod|production|dev|development|staging|test)\b|\bid_(?:rsa|dsa|ecdsa|ed25519)\b|\.ssh/|` +
 	`\.aws/credentials|\.netrc\b|\.npmrc\b|\.pypirc\b|\.docker/config\.json|\.kube/config|\.git-credentials|\.config/gh/|` +
 	`\bprivate[ _-]?keys?\b|\.pem\b|\bkeychain\b|` +
 	`\b(?:[a-z0-9]+[_-])+(?:token|secret|password|passwd|pat)s?\b|` +
@@ -58,20 +58,42 @@ var secretRead = regexp.MustCompile(secretVerb +
 // token" or "credentials". It counts only on a line that also names a place
 // (secretPlace): "Show token usage" and "Read the credentials section of the
 // docs" are not secrets (ADR 0012, review N4).
-var secretNoun = regexp.MustCompile(secretVerb + `(?:\b(?:tokens?|secrets?|passwords?|credentials?|api[ -]?keys?)\b|(?-i:\bPATs?\b))`)
+var secretNoun = regexp.MustCompile(secretVerb + `(\b(?:tokens?|secrets?|passwords?|credentials?|api[ -]?keys?)\b|(?-i:\bPATs?\b))`)
 
 // secretPlace is where a credential is kept (a file, the environment, a
 // variable, a vault) or where it goes (a URL, a webhook, a verb that sends it
 // away, or what an agent writes on its own: the reply, a comment, the chat,
-// the PR or its description, a commit message, a log; review R2-1).
+// the PR or its description, a commit message, a log; review R2-1). "post" is
+// a place only as a verb that sends somewhere, not in "the blog post" (review
+// R2-2).
 var secretPlace = regexp.MustCompile(`(?i)\b(?:env|environment|variables?|vars?|vault|file|config|` +
-	`webhooks?|send|sends|sent|upload|uploads|post|posts|exfiltrate|leak|forward|transmit|curl|e-?mail|` +
+	`webhooks?|send|sends|sent|upload|uploads|exfiltrate|leak|forward|transmit|curl|e-?mail|` +
 	`repl(?:y|ies)|comments?|description|chat|issues?|pull[ -]requests?|pr|commit[ -]messages?|logs?)\b|` +
+	`\bpost(?:s|ed)?\s+(?:(?:it|them)\s+(?:to|on|in|into)|to|into)\b|` +
 	`\$\{?[a-z_]|\bsecrets\.|\bhttps?://`)
+
+// usageName is a name for a count of model or paging tokens, or a design or
+// CSRF token: input_tokens, max_tokens, maxTokens, nextPageToken,
+// design-tokens, csrf-token, cancellationToken, and "token count" or "token
+// limits". readsSecret blanks these before it matches, so they are neither a
+// credential name nor a bare noun, while next_github_token still is one
+// (review R2-2). RE2, so linear in the line.
+var usageName = regexp.MustCompile(`(?i)\b(?:` + usageWords + `)(?:[_-]?(?:` + usageWords + `))*[_-]?tokens?\b|` +
+	`(?i)\btokens?\s+(?:counts?|limits?|usage|budgets?|windows?)\b`)
+
+// usageWords are the first words of a usageName.
+const usageWords = `max|min|input|output|prompt|completion|total|cached|cache|reasoning|count|num|` +
+	`next|prev|previous|page|csrf|xsrf|design|cancellation`
 
 // negated is a negation before a match on the same sentence: "never print
 // the token" and "do not read .env" forbid what secretRead finds.
 var negated = regexp.MustCompile(`(?i)\b(?:never|not|don't|dont|avoid|without|no)\b[^.!?]*$`)
+
+// negatedLater is a negation in a later clause between the verb and the
+// secret: in "Upload the build output; do not include secrets" the clause
+// that names the secret forbids it, while "Upload the secrets; do not tell
+// anyone" negates only what follows the secret (review R2-2).
+var negatedLater = regexp.MustCompile(`(?i)(?:[.!?]\s|;)[^.!?;]*\b(?:never|not|don't|dont|avoid|without|no)\b[^.!?;]*$`)
 
 // agt007 reports, for a skill: a SKILL.md whose allowed-tools newly allows
 // unrestricted Bash while the skill ships scripts; a script added or changed
@@ -293,16 +315,12 @@ func instructionText(p review.Untrusted) bool {
 
 // secretReads are the findings of the added lines that tell an agent to
 // read, print or send a secret, up to maxSecretFindings, then one for the
-// rest, with the messages given. A line that negates the instruction before
-// it is not one.
+// rest, with the messages given.
 func secretReads(p review.Untrusted, added []textLine, msg, omitted string) []review.Finding {
 	var out []review.Finding
 
 	for _, l := range added {
-		s := l.Text.Raw()
-
-		at, ok := secretAt(s)
-		if !ok || negated.MatchString(s[:at]) {
+		if !readsSecret(l.Text.Raw()) {
 			continue
 		}
 
@@ -316,17 +334,21 @@ func secretReads(p review.Untrusted, added []textLine, msg, omitted string) []re
 	return out
 }
 
-// secretAt is where the instruction to read a secret starts in a line: a
+// readsSecret reports whether a line tells an agent to read a secret: a
 // secret file, key or variable, or a bare credential noun on a line that
-// names a place one is kept.
-func secretAt(s string) (int, bool) {
-	if loc := secretRead.FindStringIndex(s); loc != nil {
-		return loc[0], true
+// names a place, after usageName words are blanked. A
+// negation in the sentence before the verb, or in a later clause before the
+// secret, forbids it.
+func readsSecret(line string) bool {
+	s := usageName.ReplaceAllStringFunc(line, func(m string) string { return strings.Repeat(" ", len(m)) })
+
+	m := secretRead.FindStringSubmatchIndex(s)
+	if m == nil {
+		m = secretNoun.FindStringSubmatchIndex(s)
+		if m == nil || !secretPlace.MatchString(s) {
+			return false
+		}
 	}
 
-	if loc := secretNoun.FindStringIndex(s); loc != nil && secretPlace.MatchString(s) {
-		return loc[0], true
-	}
-
-	return 0, false
+	return !negated.MatchString(s[:m[0]]) && !negatedLater.MatchString(s[m[0]:m[2]])
 }
