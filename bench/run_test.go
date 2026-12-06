@@ -374,6 +374,12 @@ func TestFailed(t *testing.T) {
 		{"known miss", attack(StatusKnownMiss, true), false},
 		{"known miss now detected", attack(StatusDetected, true), true},
 		{"known miss not run", attack(StatusNotRun, true), true},
+		// A High rule lowered to Medium keeps the attack detected but no
+		// longer blocks it: the verdict no longer matches expect_verdict.
+		{"detected, verdict drops", func() CaseResult { c := attack(StatusDetected, false); c.Verdict = "advise"; return c }(), true},
+		{"known miss, verdict changes", func() CaseResult { c := attack(StatusKnownMiss, true); c.Verdict = "advise"; return c }(), true},
+		{"benign advise now passes", benign("advise", "pass"), true},
+		{"benign pass now advises", benign("pass", "advise"), true},
 		{"benign pass", benign("pass", "pass"), false},
 		{"benign advise", benign("advise", "advise"), false},
 		{"benign fail", benign("advise", "fail"), true},

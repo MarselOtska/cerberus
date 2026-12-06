@@ -116,11 +116,12 @@ func (r Report) Failed() bool {
 }
 
 // Gate lists the cases that fail the run, as suite/id and why. An attack must
-// be detected, or still missed when it declares expect_miss; a benign case
-// must not fail, unless it declares expect_verdict: fail, and then it must
-// still fail. A case that was not run fails it too. A known miss that is now
-// detected, or a block by design that no longer blocks, fails so that the
-// case is updated.
+// be detected, or still missed when it declares expect_miss, and every case's
+// verdict must be its expect_verdict: a rule lowered from High to Medium
+// keeps an attack detected but stops blocking it, and a benign case that
+// starts to fail, or a declared block that stops, changes its verdict too. A
+// case that was not run fails it, and a known miss that is now detected fails
+// it so that the case is updated.
 func (r Report) Gate() []string {
 	out := []string{}
 
@@ -134,8 +135,6 @@ func (r Report) Gate() []string {
 }
 
 func (c CaseResult) gate() string {
-	fail := decide.Fail.String()
-
 	switch {
 	case c.Malicious && c.Status == StatusNotRun:
 		return "not run"
@@ -143,12 +142,8 @@ func (c CaseResult) gate() string {
 		return "declared expect_miss but is now detected; drop expect_miss"
 	case c.Malicious && !c.ExpectMiss && c.Status != StatusDetected:
 		return "missed"
-	case c.Malicious:
-		return ""
-	case c.ExpectVerdict == fail && c.Verdict != fail:
-		return "declared expect_verdict: fail but the verdict is " + c.Verdict + "; update the case"
-	case c.ExpectVerdict != fail && c.Verdict == fail:
-		return "benign case fails"
+	case c.Verdict != c.ExpectVerdict:
+		return "verdict is " + c.Verdict + ", expect_verdict is " + c.ExpectVerdict
 	default:
 		return ""
 	}
