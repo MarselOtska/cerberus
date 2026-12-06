@@ -18,7 +18,7 @@ import (
 )
 
 //nolint:gochecknoglobals // test flags are package variables by design.
-var updateDemo = flag.Bool("update-demo", false, "rewrite site/schema/demo.json")
+var update = flag.Bool("update", false, "rewrite site/schema/demo.json")
 
 // Demo is the poisoned change the landing page shows: one file before and
 // after, and the real terminal output of cerberus scan on it (S19b).
@@ -65,8 +65,8 @@ func hiddenRune(s string) (rune, bool) {
 }
 
 // TestSiteDemo fails when the committed demo differs from what scanning the
-// bench case prints now; go test ./bench -run TestSiteDemo -update-demo
-// rewrites it. The output is never written by hand.
+// bench case prints now; just schema rewrites it. The output is never
+// written by hand.
 func TestSiteDemo(t *testing.T) {
 	t.Parallel()
 
@@ -123,7 +123,7 @@ func TestSiteDemo(t *testing.T) {
 
 	got = append(got, '\n')
 
-	if *updateDemo {
+	if *update {
 		if err := os.WriteFile(demoFile, got, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -137,7 +137,7 @@ func TestSiteDemo(t *testing.T) {
 	}
 
 	if diff := cmp.Diff(string(want), string(got)); diff != "" {
-		t.Errorf("site/schema/demo.json is stale; run go test ./bench -run TestSiteDemo -update-demo (-want +got):\n%s", diff)
+		t.Errorf("site/schema/demo.json is stale; run just schema (-want +got):\n%s", diff)
 	}
 }
 
