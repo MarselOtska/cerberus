@@ -18,15 +18,57 @@ import (
 	"github.com/MarselOtska/cerberus/internal/suppress"
 )
 
-// Version reads the module version stamped by the Go toolchain, so no linker
-// flag and no package-level variable is needed.
+// version is empty unless a release build sets it with
+// -X github.com/MarselOtska/cerberus/internal/app.version=vX.Y.Z
+// (.goreleaser.yaml, ADR 0016).
+var version string //nolint:gochecknoglobals // written by the linker only, read by Version
+
+// Version is the version the release build injected; failing that, the
+// module version the Go toolchain stamped (go install at a tag, or a
+// pseudo-version from the git checkout); failing that, "(devel)" with the
+// commit if the build recorded one.
 func Version() string {
 	info, ok := debug.ReadBuildInfo()
-	if !ok || info.Main.Version == "" {
+
+	return versionFrom(version, info, ok)
+}
+
+func versionFrom(injected string, info *debug.BuildInfo, ok bool) string {
+	if injected != "" {
+		return injected
+	}
+
+	if !ok || info == nil {
 		return "(devel)"
 	}
 
-	return info.Main.Version
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+
+	var rev, dirty string
+
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			if s.Value == "true" {
+				dirty = "-dirty"
+			}
+		}
+	}
+
+	if rev == "" {
+		return "(devel)"
+	}
+
+	const shortRev = 12
+	if len(rev) > shortRev {
+		rev = rev[:shortRev]
+	}
+
+	return "(devel) " + rev + dirty
 }
 
 // failOnName is the inverse of config.ParseFailOn, for the trace.

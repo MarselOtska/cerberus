@@ -35,7 +35,7 @@ const (
 )
 
 const usageText = `usage:
-  cerberus version
+  cerberus version | --version
   cerberus scan [--base main] [--head HEAD] [--fail-on high|medium|low|none]
                 [--trace DIR] [--timeout 2m] [--dir .] [--no-scanners] [--require-sandbox]
                 [--osv-db DIR] [--fork]
@@ -76,7 +76,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 
 	switch args[0] {
-	case "version":
+	case "version", "--version", "-version":
 		if len(args) != 1 {
 			return usage(stderr)
 		}
