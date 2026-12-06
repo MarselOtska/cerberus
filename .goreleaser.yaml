@@ -17,9 +17,10 @@ builds:
     binary: cerberus
     env:
       - CGO_ENABLED=0
-    # No windows: internal/app/model.go:274 opens hostile files with
-    # O_NOFOLLOW, which Windows lacks, and the scanner sandbox has no
-    # Windows backend. A Windows build is an ADR 0016 follow-up.
+    # No windows yet: internal/app/model.go:274 opens hostile files with
+    # O_NOFOLLOW, which Windows lacks; the equivalent there is CreateFile with
+    # FILE_FLAG_OPEN_REPARSE_POINT, rejecting reparse points (ADR 0016
+    # follow-up).
     goos: [linux, darwin]
     goarch: [amd64, arm64]
     flags:
