@@ -16,7 +16,7 @@ export function RulesTable({ rules }: { rules: RuleDoc[] }) {
       <tbody>
         {rules.map((r) => (
           <tr key={r.id}>
-            <td>
+            <td className="whitespace-nowrap">
               <Link href={`/docs/rules/${r.id}`}>{r.id}</Link>
             </td>
             <td>{r.title}</td>

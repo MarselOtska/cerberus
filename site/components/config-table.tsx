@@ -18,7 +18,7 @@ export function ConfigTable({ schema }: { schema: ConfigSchema }) {
         <tbody>
           {configRows(schema).map((r) => (
             <tr key={r.key}>
-              <td>
+              <td className="whitespace-nowrap">
                 <code>{r.key}</code>
               </td>
               <td>{r.type}</td>
