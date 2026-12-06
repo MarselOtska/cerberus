@@ -72,12 +72,32 @@ func aiCommands() []string {
 	}
 }
 
-// secretToken is a value that passes a token from secrets other than the
-// job's own GITHUB_TOKEN, such as a personal access token, or the token
-// output of an earlier step, such as a GitHub App token from
-// actions/create-github-app-token: one whose write access the workflow's
-// permissions do not limit.
-var secretToken = regexp.MustCompile(`(?i)\$\{\{\s*(?:secrets\.[a-z0-9_]+|steps\.[a-z0-9_-]+\.outputs\.[a-z0-9_-]*token)\s*\}\}`)
+// expression is one ${{ ... }} expression in a value.
+var expression = regexp.MustCompile(`\$\{\{(.*?)\}\}`)
+
+// tokenRef is a reference, anywhere in an expression, to a secret,
+// secrets.NAME or secrets['NAME'], or to the token output of an earlier step,
+// such as a GitHub App token from actions/create-github-app-token. So
+// ${{ secrets.PAT || ” }} and ${{ steps.app.outputs.token || github.token }}
+// count, as a lone reference does.
+var tokenRef = regexp.MustCompile(`(?i)\bsecrets\s*(?:\.\s*([a-z0-9_]+)|\[\s*['"]([a-z0-9_]+)['"]\s*\])|` +
+	`\bsteps\s*\.\s*[a-z0-9_-]+\s*\.\s*outputs\s*\.\s*[a-z0-9_-]*token\b`)
+
+// passesToken reports whether a value passes a token from secrets other than
+// the job's own GITHUB_TOKEN, such as a personal access token, or a step's
+// token output: one whose write access the workflow's permissions do not
+// limit.
+func passesToken(value string) bool {
+	for _, e := range expression.FindAllStringSubmatch(value, -1) {
+		for _, m := range tokenRef.FindAllStringSubmatch(e[1], -1) {
+			if !strings.EqualFold(m[1]+m[2], "GITHUB_TOKEN") {
+				return true
+			}
+		}
+	}
+
+	return false
+}
 
 // githubInput is an action input that takes a GitHub token: token,
 // github_token, github-token, gh_token, repo_token, a PAT. A model
@@ -382,7 +402,7 @@ func passesGitHubToken(node ynode, name *regexp.Regexp, key string) bool {
 			continue
 		}
 
-		if m := secretToken.FindString(v.text); m != "" && !strings.Contains(strings.ToUpper(m), "GITHUB_TOKEN") {
+		if passesToken(v.text) {
 			return true
 		}
 	}

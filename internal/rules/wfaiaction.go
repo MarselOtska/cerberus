@@ -36,8 +36,10 @@ type localAction struct {
 	forwards map[string]bool
 }
 
-// inputRef is a reference to an action input, ${{ inputs.name }}.
-var inputRef = regexp.MustCompile(`(?i)\$\{\{\s*inputs\.([a-z0-9_-]+)\s*\}\}`)
+// inputRef is a reference, anywhere in an expression, to an action input:
+// inputs.name or inputs['name'], so ${{ inputs.creds || github.token }}
+// counts as ${{ inputs.creds }} does.
+var inputRef = regexp.MustCompile(`(?i)\binputs\s*(?:\.\s*([a-z0-9_-]+)|\[\s*['"]([a-z0-9_-]+)['"]\s*\])`)
 
 // localActions reads the local actions of one tree, each path once.
 type localActions struct {
@@ -154,8 +156,10 @@ func forwarded(node ynode, name *regexp.Regexp, key string, into map[string]bool
 			continue
 		}
 
-		for _, m := range inputRef.FindAllStringSubmatch(v.text, -1) {
-			into[strings.ToLower(m[1])] = true
+		for _, e := range expression.FindAllStringSubmatch(v.text, -1) {
+			for _, m := range inputRef.FindAllStringSubmatch(e[1], -1) {
+				into[strings.ToLower(m[1]+m[2])] = true
+			}
 		}
 	}
 }
@@ -171,7 +175,7 @@ func passesForwarded(st ynode, forwards map[string]bool) bool {
 			continue
 		}
 
-		if m := secretToken.FindString(v.text); m != "" && !strings.Contains(strings.ToUpper(m), "GITHUB_TOKEN") {
+		if passesToken(v.text) {
 			return true
 		}
 	}

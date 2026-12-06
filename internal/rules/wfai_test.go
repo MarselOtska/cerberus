@@ -203,6 +203,12 @@ func TestWFAIComposite(t *testing.T) {
 		{"read token", rules.MapTree{wf: caller(read, ""), act: composite(claude)}, nil, nil},
 		{"a PAT under a token input", rules.MapTree{wf: caller(read, "token: ${{ secrets.BOT_PAT }}"), act: composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
 		{"a PAT the composite forwards as GH_TOKEN", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite(forwarded)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"forwarded with a default to the job token", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite("    - shell: bash\n      env:\n        GH_TOKEN: ${{ inputs.creds || github.token }}\n      run: claude -p \"act on the comment\"\n")}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"forwarded through inputs['creds']", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite("    - shell: bash\n      env:\n        GH_TOKEN: ${{ inputs['creds'] }}\n      run: claude -p \"act on the comment\"\n")}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"a PAT with a default the composite forwards", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT || '' }}"), act: composite(forwarded)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"a PAT with a default under a token input", rules.MapTree{wf: caller(read, "token: ${{ secrets.BOT_PAT || '' }}"), act: composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"a PAT through secrets['BOT_PAT']", rules.MapTree{wf: caller(read, "token: ${{ secrets['BOT_PAT'] }}"), act: composite(claude)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
+		{"GITHUB_TOKEN with a default stays the job's", rules.MapTree{wf: caller(read, "token: ${{ secrets.GITHUB_TOKEN || '' }}"), act: composite(claude)}, nil, nil},
 		{"a PAT under an input the composite does not forward", rules.MapTree{wf: caller(read, "creds: ${{ secrets.BOT_PAT }}"), act: composite(claude)}, nil, nil},
 		// GITHUB_TOKEN is the job's own token: the permissions say what it can do.
 		{"GITHUB_TOKEN forwarded, read permissions", rules.MapTree{wf: caller(read, "creds: ${{ secrets.GITHUB_TOKEN }}"), act: composite(forwarded)}, nil, nil},
