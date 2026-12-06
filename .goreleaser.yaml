@@ -35,9 +35,22 @@ archives:
   - id: cerberus
     ids: [cerberus]
     formats: [tar.gz]
+    # Fixed owner, mode and time for every entry, so the archive bytes do not
+    # depend on the checkout's file times or the builder's user.
+    builds_info:
+      owner: root
+      group: root
+      mode: 0755
+      mtime: "{{ .CommitDate }}"
     files:
-      - LICENSE
-      - README.md
+      - src: LICENSE
+        info: &fileinfo
+          owner: root
+          group: root
+          mode: 0644
+          mtime: "{{ .CommitDate }}"
+      - src: README.md
+        info: *fileinfo
 
 checksum:
   name_template: checksums.txt
