@@ -49,6 +49,7 @@ describe('benchRows', () => {
         suite: s?.suite,
         cases: s?.cases,
         detected: s?.detected,
+        knownMiss: s?.known_miss,
         blocked: s?.blocked,
         falsePositives: s?.false_positives,
       });

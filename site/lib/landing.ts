@@ -54,6 +54,8 @@ export interface BenchRow {
   suite: string;
   cases: number;
   detected: number;
+  // Attacks the case declares Cerberus does not catch yet (bench/RESULTS.md).
+  knownMiss: number;
   blocked: number;
   falsePositives: number;
 }
@@ -63,6 +65,7 @@ export const benchRows = (r: BenchReport): BenchRow[] =>
     suite: s.suite,
     cases: s.cases,
     detected: s.detected,
+    knownMiss: s.known_miss,
     blocked: s.blocked,
     falsePositives: s.false_positives,
   }));

@@ -100,6 +100,7 @@ function Bench() {
             <th scope="col" className={th}>Suite</th>
             <th scope="col" className={th}>Cases</th>
             <th scope="col" className={th}>Detected</th>
+            <th scope="col" className={th}>Known misses</th>
             <th scope="col" className={th}>Blocked</th>
             <th scope="col" className={th}>False positives</th>
           </tr>
@@ -110,6 +111,7 @@ function Bench() {
               <th scope="row" className={`${th} font-mono`}>{r.suite}</th>
               <td className={td}>{r.cases}</td>
               <td className={td}>{r.detected}</td>
+              <td className={td}>{r.knownMiss}</td>
               <td className={td}>{r.blocked}</td>
               <td className={td}>{r.falsePositives}</td>
             </tr>
@@ -117,7 +119,7 @@ function Bench() {
         </tbody>
       </table>
       <p className="border-t border-fd-border px-3 py-2 text-xs text-fd-muted-foreground">
-        Run {det.date}, rules {det.scanners_run ? 'and scanners' : 'only'}. Detected: at least one expected rule fired. Blocked: the verdict was fail. The benign suite holds clean changes, so anything it reports is a false positive.
+        Run {det.date}, rules {det.scanners_run ? 'and scanners' : 'only'}. Detected: at least one expected rule fired. Known miss: an attack its case declares Cerberus does not catch yet, listed in the <Link href="/docs/benchmark" className={link}>benchmark</Link>. Blocked: the verdict was fail. The benign suite holds clean changes, so anything it reports is a false positive.
       </p>
     </div>
   );
