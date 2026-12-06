@@ -21,3 +21,7 @@ suppressions:
   - rule: AGT-004
     path: bench/results/
     reason: CerberusBench JSON results quote the injection case titles (ADR 0014)
+  # The landing page's scan demo copies a bench case and its output (ADR 0015).
+  - rule: AGT-004
+    path: site/schema/demo.json
+    reason: The landing page's scan demo quotes a bench case's injection text (ADR 0015)
