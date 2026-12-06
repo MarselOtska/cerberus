@@ -27,10 +27,10 @@ func TestCompare(t *testing.T) {
 
 	got := compare(cases, true, false)
 	want := []SuiteComparison{
-		{Suite: SuiteWorkflow, Cases: 3, Components: comps(1, 1, 0, 0, 1, 2)},
-		{Suite: SuiteSecrets, Cases: 1, Components: comps(0, 0, 1, 0, 0, 1)},
-		{Suite: SuiteDeps, Cases: 2, Components: comps(0, 0, 0, 2, 0, 2)},
-		{Suite: SuiteBenign, Cases: 1, Components: comps(0, 0, 0, 0, 1, 1)},
+		{Suite: SuiteWorkflow, Cases: 3, Components: comps(3, 1, 1, 0, 0, 1, 2)},
+		{Suite: SuiteSecrets, Cases: 1, Components: comps(1, 0, 0, 1, 0, 0, 1)},
+		{Suite: SuiteDeps, Cases: 2, Components: comps(2, 0, 0, 0, 2, 0, 2)},
+		{Suite: SuiteBenign, Cases: 1, Components: comps(1, 0, 0, 0, 0, 1, 1)},
 	}
 
 	if diff := cmp.Diff(want, got); diff != "" {
@@ -44,13 +44,19 @@ func TestCompare(t *testing.T) {
 		}
 	}
 
-	// On a model run a case the model alone flags counts for the model and
-	// for deterministic+model.
+	// On a model run the model columns count the reviewed cases only: a
+	// case the model alone flags counts for both, and a skipped one for
+	// neither.
+	cases[0].Model = &ModelCase{Status: ModelSkipped, Class: SkipBudget}
 	cases[2].Model = &ModelCase{Status: app.ModelOK, Kept: []string{"model/workflow"}}
 	m := compare(cases, true, true)[0].Components
 
-	if len(m) != 8 || m[6].Component != ComponentModel || m[6].Flagged != 1 || m[7].Flagged != 3 {
+	if len(m) != 8 || m[6].Component != ComponentModel || m[6].Cases != 1 || m[6].Flagged != 1 || m[7].Cases != 1 || m[7].Flagged != 1 {
 		t.Errorf("model columns = %+v", m)
+	}
+
+	if md := compareMarkdown(compare(cases, true, true)); !strings.Contains(md, "| workflow | 3 | 1 | 1 | 0 | 0 | 1 | 2 | 1 of 1 reviewed | 1 of 1 reviewed |") {
+		t.Errorf("model markdown:\n%s", md)
 	}
 
 	md := compareMarkdown(compare(cases, false, false))
@@ -59,12 +65,12 @@ func TestCompare(t *testing.T) {
 	}
 }
 
-// comps builds the component counts in their order.
-func comps(counts ...int) []ComponentCount {
+// comps builds the component counts in their order, for a suite of n cases.
+func comps(n int, counts ...int) []ComponentCount {
 	names := []string{ComponentZizmor, ComponentActionlint, ComponentGitleaks, ComponentOSV, ComponentRules, ComponentDeterministic}
 	out := make([]ComponentCount, 0, len(names))
-	for i, n := range names {
-		out = append(out, ComponentCount{Component: n, Ran: true, Flagged: counts[i]})
+	for i, name := range names {
+		out = append(out, ComponentCount{Component: name, Ran: true, Cases: n, Flagged: counts[i]})
 	}
 
 	return out

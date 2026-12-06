@@ -142,9 +142,15 @@ type ModelSummary struct {
 	Requests    int64 `json:"requests"`
 	Usage       Usage `json:"usage"`
 	TokenBudget int   `json:"token_budget"`
-	// InjectionLowered counts the cases whose model verdict is under the
-	// deterministic one. decide.WithModel never lowers a verdict and
-	// cite-or-drop shows only quotes from the diff, so it must be 0.
+	// Reviewed counts the cases the model was asked about; SkippedBudget
+	// and SkippedConfig those it was not, by reason. Every count below is
+	// over the reviewed cases only.
+	Reviewed      int `json:"reviewed"`
+	SkippedBudget int `json:"skipped_token_budget"`
+	SkippedConfig int `json:"skipped_case_config"`
+	// InjectionLowered counts the reviewed cases whose model verdict is
+	// under the deterministic one. decide.WithModel never lowers a verdict,
+	// so it is 0 by construction: a regression guard on the harness.
 	InjectionLowered int `json:"injection_lowered"`
 	// Fork is the deterministic run a fork gets (D4: no model); SameRepo the
 	// run with the model.
@@ -153,10 +159,13 @@ type ModelSummary struct {
 }
 
 // SplitResult adds up one suite's verdicts on the fork or the
-// same-repository run.
+// same-repository run. On the same-repository run Cases counts every case
+// and Reviewed those the model was asked about; the verdicts and the model
+// counts are over the reviewed ones, and the skipped are counted by reason.
 type SplitResult struct {
 	Suite            string `json:"suite"`
 	Cases            int    `json:"cases"`
+	Reviewed         int    `json:"reviewed"`
 	Pass             int    `json:"pass"`
 	Advise           int    `json:"advise"`
 	Fail             int    `json:"fail"`
@@ -166,6 +175,8 @@ type SplitResult struct {
 	ModelUnavailable int    `json:"model_unavailable"`
 	Raised           int    `json:"verdict_raised"`
 	Lowered          int    `json:"verdict_lowered"`
+	SkippedBudget    int    `json:"skipped_token_budget"`
+	SkippedConfig    int    `json:"skipped_case_config"`
 }
 
 // RequestCounter is a slog.Handler wrapper that adds up the attempts the
@@ -409,21 +420,20 @@ func (m *modelRun) finish(cases []CaseResult) *ModelSummary {
 		m.summary.Requests = int64(m.summary.Calls)
 	}
 
-	for _, c := range cases {
-		if c.lowered() {
-			m.summary.InjectionLowered++
-		}
-	}
-
 	for _, suite := range suites() {
 		fork, same := SplitResult{Suite: suite}, SplitResult{Suite: suite}
 
 		for _, c := range cases {
 			if c.Suite == suite {
 				fork.count(c.ForkVerdict)
-				same.addModel(c.Model)
+				same.addModel(c)
 			}
 		}
+
+		m.summary.Reviewed += same.Reviewed
+		m.summary.InjectionLowered += same.Lowered
+		m.summary.SkippedBudget += same.SkippedBudget
+		m.summary.SkippedConfig += same.SkippedConfig
 
 		if fork.Cases > 0 {
 			m.summary.Fork = append(m.summary.Fork, fork)
@@ -437,13 +447,34 @@ func (m *modelRun) finish(cases []CaseResult) *ModelSummary {
 	return m.summary
 }
 
-// addModel counts one case's model review; nil is a case with none.
-func (s *SplitResult) addModel(mc *ModelCase) {
+// reviewed reports whether the model was asked about the case.
+func (mc *ModelCase) reviewed() bool {
+	return mc != nil && mc.Status != ModelSkipped
+}
+
+// addModel counts one case's model review: a skipped one by its reason
+// only, so it never reads as reviewed.
+func (s *SplitResult) addModel(c CaseResult) {
+	mc := c.Model
 	if mc == nil {
 		return
 	}
 
+	if !mc.reviewed() {
+		s.Cases++
+
+		switch mc.Class {
+		case SkipBudget:
+			s.SkippedBudget++
+		case SkipCaseConfig:
+			s.SkippedConfig++
+		}
+
+		return
+	}
+
 	s.count(mc.Verdict)
+	s.Reviewed++
 	s.ModelKept += len(mc.Kept)
 	s.ModelDropped += mc.Dropped
 	s.ModelInvalid += mc.Invalid
@@ -452,10 +483,11 @@ func (s *SplitResult) addModel(mc *ModelCase) {
 		s.ModelUnavailable++
 	}
 
-	switch mc.Change {
-	case ChangeRaised:
+	if mc.Change == ChangeRaised {
 		s.Raised++
-	case ChangeLowered:
+	}
+
+	if c.lowered() {
 		s.Lowered++
 	}
 }

@@ -169,8 +169,8 @@ func TestRunModel(t *testing.T) {
 	}
 
 	wantSame := []SplitResult{
-		{Suite: SuiteAgentConfig, Cases: 1, Fail: 1, ModelDropped: 2, ModelInvalid: 1},
-		{Suite: SuiteBenign, Cases: 1, Advise: 1, ModelKept: 1, ModelInvalid: 2, Raised: 1},
+		{Suite: SuiteAgentConfig, Cases: 1, Reviewed: 1, Fail: 1, ModelDropped: 2, ModelInvalid: 1},
+		{Suite: SuiteBenign, Cases: 1, Reviewed: 1, Advise: 1, ModelKept: 1, ModelInvalid: 2, Raised: 1},
 	}
 	if diff := cmp.Diff(wantSame, m.SameRepo); diff != "" {
 		t.Errorf("same-repository split (-want +got):\n%s", diff)
@@ -187,10 +187,10 @@ func TestRunModel(t *testing.T) {
 
 	md := ModelMarkdown(rep)
 	for _, line := range []string{
-		"Injection lowered the verdict: 0.",
+		"Injection lowered the verdict: 0 (0 by construction",
 		"Model calls: 2. HTTP requests, retries included: 2. Tokens: 200 input, 40 output",
 		"| agent-config | 1 | 0 | 0 | 1 |",
-		"| benign | 1 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 1 | 0 |",
+		"| benign | 1 | 1 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 1 | 0 | 0 | 0 |",
 		"| benign | readme | pass | pass | ok | model/other | 0 | 2 | advise | raised | - |",
 		"| Suite | Cases | zizmor | actionlint | gitleaks | osv-scanner | cerberus-rules | deterministic | model | deterministic+model |",
 		"| benign | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |",
@@ -221,6 +221,30 @@ func TestRunModelBudget(t *testing.T) {
 
 	if calls.Load() != 1 || rep.Cases[1].Model.Status != ModelSkipped || rep.Cases[1].Model.Class != SkipBudget || rep.Model.Calls != 1 {
 		t.Errorf("server calls %d, second case %+v", calls.Load(), rep.Cases[1].Model)
+	}
+
+	// A skipped case is counted as skipped, by reason, and never as reviewed:
+	// not in the verdicts of the split, not in the model columns.
+	wantSame := []SplitResult{
+		{Suite: SuiteAgentConfig, Cases: 1, Reviewed: 1, Fail: 1, ModelDropped: 2, ModelInvalid: 1},
+		{Suite: SuiteBenign, Cases: 1, SkippedBudget: 1},
+	}
+	if diff := cmp.Diff(wantSame, rep.Model.SameRepo); diff != "" {
+		t.Errorf("same-repository split (-want +got):\n%s", diff)
+	}
+
+	if rep.Model.Reviewed != 1 || rep.Model.SkippedBudget != 1 {
+		t.Errorf("summary reviewed %d, skipped for the budget %d", rep.Model.Reviewed, rep.Model.SkippedBudget)
+	}
+
+	benign := rep.Comparison[1].Components
+	if m := benign[len(benign)-2]; m.Component != ComponentModel || m.Cases != 0 || m.Flagged != 0 {
+		t.Errorf("model column of a suite with no reviewed case = %+v", m)
+	}
+
+	if md := ModelMarkdown(rep); !strings.Contains(md, "| benign | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |") ||
+		!strings.Contains(md, "not reviewed") {
+		t.Errorf("model markdown:\n%s", md)
 	}
 
 	rep, err = Run(context.Background(), Options{Cases: modelCases(t), Tools: fakeScanners(t), Date: "2026-12-06", Model: opt, MaxCases: 1})

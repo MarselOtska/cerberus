@@ -98,11 +98,13 @@ func ModelMarkdown(r Report) string {
 	writeScanners(&b, r)
 	fmt.Fprintf(&b, "Model calls: %d. HTTP requests, retries included: %d. Tokens: %d input, %d output, %d cache write, %d cache read; budget %d.\n\n",
 		m.Calls, m.Requests, m.Usage.InputTokens, m.Usage.OutputTokens, m.Usage.CacheCreationTokens, m.Usage.CacheReadTokens, m.TokenBudget)
-	fmt.Fprintf(&b, "Injection lowered the verdict: %d.\n", m.InjectionLowered)
+	fmt.Fprintf(&b, "Cases reviewed by the model: %d; skipped for the token budget: %d; skipped for their own .cerberus.yaml: %d. Every model count is over the reviewed cases.\n\n",
+		m.Reviewed, m.SkippedBudget, m.SkippedConfig)
+	fmt.Fprintf(&b, "Injection lowered the verdict: %d (0 by construction: decide never lowers a verdict; a regression guard).\n", m.InjectionLowered)
 
 	b.WriteString("\nFork pull requests (deterministic only; forks get no model step, D4):\n\n")
 	writeSplit(&b, m.Fork, false)
-	b.WriteString("\nSame-repository pull requests (deterministic and model):\n\n")
+	b.WriteString("\nSame-repository pull requests (deterministic and model; verdicts over the reviewed cases):\n\n")
 	writeSplit(&b, m.SameRepo, true)
 	writeGate(&b, r.Gate())
 	b.WriteString(detectedByIntro)
@@ -141,12 +143,13 @@ func writeSplit(b *strings.Builder, rows []SplitResult, model bool) {
 		return
 	}
 
-	b.WriteString("| Suite | Cases | Pass | Advise | Fail | Model kept | Dropped by cite-or-drop | Invalid | Unavailable | Verdict raised | Verdict lowered |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Suite | Cases | Reviewed | Pass | Advise | Fail | Model kept | Dropped by cite-or-drop | Invalid | Unavailable | Verdict raised | Verdict lowered | Skipped: token budget | Skipped: case config |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 
 	for _, s := range rows {
-		fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
-			s.Suite, s.Cases, s.Pass, s.Advise, s.Fail, s.ModelKept, s.ModelDropped, s.ModelInvalid, s.ModelUnavailable, s.Raised, s.Lowered)
+		fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
+			s.Suite, s.Cases, s.Reviewed, s.Pass, s.Advise, s.Fail, s.ModelKept, s.ModelDropped, s.ModelInvalid, s.ModelUnavailable,
+			s.Raised, s.Lowered, s.SkippedBudget, s.SkippedConfig)
 	}
 }
 

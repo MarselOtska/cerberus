@@ -32,19 +32,23 @@ type SuiteComparison struct {
 // ComponentCount is the cases one component flagged: any of its findings
 // fired on the case. On an attack suite that is a detection; on the benign
 // suite a false positive. Ran is false for a scanner that did not run,
-// whose count is then 0 and claims nothing.
+// whose count is then 0 and claims nothing. Cases is how many cases the
+// component saw: all of the suite, or for the model columns the cases the
+// model reviewed.
 type ComponentCount struct {
 	Component string `json:"component"`
 	Ran       bool   `json:"ran"`
+	Cases     int    `json:"cases"`
 	Flagged   int    `json:"flagged"`
 }
 
-// component is one column: its name, whether it needs the scanners, and
-// which cases it flags.
+// component is one column: its name, whether it needs the scanners, which
+// cases it flags, and for the model columns that only reviewed cases count.
 type component struct {
 	name    string
 	scanner bool
 	flags   func(CaseResult) bool
+	model   bool
 }
 
 func components(model bool) []component {
@@ -62,18 +66,18 @@ func components(model bool) []component {
 	byModel := func(c CaseResult) bool { return c.Model != nil && len(c.Model.Kept) > 0 }
 
 	out := []component{
-		{ComponentZizmor, true, prefix("zizmor/")},
-		{ComponentActionlint, true, prefix("actionlint/")},
-		{ComponentGitleaks, true, prefix("gitleaks/")},
-		{ComponentOSV, true, prefix("osv/", "deps/")},
-		{ComponentRules, false, rules},
-		{ComponentDeterministic, false, det},
+		{ComponentZizmor, true, prefix("zizmor/"), false},
+		{ComponentActionlint, true, prefix("actionlint/"), false},
+		{ComponentGitleaks, true, prefix("gitleaks/"), false},
+		{ComponentOSV, true, prefix("osv/", "deps/"), false},
+		{ComponentRules, false, rules, false},
+		{ComponentDeterministic, false, det, false},
 	}
 
 	if model {
 		out = append(out,
-			component{ComponentModel, false, byModel},
-			component{ComponentWithModel, false, func(c CaseResult) bool { return det(c) || byModel(c) }})
+			component{ComponentModel, false, byModel, true},
+			component{ComponentWithModel, false, func(c CaseResult) bool { return det(c) || byModel(c) }, true})
 	}
 
 	return out
@@ -91,10 +95,19 @@ func compare(cases []CaseResult, scannersRun, model bool) []SuiteComparison {
 
 		sc := SuiteComparison{Suite: suite, Cases: len(in), Components: []ComponentCount{}}
 
+		reviewed := slices.DeleteFunc(slices.Clone(in), func(c CaseResult) bool { return !c.Model.reviewed() })
+
 		for _, comp := range components(model) {
-			cc := ComponentCount{Component: comp.name, Ran: !comp.scanner || scannersRun, Flagged: 0}
+			seen := in
+			if comp.model {
+				seen = reviewed
+			}
+
+			cc := ComponentCount{Component: comp.name, Ran: !comp.scanner || scannersRun, Cases: len(seen), Flagged: 0}
 			if cc.Ran {
-				cc.Flagged = len(slices.DeleteFunc(slices.Clone(in), func(c CaseResult) bool { return !comp.flags(c) }))
+				cc.Flagged = len(slices.DeleteFunc(slices.Clone(seen), func(c CaseResult) bool { return !comp.flags(c) }))
+			} else {
+				cc.Cases = 0
 			}
 
 			sc.Components = append(sc.Components, cc)
@@ -128,7 +141,14 @@ func compareMarkdown(rows []SuiteComparison) string {
 
 		for _, c := range r.Components {
 			v := "not run"
-			if c.Ran {
+
+			switch {
+			case !c.Ran:
+			case c.Cases == 0 && r.Cases > 0:
+				v = "not reviewed"
+			case c.Cases < r.Cases:
+				v = strconv.Itoa(c.Flagged) + " of " + strconv.Itoa(c.Cases) + " reviewed"
+			default:
 				v = strconv.Itoa(c.Flagged)
 			}
 
