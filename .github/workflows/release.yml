@@ -59,6 +59,20 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # The attestation names GITHUB_SHA as its source, so the bytes must come
+      # from that commit. A release-please retry on a later push would tag an
+      # older commit than the one that ran; that fails here instead of
+      # attesting the wrong source.
+      - name: Check the tag is the commit that ran
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          tagged="$(git rev-parse --verify "$TAG^{commit}")"
+          if [ "$tagged" != "$GITHUB_SHA" ]; then
+            echo "$TAG is $tagged, but this run is for $GITHUB_SHA" >&2
+            exit 1
+          fi
+
       - name: Set up Go
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
