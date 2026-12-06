@@ -4,7 +4,7 @@
 import path from 'node:path';
 import type * as PageTree from 'fumadocs-core/page-tree';
 import { listRepoDir, readRepoFile } from './repo-files';
-import { BenchReport, ConfigSchema, RulesCatalogue, type RuleDoc } from './contract';
+import { BenchReport, ConfigSchema, RulesCatalogue, ScanDemo, type RuleDoc } from './contract';
 
 export const repoURL = 'https://github.com/MarselOtska/cerberus';
 
@@ -119,6 +119,10 @@ export function benchReports(): { name: string; report: BenchReport }[] {
   return ['deterministic.json', 'model.json']
     .filter((f) => present.includes(f))
     .map((f) => ({ name: f, report: BenchReport.parse(JSON.parse(read(`bench/results/${f}`))) }));
+}
+
+export function scanDemo(): ScanDemo {
+  return ScanDemo.parse(JSON.parse(read('site/schema/demo.json')));
 }
 
 export function configSchema(): ConfigSchema {
