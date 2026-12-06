@@ -1,0 +1,125 @@
+name: release
+
+# Builds, attests and uploads the binaries for a release (ADR 0016). Only
+# release-please.yml calls it, once release-please has tagged vX.Y.Z and
+# created the GitHub release. It has no release or tag trigger of its own: a
+# release and a tag made with GITHUB_TOKEN start no workflow, and with an App
+# token a second trigger would build the same release twice.
+#
+# Two jobs, so the code that builds (GoReleaser, the Go toolchain, the
+# module graph) never holds a write token:
+# - build runs GoReleaser with --skip=publish and attests the archives and
+#   checksums.txt; it may read contents and mint an OIDC token for Sigstore.
+# - publish uploads those files to the release; it holds contents: write and
+#   runs no code from the repository.
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: The tag release-please created, vX.Y.Z.
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  build:
+    name: build and attest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # the OIDC token Sigstore signs the attestation with
+      attestations: write # store the attestation on the repository
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      # The tag reaches the shell only through the environment, and only in
+      # the form release-please makes.
+      - name: Check the tag
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          if ! printf '%s\n' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "not a release tag: $TAG" >&2
+            exit 1
+          fi
+
+      # The full history, so GoReleaser reads the tag and the commit time
+      # the reproducible build stamps.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false # a release builds from a clean module cache
+
+      - name: Build with GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          distribution: goreleaser
+          version: v2.20.5
+          args: release --clean --skip=publish
+        env:
+          GORELEASER_CURRENT_TAG: ${{ inputs.tag }}
+
+      # The binary must report the tag it was built for.
+      - name: Check the version
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          got="$(dist/cerberus_linux_amd64_v1/cerberus --version)"
+          test "$got" = "cerberus $TAG"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+
+      - name: Keep the release files
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dist
+          path: |
+            dist/*.tar.gz
+            dist/checksums.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: upload to the release
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # upload assets to the release
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Fetch the release files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-dist
+          path: ${{ runner.temp }}/dist
+
+      # No --clobber: an asset already on the release is never replaced.
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+          DIST: ${{ runner.temp }}/dist
+        run: gh release upload "$TAG" "$DIST"/*.tar.gz "$DIST/checksums.txt" --repo "$GITHUB_REPOSITORY"

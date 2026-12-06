@@ -60,3 +60,18 @@ jobs:
           token: ${{ steps.app-token.outputs.token || github.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # A called job gets at most what its caller grants; release.yml splits
+  # these between its build job (id-token, attestations) and its publish job
+  # (contents: write).
+  release:
+    name: build, attest and upload
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write # publish uploads the files to the release
+      id-token: write # build signs the attestation through Sigstore
+      attestations: write # build stores the attestation
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.release-please.outputs.tag_name }}

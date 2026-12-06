@@ -87,5 +87,11 @@ site-check:
 links:
     lychee --offline --no-progress README.md CONTRIBUTING.md SECURITY.md AGENTS.md docs internal/rules/doc
 
+# The release config and a local snapshot build into dist/ (ADR 0016), with
+# GoReleaser from `brew install goreleaser`. Nothing is published.
+release-check:
+    goreleaser check
+    goreleaser release --snapshot --clean
+
 # The same checks CI runs, in the same order.
 check: fmt-check lint test vuln caps workflows secrets
