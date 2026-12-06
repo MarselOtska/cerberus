@@ -1,0 +1,142 @@
+name: site
+
+# The docs site (ADR 0015). It runs when the site, or anything it reads from
+# the repository, changes: the Go side of the contract (internal/schema,
+# internal/rules, internal/config, bench) as much as site/. A change to
+# other Go code does not pay for it.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "internal/schema/**"
+      - "internal/rules/**"
+      - "internal/config/**"
+      - "bench/**"
+      - "README.md"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/site.yml"
+  pull_request:
+    paths:
+      - "site/**"
+      - "docs/**"
+      - "internal/schema/**"
+      - "internal/rules/**"
+      - "internal/config/**"
+      - "bench/**"
+      - "README.md"
+      - "AGENTS.md"
+      - "CONTRIBUTING.md"
+      - "SECURITY.md"
+      - "go.mod"
+      - "go.sum"
+      - ".github/workflows/site.yml"
+
+# No token permissions by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: site-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+  LYCHEE_VERSION: "0.24.2"
+  LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+
+jobs:
+  site:
+    name: site contract, build and links
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The pnpm version is site/package.json's packageManager.
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: site/package.json
+
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+
+      # site/pnpm-workspace.yaml allows no install scripts, and strictDepBuilds
+      # fails the install if a dependency starts to need one.
+      - name: Install
+        working-directory: site
+        run: pnpm install --frozen-lockfile
+
+      # The Go half of the contract: the committed files the site reads are
+      # what Go emits now.
+      - name: Go emits the site files
+        run: go test -count=1 -run '^(TestSiteFiles|TestFor|TestSchemaKeys|TestSchemaExampleParses|TestCatalogue.*)$' ./internal/schema ./internal/config ./internal/rules
+
+      - name: Typecheck
+        working-directory: site
+        run: pnpm typecheck
+
+      - name: Lint
+        working-directory: site
+        run: pnpm lint
+
+      # The site half: Zod parses the real files and matches Go's JSON Schemas.
+      - name: Contract test
+        working-directory: site
+        run: pnpm test
+
+      - name: Build
+        working-directory: site
+        run: pnpm build
+
+      - name: Install lychee
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/lychee.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --proto '=https' \
+            --output "$archive" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/lychee-x86_64-unknown-linux-gnu.tar.gz"
+          echo "${LYCHEE_SHA256}  $archive" | sha256sum --check --strict
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/bin"
+          "$RUNNER_TEMP/bin/lychee" --version
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      # Offline: relative links only, so no outside host can make it flaky.
+      - name: Links in README and docs
+        run: lychee --offline --no-progress README.md CONTRIBUTING.md SECURITY.md AGENTS.md docs internal/rules/doc
+
+      # Every link on every page that points at the site itself.
+      - name: Links on the built site
+        shell: bash
+        run: |
+          (cd site && PORT=3000 pnpm start > "$RUNNER_TEMP/site.log" 2>&1 &)
+          for _ in $(seq 1 30); do
+            curl --fail --silent --output /dev/null http://localhost:3000/llms.txt && break
+            sleep 1
+          done
+          curl --fail --silent --show-error --head http://localhost:3000/docs | tee "$RUNNER_TEMP/headers.txt"
+          grep -qi "^content-security-policy: .*script-src 'self' 'nonce-" "$RUNNER_TEMP/headers.txt"
+          sh site/scripts/check-links.sh http://localhost:3000
