@@ -23,7 +23,8 @@ const (
 )
 
 const detectedByIntro = "\nDetected by: per suite, the cases each component alone flagged (any of its findings fired), from the same run. " +
-	"On an attack suite that is a detection, on benign a false positive. Only the four scanners Cerberus runs are named; a scanner that did not run claims no number.\n"
+	"On an attack suite that is a detection, on benign a false positive. Only the four scanners Cerberus runs are named; a scanner that did not run claims no number, " +
+	"and osv-scanner runs only with an OSV database. cerberus-deps is Cerberus's own deps/ checks of the dependency files, not osv-scanner's.\n"
 
 // ModelNotRun is what the model region holds until a model run writes it.
 const ModelNotRun = "Model run: not yet run in this commit.\n"

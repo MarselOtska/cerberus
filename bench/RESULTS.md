@@ -175,7 +175,8 @@ Detected by: per suite, the cases each component alone flagged (any of its findi
 
 The "Detected by" table counts, from the same run, the cases each component
 alone flagged: a scanner by the rule ID prefix Cerberus gives its findings
-(osv-scanner's include the `deps/` checks of the lockfiles it reads), the
+(osv-scanner's are `osv/`, and it counts only with an OSV database), the
+`deps/` checks Cerberus makes of the dependency files ("cerberus-deps"), the
 Cerberus rules, and all of them together. A component flags a case when any of
 its findings fired on it, so on an attack suite this is wider than "Detected",
 which needs every rule in `expect_rules`; on benign it is a false positive.

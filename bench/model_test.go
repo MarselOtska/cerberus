@@ -192,8 +192,8 @@ func TestRunModel(t *testing.T) {
 		"| agent-config | 1 | 0 | 0 | 1 |",
 		"| benign | 1 | 1 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |",
 		"| benign | readme | pass | pass | ok | model/other | 0 | 2 | advise | raised | - |",
-		"| Suite | Cases | zizmor | actionlint | gitleaks | osv-scanner | cerberus-rules | deterministic | model | deterministic+model |",
-		"| benign | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |",
+		"| Suite | Cases | zizmor | actionlint | gitleaks | osv-scanner | cerberus-deps | cerberus-rules | deterministic | model | deterministic+model |",
+		"| benign | 1 | 0 | 0 | 0 | not run | 0 | 0 | 0 | 1 | 1 |",
 	} {
 		if !strings.Contains(md, line) {
 			t.Errorf("model markdown lacks %q:\n%s", line, md)

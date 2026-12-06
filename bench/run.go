@@ -251,7 +251,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 
 	rep.Suites = tally(rep.Cases)
-	rep.Comparison = compare(rep.Cases, rep.ScannersRun, model != nil)
+	rep.Comparison = compare(rep.Cases, ran, model != nil)
 
 	if model != nil {
 		rep.Model = model.finish(rep.Cases)

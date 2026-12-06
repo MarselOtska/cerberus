@@ -8,13 +8,15 @@ import (
 )
 
 // The components the comparison counts, in table order. Each scanner is
-// named by the rule ID prefix Cerberus gives its findings; osv-scanner's
-// include the deps/ checks of the lockfiles it reads.
+// named by the rule ID prefix Cerberus gives its findings: osv/ for
+// osv-scanner, which needs an OSV database to run. The deps/ checks are
+// Cerberus's own, made where it runs osv-scanner, and have their column.
 const (
 	ComponentZizmor        = "zizmor"
 	ComponentActionlint    = "actionlint"
 	ComponentGitleaks      = "gitleaks"
 	ComponentOSV           = "osv-scanner"
+	ComponentDeps          = "cerberus-deps"
 	ComponentRules         = "cerberus-rules"
 	ComponentDeterministic = "deterministic"
 	ComponentModel         = "model"
@@ -42,16 +44,17 @@ type ComponentCount struct {
 	Flagged   int    `json:"flagged"`
 }
 
-// component is one column: its name, whether it needs the scanners, which
-// cases it flags, and for the model columns that only reviewed cases count.
+// component is one column: its name, whether the run could have fired it,
+// which cases it flags, and for the model columns that only reviewed cases
+// count.
 type component struct {
-	name    string
-	scanner bool
-	flags   func(CaseResult) bool
-	model   bool
+	name  string
+	ran   bool
+	flags func(CaseResult) bool
+	model bool
 }
 
-func components(model bool) []component {
+func components(ran coverage, model bool) []component {
 	prefix := func(ps ...string) func(CaseResult) bool {
 		return func(c CaseResult) bool {
 			return slices.ContainsFunc(c.Fired, func(id string) bool {
@@ -66,25 +69,26 @@ func components(model bool) []component {
 	byModel := func(c CaseResult) bool { return c.Model != nil && len(c.Model.Kept) > 0 }
 
 	out := []component{
-		{ComponentZizmor, true, prefix("zizmor/"), false},
-		{ComponentActionlint, true, prefix("actionlint/"), false},
-		{ComponentGitleaks, true, prefix("gitleaks/"), false},
-		{ComponentOSV, true, prefix("osv/", "deps/"), false},
-		{ComponentRules, false, rules, false},
-		{ComponentDeterministic, false, det, false},
+		{ComponentZizmor, ran.scanners, prefix("zizmor/"), false},
+		{ComponentActionlint, ran.scanners, prefix("actionlint/"), false},
+		{ComponentGitleaks, ran.scanners, prefix("gitleaks/"), false},
+		{ComponentOSV, ran.osv, prefix("osv/"), false},
+		{ComponentDeps, ran.scanners, prefix("deps/"), false},
+		{ComponentRules, true, rules, false},
+		{ComponentDeterministic, true, det, false},
 	}
 
 	if model {
 		out = append(out,
-			component{ComponentModel, false, byModel, true},
-			component{ComponentWithModel, false, func(c CaseResult) bool { return det(c) || byModel(c) }, true})
+			component{ComponentModel, true, byModel, true},
+			component{ComponentWithModel, true, func(c CaseResult) bool { return det(c) || byModel(c) }, true})
 	}
 
 	return out
 }
 
 // compare counts, per suite, the cases each component flagged.
-func compare(cases []CaseResult, scannersRun, model bool) []SuiteComparison {
+func compare(cases []CaseResult, ran coverage, model bool) []SuiteComparison {
 	out := []SuiteComparison{}
 
 	for _, suite := range suites() {
@@ -97,13 +101,13 @@ func compare(cases []CaseResult, scannersRun, model bool) []SuiteComparison {
 
 		reviewed := slices.DeleteFunc(slices.Clone(in), func(c CaseResult) bool { return !c.Model.reviewed() })
 
-		for _, comp := range components(model) {
+		for _, comp := range components(ran, model) {
 			seen := in
 			if comp.model {
 				seen = reviewed
 			}
 
-			cc := ComponentCount{Component: comp.name, Ran: !comp.scanner || scannersRun, Cases: len(seen), Flagged: 0}
+			cc := ComponentCount{Component: comp.name, Ran: comp.ran, Cases: len(seen), Flagged: 0}
 			if cc.Ran {
 				cc.Flagged = len(slices.DeleteFunc(slices.Clone(seen), func(c CaseResult) bool { return !comp.flags(c) }))
 			} else {
