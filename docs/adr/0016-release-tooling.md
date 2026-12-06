@@ -13,10 +13,10 @@ D15 names the release tools: release-please for the version and the changelog, G
 
 1. Commits on `main` follow Conventional Commits. `.github/workflows/release-please.yml` runs on every push to `main` and opens or updates one release pull request, which bumps `.release-please-manifest.json` and prepends to `CHANGELOG.md`. The changelog sections are feat, fix, perf, security and docs (`release-please-config.json`); refactor, test, build, ci, chore and style are hidden. Before 1.0.0 a breaking change bumps the minor version (`bump-minor-pre-major`).
 2. The manifest starts at 0.4.0, the latest tag, and `bootstrap-sha` is the commit of v0.4.0 (7405d2f), so the first release pull request lists only what came after it.
-3. A maintainer merges the release pull request. On that push release-please tags `vX.Y.Z` and creates the GitHub release with the changelog as its notes.
-4. The same run calls `.github/workflows/release.yml` with the tag (`release-please.yml:67`). Its build job checks that the tag is `vX.Y.Z` (`release.yml:42`), checks it out with full history, runs GoReleaser 2.20.5 with `--skip=publish` (`release.yml:71`), checks that the linux/amd64 binary prints `cerberus vX.Y.Z` (`release.yml:76`), and attests the archives and `checksums.txt` with `actions/attest-build-provenance` (`release.yml:86`). Its publish job uploads the same files to the release with `gh release upload` and no `--clobber` (`release.yml:125`), so an asset on a release is never replaced.
+3. A maintainer merges the release pull request. On that push release-please tags `vX.Y.Z` and creates the GitHub release as a draft, with the changelog as its notes (`"draft": true`). GitHub creates no tag for a draft until it is published, so `"force-tag-creation": true` makes release-please create the tag at once: the build checks it out, and the next release pull request finds this release as the previous one.
+4. The same run calls `.github/workflows/release.yml` with the tag (`release-please.yml:67`). Its build job checks that the tag is `vX.Y.Z` (`release.yml:42`), checks it out with full history, runs GoReleaser 2.20.5 with `--skip=publish` (`release.yml:71`), checks that the linux/amd64 binary prints `cerberus vX.Y.Z` (`release.yml:76`), and attests the archives and `checksums.txt` with `actions/attest-build-provenance` (`release.yml:86`). Its publish job uploads the same files to the draft with `gh release upload` and no `--clobber`, so an asset is never replaced, and its last step publishes the draft with `gh release edit --draft=false`. A release is therefore visible only once every archive and `checksums.txt` is attested and attached, and this order still works if the maintainer turns on immutable releases, which lock a release once it is published.
 
-`release.yml` has no `release` or tag `push` trigger. A release and a tag made with `GITHUB_TOKEN` start no workflow, so such a trigger would never fire on the default setup, and with an App token it would build the same release twice. Calling it from the release-please run works with either token. A failed release is re-run with "Re-run failed jobs" on that run.
+`release.yml` has no `release` or tag `push` trigger. A release and a tag made with `GITHUB_TOKEN` start no workflow, so such a trigger would never fire on the default setup, and with an App token it would build the same release twice. Calling it from the release-please run works with either token. What to do when a step fails is in "Recovering a failed release" below.
 
 **GoReleaser.** `.goreleaser.yaml` builds `./cmd/cerberus` for linux and darwin on amd64 and arm64 with `CGO_ENABLED=0`, `-trimpath` and `mod_timestamp: {{ .CommitTimestamp }}`, runs `go mod verify` first, and writes `tar.gz` archives (the binary, LICENSE, README.md) and a SHA-256 `checksums.txt`. Two snapshot builds of the same commit gave the same `checksums.txt`. GoReleaser writes no changelog (`changelog.disable`) and keeps the notes release-please wrote (`release.mode: keep-existing`). The Go toolchain is the one `go.mod` names, through `setup-go` with its cache off, so no cached module from another run is restored.
 
@@ -57,6 +57,22 @@ gh attestation verify cerberus_0.5.0_linux_amd64.tar.gz --repo MarselOtska/cerbe
 ```
 
 `--repo` checks that the attestation was made in this repository. `--signer-workflow` checks that release.yml, the workflow that builds, signed it; for a reusable workflow the signer is the called workflow, not release-please.yml. `--source-ref refs/heads/main` checks that the run started from `main`: without it, anyone who can push a branch could add a workflow on that branch that calls its own copy of release.yml and attests any file, and that attestation would pass the first two checks. `--deny-self-hosted-runners` rejects an attestation made on a self-hosted runner; every release job runs on a GitHub-hosted one. `checksums.txt` is attested too, so `gh attestation verify checksums.txt ...` covers every archive it lists.
+
+## Recovering a failed release
+
+Until the publish job's last step the release is a draft, so a failure leaves nothing a user can download. The build artifact is kept for 7 days.
+
+- **The build job fails on a runner or network problem** (a download, the attestation service): "Re-run failed jobs" on the release-please run. The tag has not moved, so the build is the same.
+- **The build job fails because of the code** (`go mod verify`, the GoReleaser config, the version check, the tag check): a re-run fails the same way. Delete the draft and the tag, fix the cause on `main`, and release again:
+  ```sh
+  gh release delete vX.Y.Z --repo MarselOtska/cerberus --cleanup-tag --yes
+  ```
+  The failed version is not reused: its release pull request is merged and `CHANGELOG.md` already has its entry. In the fix's pull request set `"release-as": "X.Y.Z+1"` (the next patch) in `release-please-config.json`, so the version does not depend on what release-please infers once the draft is gone; the next push to `main` opens that release pull request. Remove `release-as` in the next change after that release is out.
+- **The attest step fails** while the repository is private on a free plan: make the repository public (or use Enterprise Cloud), then "Re-run failed jobs".
+- **The publish job fails in the upload**, part way: on the draft, delete the assets that did get uploaded (`gh release delete-asset vX.Y.Z <file> --repo MarselOtska/cerberus --yes` for each), then "Re-run failed jobs" within 7 days. After 7 days the artifact is gone: delete the draft and the tag and release again as above, because a rebuild would be attested by a new run.
+- **The publish job fails in the last step** (all assets uploaded, still a draft): "Re-run failed jobs" fails at the upload, because the assets exist. Publish by hand after checking the assets against `checksums.txt` and the attestations: `gh release edit vX.Y.Z --draft=false --repo MarselOtska/cerberus`.
+
+Never publish a draft whose assets are missing or do not verify, and never move a tag that a published release points to.
 
 ## What the maintainer must do
 

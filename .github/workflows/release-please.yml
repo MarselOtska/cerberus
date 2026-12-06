@@ -3,7 +3,8 @@ name: release-please
 # Conventional commits on main drive the version and CHANGELOG.md
 # (release-please-config.json, ADR 0016). Each push to main opens or updates
 # the release pull request; merging it tags vX.Y.Z and creates the GitHub
-# release, and the release job below builds and attests the binaries.
+# release as a draft, and the release job below builds, attests and uploads
+# the binaries and then publishes the draft.
 #
 # A pull request or release made with GITHUB_TOKEN starts no other workflow,
 # so the release pull request gets no CI by default: close and reopen it, or

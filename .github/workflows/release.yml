@@ -2,7 +2,8 @@ name: release
 
 # Builds, attests and uploads the binaries for a release (ADR 0016). Only
 # release-please.yml calls it, once release-please has tagged vX.Y.Z and
-# created the GitHub release. It has no release or tag trigger of its own: a
+# created the GitHub release as a draft. The draft is published only after
+# every file is attested and uploaded, so no published release lacks one. It has no release or tag trigger of its own: a
 # release and a tag made with GITHUB_TOKEN start no workflow, and with an App
 # token a second trigger would build the same release twice.
 #
@@ -10,8 +11,9 @@ name: release
 # module graph) never holds a write token:
 # - build runs GoReleaser with --skip=publish and attests the archives and
 #   checksums.txt; it may read contents and mint an OIDC token for Sigstore.
-# - publish uploads those files to the release; it holds contents: write and
-#   runs no code from the repository.
+# - publish uploads those files to the draft release and, as its last step,
+#   publishes it; it holds contents: write and runs no code from the
+#   repository.
 on:
   workflow_call:
     inputs:
@@ -95,7 +97,7 @@ jobs:
             dist/*.tar.gz
             dist/checksums.txt
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7 # long enough to re-run publish after a fix
 
   publish:
     name: upload to the release
@@ -117,9 +119,16 @@ jobs:
           path: ${{ runner.temp }}/dist
 
       # No --clobber: an asset already on the release is never replaced.
-      - name: Upload to the release
+      - name: Upload to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           DIST: ${{ runner.temp }}/dist
         run: gh release upload "$TAG" "$DIST"/*.tar.gz "$DIST/checksums.txt" --repo "$GITHUB_REPOSITORY"
+
+      # The last step: until here the release is a draft nobody else sees.
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: gh release edit "$TAG" --draft=false --repo "$GITHUB_REPOSITORY"
