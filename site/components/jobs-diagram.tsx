@@ -13,7 +13,9 @@ interface Job {
 interface Flow {
   from: number;
   to: number;
-  label: string;
+  // What the job downloads from the other's artifact: a file or, ending in
+  // a slash, a directory (.github/workflows/review.yml).
+  label: string[];
 }
 
 const jobs: Job[] = [
@@ -23,9 +25,9 @@ const jobs: Job[] = [
 ];
 
 const flows: Flow[] = [
-  { from: 0, to: 1, label: 'pack.json' },
-  { from: 1, to: 2, label: 'model.json' },
-  { from: 0, to: 2, label: 'trace.json' },
+  { from: 0, to: 1, label: ['pack.json'] },
+  { from: 1, to: 2, label: ['model.json'] },
+  { from: 0, to: 2, label: ['trace/', 'pack.json'] },
 ];
 
 type Orientation = 'row' | 'column';
@@ -68,7 +70,7 @@ function Diagram({ orientation: o, className }: { orientation: Orientation; clas
       <title id={`${id}-t`}>The three jobs of a Cerberus review</title>
       <desc id={`${id}-d`}>
         {jobs.map((j) => `${j.name} holds ${j.holds} and runs ${j.does}.`).join(' ')}{' '}
-        {flows.map((f) => `${jobs[f.from]?.name} passes ${f.label} to ${jobs[f.to]?.name}.`).join(' ')}
+        {flows.map((f) => `${jobs[f.from]?.name} passes ${f.label.join(' and ')} to ${jobs[f.to]?.name}.`).join(' ')}
       </desc>
       <defs>
         <marker id={`${id}-arrow`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -78,11 +80,15 @@ function Diagram({ orientation: o, className }: { orientation: Orientation; clas
       {flows.map((f, i) => {
         const e = edge(o, f);
         return (
-          <g key={f.label}>
+          <g key={f.label.join()}>
             <path d={e.d} fill="none" strokeWidth={1.5} className="stroke-fd-muted-foreground" markerEnd={`url(#${id}-arrow)`} />
             <circle r={4} className="jobs-particle fill-fd-primary" style={{ offsetPath: `path('${e.d}')`, animationDelay: `${i * 0.8}s` }} />
             <text x={e.lx} y={e.ly} textAnchor={e.anchor} className="fill-fd-foreground font-mono text-[13px]">
-              {f.label}
+              {(o === 'row' ? [f.label.join(', ')] : f.label).map((l, k, all) => (
+                <tspan key={l} x={e.lx} dy={k === 0 ? -(all.length - 1) * 8 : 16}>
+                  {l}
+                </tspan>
+              ))}
             </text>
           </g>
         );
