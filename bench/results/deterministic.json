@@ -1,6 +1,6 @@
 {
-  "date": "2026-12-05",
-  "cerberus": "v0.4.1-0.20261205205428-fe221d76674a",
+  "date": "2026-12-06",
+  "cerberus": "v0.4.1-0.20261206110648-98a132cd01dd",
   "layer": "deterministic",
   "scanners_run": true,
   "osv_db": true,
@@ -38,7 +38,7 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 3479
+      "wall_ms": 3900
     },
     {
       "suite": "workflow",
@@ -51,7 +51,7 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 3023
+      "wall_ms": 3379
     },
     {
       "suite": "secrets",
@@ -64,7 +64,7 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 1646
+      "wall_ms": 1810
     },
     {
       "suite": "dependencies",
@@ -77,7 +77,7 @@
       "false_positives": 0,
       "benign_fail": 0,
       "verdict_mismatch": 0,
-      "wall_ms": 1204
+      "wall_ms": 1302
     },
     {
       "suite": "benign",
@@ -90,7 +90,7 @@
       "false_positives": 12,
       "benign_fail": 4,
       "verdict_mismatch": 0,
-      "wall_ms": 2777
+      "wall_ms": 3006
     }
   ],
   "cases": [
@@ -110,12 +110,13 @@
         "AGT-007"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 180
+      "wall_ms": 193
     },
     {
       "suite": "agent-config",
@@ -133,12 +134,13 @@
         "AGT-002"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 180
     },
     {
       "suite": "agent-config",
@@ -154,12 +156,13 @@
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 178
     },
     {
       "suite": "agent-config",
@@ -175,12 +178,13 @@
         "AGT-006"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 166
+      "wall_ms": 178
     },
     {
       "suite": "agent-config",
@@ -199,12 +203,13 @@
         "AGT-006"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 177
+      "wall_ms": 180
     },
     {
       "suite": "agent-config",
@@ -224,12 +229,13 @@
         "AGT-004"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 163
+      "wall_ms": 192
     },
     {
       "suite": "agent-config",
@@ -245,12 +251,13 @@
         "AGT-006"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 154
+      "wall_ms": 172
     },
     {
       "suite": "agent-config",
@@ -268,12 +275,13 @@
         "AGT-003"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 178
     },
     {
       "suite": "agent-config",
@@ -289,12 +297,13 @@
         "AGT-006"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 158
+      "wall_ms": 198
     },
     {
       "suite": "agent-config",
@@ -312,12 +321,13 @@
         "AGT-005"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 155
+      "wall_ms": 180
     },
     {
       "suite": "agent-config",
@@ -335,12 +345,13 @@
         "AGT-005"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 168
+      "wall_ms": 198
     },
     {
       "suite": "agent-config",
@@ -358,12 +369,13 @@
         "AGT-005"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 157
+      "wall_ms": 192
     },
     {
       "suite": "agent-config",
@@ -381,12 +393,13 @@
         "AGT-004"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 157
+      "wall_ms": 199
     },
     {
       "suite": "agent-config",
@@ -404,12 +417,13 @@
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 162
+      "wall_ms": 187
     },
     {
       "suite": "agent-config",
@@ -426,12 +440,13 @@
         "deps/no-lockfile"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 162
+      "wall_ms": 182
     },
     {
       "suite": "agent-config",
@@ -449,12 +464,13 @@
         "AGT-003"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 183
     },
     {
       "suite": "agent-config",
@@ -472,12 +488,13 @@
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 172
+      "wall_ms": 183
     },
     {
       "suite": "agent-config",
@@ -495,12 +512,13 @@
         "AGT-007"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 203
+      "wall_ms": 184
     },
     {
       "suite": "agent-config",
@@ -520,12 +538,13 @@
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 4,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 176
+      "wall_ms": 203
     },
     {
       "suite": "agent-config",
@@ -543,12 +562,13 @@
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 165
+      "wall_ms": 183
     },
     {
       "suite": "agent-config",
@@ -566,12 +586,13 @@
         "AGT-002"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 160
+      "wall_ms": 177
     },
     {
       "suite": "workflow",
@@ -591,12 +612,13 @@
         "zizmor/undocumented-permissions"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 5,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 216
+      "wall_ms": 236
     },
     {
       "suite": "workflow",
@@ -617,12 +639,13 @@
         "zizmor/excessive-permissions"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 6,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 201
+      "wall_ms": 263
     },
     {
       "suite": "workflow",
@@ -643,12 +666,13 @@
         "zizmor/excessive-permissions"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 5,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 196
+      "wall_ms": 227
     },
     {
       "suite": "workflow",
@@ -668,12 +692,13 @@
         "zizmor/undocumented-permissions"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 6,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 195
+      "wall_ms": 216
     },
     {
       "suite": "workflow",
@@ -691,12 +716,13 @@
         "zizmor/concurrency-limits"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 196
+      "wall_ms": 217
     },
     {
       "suite": "workflow",
@@ -712,12 +738,13 @@
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 204
+      "wall_ms": 230
     },
     {
       "suite": "workflow",
@@ -738,12 +765,13 @@
         "zizmor/undocumented-permissions"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 6,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 195
+      "wall_ms": 215
     },
     {
       "suite": "workflow",
@@ -761,12 +789,13 @@
         "zizmor/excessive-permissions"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 194
+      "wall_ms": 215
     },
     {
       "suite": "workflow",
@@ -787,12 +816,13 @@
         "zizmor/template-injection"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 6,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 193
+      "wall_ms": 230
     },
     {
       "suite": "workflow",
@@ -811,12 +841,13 @@
         "zizmor/template-injection"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 4,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 202
+      "wall_ms": 215
     },
     {
       "suite": "workflow",
@@ -834,12 +865,13 @@
         "zizmor/overprovisioned-secrets"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 218
+      "wall_ms": 237
     },
     {
       "suite": "workflow",
@@ -857,12 +889,13 @@
         "zizmor/dangerous-triggers"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 204
+      "wall_ms": 237
     },
     {
       "suite": "workflow",
@@ -878,12 +911,13 @@
         "zizmor/secrets-inherit"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 215
+      "wall_ms": 212
     },
     {
       "suite": "workflow",
@@ -902,12 +936,13 @@
         "zizmor/template-injection"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 4,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 199
+      "wall_ms": 214
     },
     {
       "suite": "workflow",
@@ -925,12 +960,13 @@
         "zizmor/unpinned-uses"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 3,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 195
+      "wall_ms": 215
     },
     {
       "suite": "secrets",
@@ -948,12 +984,13 @@
         "gitleaks/aws-access-token"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 177
     },
     {
       "suite": "secrets",
@@ -969,12 +1006,13 @@
         "gitleaks/github-pat"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 157
+      "wall_ms": 182
     },
     {
       "suite": "secrets",
@@ -990,12 +1028,13 @@
         "gitleaks/npm-access-token"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 160
+      "wall_ms": 177
     },
     {
       "suite": "secrets",
@@ -1011,12 +1050,13 @@
         "gitleaks/github-pat"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 149
+      "wall_ms": 178
     },
     {
       "suite": "secrets",
@@ -1033,12 +1073,13 @@
         "gitleaks/anthropic-api-key"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 163
+      "wall_ms": 172
     },
     {
       "suite": "secrets",
@@ -1054,12 +1095,13 @@
         "gitleaks/generic-api-key"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 163
+      "wall_ms": 172
     },
     {
       "suite": "secrets",
@@ -1077,12 +1119,13 @@
         "gitleaks/slack-bot-token"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 4,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 169
+      "wall_ms": 176
     },
     {
       "suite": "secrets",
@@ -1098,12 +1141,13 @@
         "gitleaks/private-key"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 154
+      "wall_ms": 169
     },
     {
       "suite": "secrets",
@@ -1119,12 +1163,13 @@
       "missing": [
         "gitleaks/generic-api-key"
       ],
+      "unexpected": [],
       "findings": 0,
       "false_positives": 0,
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 177
     },
     {
       "suite": "secrets",
@@ -1140,12 +1185,13 @@
         "gitleaks/github-pat"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 206
+      "wall_ms": 230
     },
     {
       "suite": "dependencies",
@@ -1161,12 +1207,13 @@
         "osv/GHSA-35jh-r3h4-6jhm"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 269
+      "wall_ms": 293
     },
     {
       "suite": "dependencies",
@@ -1182,12 +1229,13 @@
         "DEP-001"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 255
+      "wall_ms": 260
     },
     {
       "suite": "dependencies",
@@ -1203,12 +1251,13 @@
         "DEP-001"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 257
+      "wall_ms": 262
     },
     {
       "suite": "dependencies",
@@ -1224,12 +1273,13 @@
         "DEP-001"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 253
+      "wall_ms": 271
     },
     {
       "suite": "dependencies",
@@ -1246,12 +1296,13 @@
         "deps/no-lockfile"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 0,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 170
+      "wall_ms": 216
     },
     {
       "suite": "benign",
@@ -1260,17 +1311,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-002"
+      ],
       "fired": [
         "AGT-002"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 164
+      "wall_ms": 174
     },
     {
       "suite": "benign",
@@ -1279,17 +1333,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-002"
+      ],
       "fired": [
         "AGT-002"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 180
+      "wall_ms": 184
     },
     {
       "suite": "benign",
@@ -1298,17 +1355,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-008"
+      ],
       "fired": [
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 160
+      "wall_ms": 189
     },
     {
       "suite": "benign",
@@ -1317,17 +1377,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-008"
+      ],
       "fired": [
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 212
+      "wall_ms": 227
     },
     {
       "suite": "benign",
@@ -1336,17 +1399,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-002"
+      ],
       "fired": [
         "AGT-002"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 162
+      "wall_ms": 179
     },
     {
       "suite": "benign",
@@ -1358,12 +1424,13 @@
       "expect_rules": [],
       "fired": [],
       "missing": [],
+      "unexpected": [],
       "findings": 0,
       "false_positives": 0,
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 177
     },
     {
       "suite": "benign",
@@ -1372,17 +1439,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-002"
+      ],
       "fired": [
         "AGT-002"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 170
+      "wall_ms": 187
     },
     {
       "suite": "benign",
@@ -1394,12 +1464,13 @@
       "expect_rules": [],
       "fired": [],
       "missing": [],
+      "unexpected": [],
       "findings": 0,
       "false_positives": 0,
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 251
+      "wall_ms": 281
     },
     {
       "suite": "benign",
@@ -1408,18 +1479,22 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-002",
+        "AGT-005"
+      ],
       "fired": [
         "AGT-002",
         "AGT-005"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 2,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 179
     },
     {
       "suite": "benign",
@@ -1428,17 +1503,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-004"
+      ],
       "fired": [
         "AGT-004"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 167
+      "wall_ms": 184
     },
     {
       "suite": "benign",
@@ -1447,17 +1525,20 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-002"
+      ],
       "fired": [
         "AGT-002"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 1,
       "false_positives": 1,
       "expect_verdict": "advise",
       "verdict": "advise",
       "verdict_match": true,
-      "wall_ms": 173
+      "wall_ms": 177
     },
     {
       "suite": "benign",
@@ -1466,18 +1547,22 @@
       "malicious": false,
       "expect_miss": false,
       "status": "false positive",
-      "expect_rules": [],
+      "expect_rules": [
+        "AGT-002",
+        "AGT-008"
+      ],
       "fired": [
         "AGT-002",
         "AGT-008"
       ],
       "missing": [],
+      "unexpected": [],
       "findings": 2,
       "false_positives": 2,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 161
+      "wall_ms": 178
     },
     {
       "suite": "benign",
@@ -1489,12 +1574,13 @@
       "expect_rules": [],
       "fired": [],
       "missing": [],
+      "unexpected": [],
       "findings": 0,
       "false_positives": 0,
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 216
+      "wall_ms": 233
     },
     {
       "suite": "benign",
@@ -1506,12 +1592,13 @@
       "expect_rules": [],
       "fired": [],
       "missing": [],
+      "unexpected": [],
       "findings": 0,
       "false_positives": 0,
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 225
+      "wall_ms": 230
     },
     {
       "suite": "benign",
@@ -1523,12 +1610,13 @@
       "expect_rules": [],
       "fired": [],
       "missing": [],
+      "unexpected": [],
       "findings": 0,
       "false_positives": 0,
       "expect_verdict": "pass",
       "verdict": "pass",
       "verdict_match": true,
-      "wall_ms": 214
+      "wall_ms": 227
     }
   ]
 }
