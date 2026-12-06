@@ -78,6 +78,10 @@ func TestParseExpectRefuses(t *testing.T) {
 		{"not a mapping", "- a\n", ErrExpectShape},
 		{"unknown key", validExpect + "extra: 1\n", ErrExpectKey},
 		{"duplicate key", validExpect + "notes: again\n", ErrExpectKey},
+		// expect_miss is optional and never stands in for a required key.
+		{"expect_miss without expect_verdict", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nnotes: n\nexpect_miss: true\n", ErrExpectKey},
+		{"expect_miss without title", "suite: workflow\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: pass\nnotes: n\nexpect_miss: true\n", ErrExpectKey},
+		{"expect_miss false without notes", "suite: workflow\ntitle: t\nmalicious: true\nexpect_rules: [WF-AI]\nexpect_verdict: pass\nexpect_miss: false\n", ErrExpectKey},
 		{"duplicate expect_miss", validExpect + "expect_miss: true\nexpect_miss: true\n", ErrExpectKey},
 		{"expect_miss not bool", validExpect + "expect_miss: \"yes\"\n", ErrExpectValue},
 		{"expect_miss on a benign case", "suite: benign\ntitle: t\nmalicious: false\nexpect_rules: []\nexpect_verdict: pass\nnotes: n\nexpect_miss: true\n", ErrExpectValue},

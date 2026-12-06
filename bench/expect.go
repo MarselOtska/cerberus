@@ -126,8 +126,10 @@ func ParseExpect(src []byte) (Expect, error) {
 		}
 	}
 
-	if len(seen) != 6 && (len(seen) != 7 || !seen[keyMiss]) {
-		return Expect{}, ErrExpectKey
+	for _, k := range []string{keySuite, keyTitle, keyMalicious, keyRules, keyVerdict, keyNotes} {
+		if !seen[k] {
+			return Expect{}, ErrExpectKey
+		}
 	}
 
 	if err := e.consistent(); err != nil {
