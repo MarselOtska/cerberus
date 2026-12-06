@@ -220,7 +220,7 @@ A change to the model's system prompt must come with a new `bench/RESULTS.md` an
 
 ## Docs
 
-The docs site in `site/` renders the getting started guide, every `.cerberus.yaml` key, one page per rule, the bench results, the threat model and the ADRs, all read from this repository (ADR 0015). It also serves `/llms.txt` and each page as markdown. It is not deployed yet; to run it locally you need Node 24 and pnpm:
+The docs site in `site/` renders a landing page (the three jobs, every rule, a real scan of a poisoned AGENTS.md, the bench numbers and a paste checklist), the getting started guide, every `.cerberus.yaml` key, one page per rule, the bench results, the threat model and the ADRs, all read from this repository (ADR 0015). It also serves `/llms.txt` and each page as markdown. It is not deployed yet; to run it locally you need Node 24 and pnpm:
 
 ```sh
 just site          # http://localhost:3000
