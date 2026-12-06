@@ -13,3 +13,11 @@ useDefault = true
 description = "Local graphify cache, never committed"
 targetRules = ["generic-api-key"]
 paths = ['''(^|/)graphify-out/''']
+
+# The docs site's build output and installed packages, ignored in
+# site/.gitignore. next build writes random preview and encryption keys to
+# site/.next/ that match generic-api-key; they are never committed.
+[[allowlists]]
+description = "Docs site build output and dependencies, never committed"
+targetRules = ["generic-api-key"]
+paths = ['''(^|/)site/(\.next|node_modules)/''']

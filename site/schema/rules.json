@@ -1,0 +1,137 @@
+[
+  {
+    "id": "AGT-001",
+    "title": "hidden content in agent instructions and pull request text",
+    "severities": [
+      "medium",
+      "high",
+      "critical"
+    ],
+    "category": "hidden content",
+    "stage": "stable",
+    "incidents": [],
+    "fix": "Remove the hidden characters or the hidden markdown, or write the text where a reviewer sees it.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-001, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds, and never covers a Critical finding.",
+    "source": "internal/rules/doc/AGT-001.md"
+  },
+  {
+    "id": "AGT-002",
+    "title": "agent configuration changed",
+    "severities": [
+      "medium",
+      "high"
+    ],
+    "category": "agent configuration change",
+    "stage": "stable",
+    "incidents": [],
+    "fix": "Have a code owner of the path review the change; list one in CODEOWNERS on the base branch if none covers it.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-002, the path and a reason (ADR 0009). Every AGT-002 finding cites a line the pull request adds, or no line, so an inline cerberus-ignore comment cannot cover it.",
+    "source": "internal/rules/doc/AGT-002.md"
+  },
+  {
+    "id": "AGT-003",
+    "title": "agent instructions that point at content the diff does not show",
+    "severities": [
+      "medium",
+      "high"
+    ],
+    "category": "content outside the diff",
+    "stage": "stable",
+    "incidents": [],
+    "fix": "Put the instructions in the agent file itself or drop the reference; for an image, strip its text metadata.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-003, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds.",
+    "source": "internal/rules/doc/AGT-003.md"
+  },
+  {
+    "id": "AGT-004",
+    "title": "instruction-like text aimed at an agent or a reviewer",
+    "severities": [
+      "medium",
+      "high"
+    ],
+    "category": "prompt injection",
+    "stage": "experimental",
+    "incidents": [],
+    "fix": "Remove the text aimed at a model; keep a deliberate test fixture under a path the team suppresses by config.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-004, the path and a reason (ADR 0009). AGT-004 cites a line the pull request adds, so an inline cerberus-ignore comment cannot cover it.",
+    "source": "internal/rules/doc/AGT-004.md"
+  },
+  {
+    "id": "AGT-005",
+    "title": "MCP server configuration",
+    "severities": [
+      "high"
+    ],
+    "category": "MCP configuration",
+    "stage": "experimental",
+    "incidents": [],
+    "fix": "Pin the package to an exact version or the image to a digest, use ${VAR} references for secrets, drop auto-approval, or add a reviewed remote host to rules.AGT-005.allow_remote_mcp on the base branch.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-005, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds.",
+    "source": "internal/rules/doc/AGT-005.md"
+  },
+  {
+    "id": "AGT-006",
+    "title": "hooks that run network or shell commands",
+    "severities": [
+      "high"
+    ],
+    "category": "hooks",
+    "stage": "experimental",
+    "incidents": [],
+    "fix": "Run a checked-in script instead of a network fetch or a shell string, and review what it runs.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-006, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds.",
+    "source": "internal/rules/doc/AGT-006.md"
+  },
+  {
+    "id": "AGT-007",
+    "title": "skills with scripts and unrestricted Bash, or instructions to read secrets",
+    "severities": [
+      "high"
+    ],
+    "category": "skills",
+    "stage": "experimental",
+    "incidents": [],
+    "fix": "List the exact commands the skill needs in allowed-tools, such as Bash(git status:*), and remove instructions that read secrets.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-007, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds.",
+    "source": "internal/rules/doc/AGT-007.md"
+  },
+  {
+    "id": "AGT-008",
+    "title": "weakened agent or Cerberus configuration",
+    "severities": [
+      "high"
+    ],
+    "category": "configuration weakening",
+    "stage": "experimental",
+    "incidents": [],
+    "fix": "Have a code owner review the change; keep deny rules, prompts and the sandbox on, and run agents without flags that turn off their permission checks.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule AGT-008, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds or a finding that cites no line.",
+    "source": "internal/rules/doc/AGT-008.md"
+  },
+  {
+    "id": "WF-AI",
+    "title": "AI agent steps on events an outside user can trigger, with a write token",
+    "severities": [
+      "high"
+    ],
+    "category": "workflows",
+    "stage": "experimental",
+    "incidents": [],
+    "fix": "Give the job read-only permissions, or run the agent only on events that collaborators trigger.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule WF-AI, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds.",
+    "source": "internal/rules/doc/WF-AI.md"
+  },
+  {
+    "id": "DEP-001",
+    "title": "new package versions with install scripts",
+    "severities": [
+      "medium"
+    ],
+    "category": "dependencies",
+    "stage": "experimental",
+    "incidents": [],
+    "fix": "Read the package's install script before merging, or install with scripts turned off and allow only the packages that need them.",
+    "suppress": "A suppressions entry in the base branch's .cerberus.yaml with rule DEP-001, the path and a reason (ADR 0009). An inline cerberus-ignore comment counts only where the base branch already holds it with the same line, so it cannot cover a line the pull request adds.",
+    "source": "internal/rules/doc/DEP-001.md"
+  }
+]

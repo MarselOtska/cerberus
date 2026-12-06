@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "site/schema/rules.json: one entry per rule, from internal/rules/doc/\u003cid\u003e.md.",
+  "items": {
+    "additionalProperties": false,
+    "properties": {
+      "category": {
+        "type": "string"
+      },
+      "fix": {
+        "type": "string"
+      },
+      "id": {
+        "type": "string"
+      },
+      "incidents": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "severities": {
+        "items": {
+          "type": "string"
+        },
+        "type": [
+          "array",
+          "null"
+        ]
+      },
+      "source": {
+        "type": "string"
+      },
+      "stage": {
+        "type": "string"
+      },
+      "suppress": {
+        "type": "string"
+      },
+      "title": {
+        "type": "string"
+      }
+    },
+    "required": [
+      "id",
+      "title",
+      "severities",
+      "category",
+      "stage",
+      "incidents",
+      "fix",
+      "suppress",
+      "source"
+    ],
+    "type": "object"
+  },
+  "title": "Cerberus rules catalogue",
+  "type": "array"
+}

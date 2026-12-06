@@ -61,5 +61,31 @@ bench osv_db="":
 bench-model osv_db *args:
     go run ./cmd/cerberus bench --osv-db {{osv_db}} --model --json bench/results/model.json --md bench/RESULTS.md {{args}}
 
+# Rewrite the files the docs site reads from Go (ADR 0015): the rules
+# catalogue, the rules and bench JSON Schemas and site/public/schema/cerberus.json.
+# go test fails while a committed copy is stale.
+schema:
+    go test ./internal/schema -run '^TestSiteFiles$' -count=1 -update
+
+# The docs site (site/, ADR 0015) on http://localhost:3000. Needs Node 24 and
+# pnpm; `just check` does not, and the site recipes are separate from it.
+site:
+    cd site && pnpm install --frozen-lockfile && NEXT_TELEMETRY_DISABLED=1 pnpm dev
+
+# What the site job in CI runs: typecheck, lint, the Go-to-site contract
+# test and the build.
+site-check:
+    cd site && pnpm install --frozen-lockfile
+    cd site && pnpm typecheck
+    cd site && pnpm lint
+    cd site && pnpm test
+    cd site && NEXT_TELEMETRY_DISABLED=1 pnpm build
+
+# Links in README.md, docs/ and the rule pages, offline: relative links only.
+# CI also checks every link on the built site against a running server
+# (site/scripts/check-links.sh).
+links:
+    lychee --offline --no-progress README.md CONTRIBUTING.md SECURITY.md AGENTS.md docs internal/rules/doc
+
 # The same checks CI runs, in the same order.
 check: fmt-check lint test vuln caps workflows secrets

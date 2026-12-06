@@ -18,7 +18,7 @@ Verification is cite-or-drop: every model finding must quote text that exists ve
 
 ### Pull requests from forks
 
-A fork's pull request gets no model step: GitHub gives its run no secrets, so it is reviewed by the deterministic rules and the scanners only, and the report says so. Its run also gets a read-only token, so it cannot post. Its comments and its check run are posted afterwards by the base repository's own `workflow_run` poster, `.github/workflows/cerberus-fork.yml`. That workflow runs from the default branch, builds Cerberus from the default branch, never checks out the fork's code, and posts only a trace that was made for the pull request's current head commit. Because the fork could edit the workflow of its own run, a fork's passing result shows as a neutral check, not a green one; a failing result still fails. A required-workflow ruleset closes this; the install guide will document it (S18).
+A fork's pull request gets no model step: GitHub gives its run no secrets, so it is reviewed by the deterministic rules and the scanners only, and the report says so. Its run also gets a read-only token, so it cannot post. Its comments and its check run are posted afterwards by the base repository's own `workflow_run` poster, `.github/workflows/cerberus-fork.yml`. That workflow runs from the default branch, builds Cerberus from the default branch, never checks out the fork's code, and posts only a trace that was made for the pull request's current head commit. Because the fork could edit the workflow of its own run, a fork's passing result shows as a neutral check, not a green one; a failing result still fails. A required-workflow ruleset closes this; see [getting started](site/content/getting-started.md#pull-requests-from-forks).
 
 On a private repository, a fork's pull request needs these settings under Settings, Actions, General, "Fork pull request workflows":
 
@@ -199,7 +199,20 @@ It exits 1 when an attack is missed, when a case needs a scanner that is not ins
 
 ```sh
 just bench-model DIR --provider openai --base-url https://openrouter.ai/api/v1 --model-name qwen/qwen3-max
-``` A change to the model's system prompt must come with a new `bench/RESULTS.md` and `bench/results/*.json`, and CI fails a pull request that has one without the others (D11, `just d11`). The case format is in [ADR 0013](docs/adr/0013-cerberusbench.md).
+```
+
+A change to the model's system prompt must come with a new `bench/RESULTS.md` and `bench/results/*.json`, and CI fails a pull request that has one without the others (D11, `just d11`). The case format is in [ADR 0013](docs/adr/0013-cerberusbench.md).
+
+## Docs
+
+The docs site in `site/` renders the getting started guide, every `.cerberus.yaml` key, one page per rule, the bench results, the threat model and the ADRs, all read from this repository (ADR 0015). It also serves `/llms.txt` and each page as markdown. It is not deployed yet; to run it locally you need Node 24 and pnpm:
+
+```sh
+just site          # http://localhost:3000
+just site-check    # typecheck, lint, the contract test and the build, as CI runs them
+```
+
+The `.cerberus.yaml` JSON Schema for editors is [site/public/schema/cerberus.json](site/public/schema/cerberus.json).
 
 ## Development
 
