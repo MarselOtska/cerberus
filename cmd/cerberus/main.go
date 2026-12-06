@@ -223,14 +223,18 @@ func benchModel(provider, baseURL, modelName string, budget int, stderr io.Write
 		return nil, exitUsage
 	}
 
-	if endpoint.Provider == pack.ProviderOpenAI {
-		_, err = config.OpenAIEnv(endpoint.BaseURL)
-	} else {
-		_, err = config.AnthropicEnv()
-	}
-
+	key, err := modelKey(endpoint.Provider, endpoint.BaseURL)
 	if err != nil {
 		_, _ = fmt.Fprintln(stderr, "cerberus:", errBenchKey)
+
+		return nil, exitError
+	}
+
+	// The bench scans the cases in this process, which now holds the key
+	// (ADR 0014): the key is kept in the closure below and taken out of the
+	// environment, so git and the scanners never inherit it.
+	if err := config.UnsetModelKeys(); err != nil {
+		_, _ = fmt.Fprintln(stderr, "cerberus: bench:", err)
 
 		return nil, exitError
 	}
@@ -239,7 +243,7 @@ func benchModel(provider, baseURL, modelName string, budget int, stderr io.Write
 	log := slog.New(requests.Wrap(slog.NewTextHandler(stderr, nil)))
 
 	return &bench.ModelOptions{
-		Provider: func(t app.Target) (reason.Provider, error) { return newProvider(t, log) },
+		Provider: func(t app.Target) (reason.Provider, error) { return providerWithKey(t, key, log) },
 		Endpoint: endpoint, Model: modelName, TokenBudget: budget, Requests: requests,
 	}, exitOK
 }
@@ -381,13 +385,38 @@ func reasonCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int
 // Messages API; an OpenAI-compatible server gets OPENAI_API_KEY, which may be
 // unset only for a server on this machine.
 func newProvider(t app.Target, log *slog.Logger) (reason.Provider, error) {
-	if t.Provider == pack.ProviderOpenAI {
-		env, err := config.OpenAIEnv(t.BaseURL)
+	key, err := modelKey(t.Provider, t.BaseURL)
+	if err != nil {
+		return nil, err
+	}
+
+	return providerWithKey(t, key, log)
+}
+
+// modelKey reads the key of the provider the run allows, and only that key.
+func modelKey(provider, baseURL string) (string, error) {
+	if provider == pack.ProviderOpenAI {
+		env, err := config.OpenAIEnv(baseURL)
 		if err != nil {
-			return nil, fmt.Errorf("%w", err)
+			return "", fmt.Errorf("%w", err)
 		}
 
-		o, err := reason.NewOpenAI(t.BaseURL, env.Key(), t.Model, log)
+		return env.Key(), nil
+	}
+
+	env, err := config.AnthropicEnv()
+	if err != nil {
+		return "", fmt.Errorf("%w", err)
+	}
+
+	return env.Key(), nil
+}
+
+// providerWithKey makes the client of the run's endpoint with a key
+// already read.
+func providerWithKey(t app.Target, key string, log *slog.Logger) (reason.Provider, error) {
+	if t.Provider == pack.ProviderOpenAI {
+		o, err := reason.NewOpenAI(t.BaseURL, key, t.Model, log)
 		if err != nil {
 			return nil, fmt.Errorf("%w", err)
 		}
@@ -395,12 +424,7 @@ func newProvider(t app.Target, log *slog.Logger) (reason.Provider, error) {
 		return o, nil
 	}
 
-	env, err := config.AnthropicEnv()
-	if err != nil {
-		return nil, fmt.Errorf("%w", err)
-	}
-
-	return reason.NewAnthropic(env.Key(), t.Model, log), nil
+	return reason.NewAnthropic(key, t.Model, log), nil
 }
 
 func replay(ctx context.Context, args []string, stdout, stderr io.Writer) int {
