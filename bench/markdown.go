@@ -22,6 +22,9 @@ const (
 	markModelEnd   = "<!-- bench:model:end -->"
 )
 
+const detectedByIntro = "\nDetected by: per suite, the cases each component alone flagged (any of its findings fired), from the same run. " +
+	"On an attack suite that is a detection, on benign a false positive. Only the four scanners Cerberus runs are named; a scanner that did not run claims no number.\n"
+
 // ModelNotRun is what the model region holds until a model run writes it.
 const ModelNotRun = "Model run: not yet run in this commit.\n"
 
@@ -65,6 +68,8 @@ func Markdown(r Report) string {
 	writeScanners(&b, r)
 	writeSuites(&b, r)
 	writeGate(&b, r.Gate())
+	b.WriteString(detectedByIntro)
+	b.WriteString(compareMarkdown(r.Comparison))
 
 	b.WriteString("\n| Suite | Case | Title | Status | Expected | Fired | Verdict (expected) |\n")
 	b.WriteString("|---|---|---|---|---|---|---|\n")
@@ -100,6 +105,8 @@ func ModelMarkdown(r Report) string {
 	b.WriteString("\nSame-repository pull requests (deterministic and model):\n\n")
 	writeSplit(&b, m.SameRepo, true)
 	writeGate(&b, r.Gate())
+	b.WriteString(detectedByIntro)
+	b.WriteString(compareMarkdown(r.Comparison))
 
 	b.WriteString("\n| Suite | Case | Deterministic | Fork | Model status | Kept | Dropped | Invalid | Model verdict | Change | expect_model missing |\n")
 	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")

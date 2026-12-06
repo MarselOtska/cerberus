@@ -66,6 +66,8 @@ type Report struct {
 	Scanners []ScannerVersion `json:"scanners"`
 	Suites   []SuiteResult    `json:"suites"`
 	Cases    []CaseResult     `json:"cases"`
+	// Comparison is, per suite, the cases each component alone flagged.
+	Comparison []SuiteComparison `json:"comparison"`
 	// Model is the model layer's summary, on a model run only.
 	Model *ModelSummary `json:"model,omitempty"`
 }
@@ -179,6 +181,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	rep := Report{
 		Date: opt.Date, Cerberus: app.Version(), Layer: LayerDeterministic,
 		ScannersRun: false, OSVDB: false, Scanners: []ScannerVersion{}, Suites: []SuiteResult{}, Cases: []CaseResult{},
+		Comparison: []SuiteComparison{}, Model: nil,
 	}
 
 	model, err := startModel(opt)
@@ -230,6 +233,7 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 
 	rep.Suites = tally(rep.Cases)
+	rep.Comparison = compare(rep.Cases, rep.ScannersRun, model != nil)
 
 	if model != nil {
 		rep.Model = model.finish(rep.Cases)
