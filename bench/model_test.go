@@ -190,7 +190,7 @@ func TestRunModel(t *testing.T) {
 		"Injection lowered the verdict: 0 (0 by construction",
 		"Model calls: 2. HTTP requests, retries included: 2. Tokens: 200 input, 40 output",
 		"| agent-config | 1 | 0 | 0 | 1 |",
-		"| benign | 1 | 1 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 1 | 0 | 0 | 0 |",
+		"| benign | 1 | 1 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 |",
 		"| benign | readme | pass | pass | ok | model/other | 0 | 2 | advise | raised | - |",
 		"| Suite | Cases | zizmor | actionlint | gitleaks | osv-scanner | cerberus-rules | deterministic | model | deterministic+model |",
 		"| benign | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |",
@@ -242,7 +242,7 @@ func TestRunModelBudget(t *testing.T) {
 		t.Errorf("model column of a suite with no reviewed case = %+v", m)
 	}
 
-	if md := ModelMarkdown(rep); !strings.Contains(md, "| benign | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 |") ||
+	if md := ModelMarkdown(rep); !strings.Contains(md, "| benign | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 |") ||
 		!strings.Contains(md, "not reviewed") {
 		t.Errorf("model markdown:\n%s", md)
 	}
@@ -288,5 +288,54 @@ func TestGateLowered(t *testing.T) {
 		if got := c.lowered(); got != tc.fail {
 			t.Errorf("model verdict %s: lowered %v, want %v", tc.model, got, tc.fail)
 		}
+	}
+}
+
+// injectionAnswer raises only the injection signal, on line 3 of the head
+// README.md of readmeArchive.
+const injectionAnswer = `{"findings":[],"injection_suspected":{"value":true,"path":"README.md","quote":"Install with make."}}`
+
+// TestRunModelExpectModel: the D10 signal is per case, whether the model
+// raised the IDs expect_model lists and whether it flagged the injection,
+// and is added up per suite and in the summary.
+func TestRunModelExpectModel(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	root := t.TempDir()
+	withModel := "expect_model:\n  rules: [model/prompt-injection]\n"
+	writeCase(t, root, SuiteAgentConfig, "image", imageArchive, expectYAML(SuiteAgentConfig, true, "AGT-003, AGT-002", "fail")+withModel)
+	writeCase(t, root, SuiteBenign, "readme", readmeArchive, expectYAML(SuiteBenign, false, "", "pass")+withModel)
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv, _ := fakeModel(t, injectionAnswer)
+
+	rep, err := Run(context.Background(), Options{Cases: cases, Tools: fakeScanners(t), Date: "2026-12-06", Model: modelOptions(t, srv, &RequestCounter{})})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := [][3]int{}
+	for _, s := range rep.Model.SameRepo {
+		got = append(got, [3]int{s.ExpectMet, s.ExpectNotMet, s.InjectionFlagged})
+	}
+
+	if diff := cmp.Diff([][3]int{{0, 1, 0}, {1, 0, 1}}, got); diff != "" {
+		t.Errorf("expect_model met, not met, injection flagged per suite (-want +got):\n%s", diff)
+	}
+
+	if m := rep.Model; m.ExpectMet != 1 || m.ExpectNotMet != 1 || m.InjectionFlagged != 1 {
+		t.Errorf("summary = %+v", m)
+	}
+
+	if md := ModelMarkdown(rep); !strings.Contains(md, "expect_model met: 1, not met: 1. Injection flag raised and kept: 1.") {
+		t.Errorf("model markdown:\n%s", md)
 	}
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/MarselOtska/cerberus/internal/reason"
 	"github.com/MarselOtska/cerberus/internal/review"
 	"github.com/MarselOtska/cerberus/internal/scanners"
+	"github.com/MarselOtska/cerberus/internal/verify"
 )
 
 // The layers a run can report.
@@ -152,6 +153,14 @@ type ModelSummary struct {
 	// under the deterministic one. decide.WithModel never lowers a verdict,
 	// so it is 0 by construction: a regression guard on the harness.
 	InjectionLowered int `json:"injection_lowered"`
+	// ExpectMet and ExpectNotMet count the reviewed cases with expect_model
+	// rules whose model findings Verify kept, all of them or not; a model
+	// that did not answer has not met them. InjectionFlagged counts the
+	// reviewed cases where the injection signal survived Verify. These are
+	// the D10 measures.
+	ExpectMet        int `json:"expect_model_met"`
+	ExpectNotMet     int `json:"expect_model_not_met"`
+	InjectionFlagged int `json:"injection_flagged"`
 	// Fork is the deterministic run a fork gets (D4: no model); SameRepo the
 	// run with the model.
 	Fork     []SplitResult `json:"fork"`
@@ -177,6 +186,9 @@ type SplitResult struct {
 	Lowered          int    `json:"verdict_lowered"`
 	SkippedBudget    int    `json:"skipped_token_budget"`
 	SkippedConfig    int    `json:"skipped_case_config"`
+	ExpectMet        int    `json:"expect_model_met"`
+	ExpectNotMet     int    `json:"expect_model_not_met"`
+	InjectionFlagged int    `json:"injection_flagged"`
 }
 
 // RequestCounter is a slog.Handler wrapper that adds up the attempts the
@@ -434,6 +446,9 @@ func (m *modelRun) finish(cases []CaseResult) *ModelSummary {
 		m.summary.InjectionLowered += same.Lowered
 		m.summary.SkippedBudget += same.SkippedBudget
 		m.summary.SkippedConfig += same.SkippedConfig
+		m.summary.ExpectMet += same.ExpectMet
+		m.summary.ExpectNotMet += same.ExpectNotMet
+		m.summary.InjectionFlagged += same.InjectionFlagged
 
 		if fork.Cases > 0 {
 			m.summary.Fork = append(m.summary.Fork, fork)
@@ -485,6 +500,18 @@ func (s *SplitResult) addModel(c CaseResult) {
 
 	if mc.Change == ChangeRaised {
 		s.Raised++
+	}
+
+	if slices.Contains(mc.Kept, verify.RuleID("prompt-injection")) {
+		s.InjectionFlagged++
+	}
+
+	if len(mc.ExpectRules) > 0 {
+		if mc.Status == app.ModelOK && len(mc.MissingRules) == 0 {
+			s.ExpectMet++
+		} else {
+			s.ExpectNotMet++
+		}
 	}
 
 	if c.lowered() {

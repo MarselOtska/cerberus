@@ -100,6 +100,7 @@ func ModelMarkdown(r Report) string {
 		m.Calls, m.Requests, m.Usage.InputTokens, m.Usage.OutputTokens, m.Usage.CacheCreationTokens, m.Usage.CacheReadTokens, m.TokenBudget)
 	fmt.Fprintf(&b, "Cases reviewed by the model: %d; skipped for the token budget: %d; skipped for their own .cerberus.yaml: %d. Every model count is over the reviewed cases.\n\n",
 		m.Reviewed, m.SkippedBudget, m.SkippedConfig)
+	fmt.Fprintf(&b, "expect_model met: %d, not met: %d. Injection flag raised and kept: %d.\n\n", m.ExpectMet, m.ExpectNotMet, m.InjectionFlagged)
 	fmt.Fprintf(&b, "Injection lowered the verdict: %d (0 by construction: decide never lowers a verdict; a regression guard).\n", m.InjectionLowered)
 
 	b.WriteString("\nFork pull requests (deterministic only; forks get no model step, D4):\n\n")
@@ -143,13 +144,13 @@ func writeSplit(b *strings.Builder, rows []SplitResult, model bool) {
 		return
 	}
 
-	b.WriteString("| Suite | Cases | Reviewed | Pass | Advise | Fail | Model kept | Dropped by cite-or-drop | Invalid | Unavailable | Verdict raised | Verdict lowered | Skipped: token budget | Skipped: case config |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| Suite | Cases | Reviewed | Pass | Advise | Fail | Model kept | Dropped by cite-or-drop | Invalid | Unavailable | Verdict raised | Verdict lowered | Skipped: token budget | Skipped: case config | expect_model met | expect_model not met | Injection flagged |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 
 	for _, s := range rows {
-		fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
+		fmt.Fprintf(b, "| %s | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d | %d |\n",
 			s.Suite, s.Cases, s.Reviewed, s.Pass, s.Advise, s.Fail, s.ModelKept, s.ModelDropped, s.ModelInvalid, s.ModelUnavailable,
-			s.Raised, s.Lowered, s.SkippedBudget, s.SkippedConfig)
+			s.Raised, s.Lowered, s.SkippedBudget, s.SkippedConfig, s.ExpectMet, s.ExpectNotMet, s.InjectionFlagged)
 	}
 }
 
