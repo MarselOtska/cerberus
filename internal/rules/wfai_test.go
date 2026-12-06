@@ -215,8 +215,9 @@ func TestWFAIComposite(t *testing.T) {
 		{"GITHUB_TOKEN forwarded, write permissions", rules.MapTree{wf: caller(write, "creds: ${{ secrets.GITHUB_TOKEN }}"), act: composite(forwarded)}, nil, []ruleGot{high(10, msgWFCompositeWrite+note, cite)}},
 		{"composite without an agent", rules.MapTree{wf: caller(write, ""), act: composite("    - shell: bash\n      run: make test\n")}, nil, nil},
 		{"a JavaScript action is not followed", rules.MapTree{wf: caller(write, ""), act: "name: a\nruns:\n  using: node20\n  main: index.js\n"}, nil, nil},
-		// Depth 1: a composite that calls another local composite is not followed.
-		{"nested composite not followed", rules.MapTree{wf: caller(write, ""), act: inner, ".github/actions/inner/action.yml": composite(claude)}, nil, nil},
+		// Depth 1: a composite that calls another local action is not followed, and
+		// is reported as could not be checked, not passed in silence.
+		{"nested composite not followed", rules.MapTree{wf: caller(write, ""), act: inner, ".github/actions/inner/action.yml": composite(claude)}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
 		{"missing action", rules.MapTree{wf: caller(write, "")}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
 		{"action does not parse", rules.MapTree{wf: caller(write, ""), act: "runs: [\n"}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},
 		{"action uses an alias", rules.MapTree{wf: caller(write, ""), act: "x: &a composite\nruns:\n  using: *a\n"}, nil, []ruleGot{high(10, msgWFAction+note, cite)}},

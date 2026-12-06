@@ -115,7 +115,8 @@ func (a *localActions) read(dir string) localAction {
 }
 
 // compositeAction reads a composite action's steps. A step that uses another
-// local action is not followed: WF-AI reads one level.
+// local action is not followed: WF-AI reads one level, and a composite with
+// no AI agent step of its own but such a step is unchecked, not clean.
 func compositeAction(doc ynode) localAction {
 	out := localAction{kind: actionOther, ai: "", token: false, forwards: map[string]bool{}}
 
@@ -128,9 +129,15 @@ func compositeAction(doc ynode) localAction {
 
 	steps, _ := runs.get("steps")
 
+	nested := false
+
 	for _, st := range steps.items {
 		if name, _, ok := aiStepName(st); ok && out.ai == "" {
 			out.ai = name
+		}
+
+		if uses, ok := st.get("uses"); ok && uses.kind == yScalar && strings.HasPrefix(strings.TrimSpace(uses.text), "./") {
+			nested = true
 		}
 
 		out.token = out.token || passesGitHubToken(st, githubInput, "with") || passesGitHubToken(st, githubEnv, "env")
@@ -138,8 +145,13 @@ func compositeAction(doc ynode) localAction {
 		forwarded(st, githubEnv, "env", out.forwards)
 	}
 
-	if out.ai != "" {
+	switch {
+	case out.ai != "":
 		out.kind = actionAI
+	case nested:
+		// A local action inside a composite is not followed (one level), so
+		// the composite could not be checked in full.
+		out.kind = actionUnchecked
 	}
 
 	return out
