@@ -135,7 +135,8 @@ Status says what holds in the code on the date of this document. "Planned" names
   - The config parser adds one YAML library with no dependencies of its own (ADR 0004).
   - `internal/forge/github` is written on `net/http` instead of go-github, so the job that holds the write token links no third-party code for it (ADR 0008); S10 added no module dependency.
   - `.github/workflows/ci.yml:134` runs `scripts/capslock-check.sh` (capslock 0.3.4; `just caps` in `just check`). It fails if `internal/review`, `rules`, `decide`, `report`, `render`, `classify` or `imagetext` gains NETWORK, EXEC, MODIFY_SYSTEM_STATE, CGO or UNSAFE_POINTER. Today they show only FILES, REFLECT and UNANALYZED, or nothing. The script first requires NETWORK in `internal/forge/github`, so a capslock that saw nothing would fail the check instead of passing it.
-- **Planned:** signing, provenance, SBOM and `cerberus verify` (S19).
+  - Releases carry SLSA build provenance from `actions/attest-build-provenance`, signed through Sigstore with no long-lived key, over every archive and `checksums.txt`; `gh attestation verify` checks it (ADR 0016). The job that runs GoReleaser holds no write token (`.github/workflows/release.yml:26`), and the job that uploads runs no repository code (`.github/workflows/release.yml:101`).
+- **Planned:** an SBOM per archive and `cerberus verify` (ADR 0016 follow-ups).
 
 ### T8: cost or denial of service
 

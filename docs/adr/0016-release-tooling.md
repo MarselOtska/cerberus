@@ -1,0 +1,86 @@
+# 16. Release tooling: release-please, GoReleaser and build provenance attestations
+
+- Status: Accepted
+- Date: 2026-12-06
+
+## Context
+
+D15 names the release tools: release-please for the version and the changelog, GoReleaser for the artifacts. Until S19a a release was a hand-made tag (v0.1.0, v0.2.0, v0.4.0) and the only install path was `go install`, so the threat model's T7 listed signing and provenance as planned. A release workflow holds a write token, so it gets the care of a T3 path: least privilege per job, every action pinned by SHA, no expression in a shell, and no write token in the job that runs build code.
+
+## Decision
+
+**The flow.**
+
+1. Commits on `main` follow Conventional Commits. `.github/workflows/release-please.yml` runs on every push to `main` and opens or updates one release pull request, which bumps `.release-please-manifest.json` and prepends to `CHANGELOG.md`. The changelog sections are feat, fix, perf, security and docs (`release-please-config.json`); refactor, test, build, ci, chore and style are hidden. Before 1.0.0 a breaking change bumps the minor version (`bump-minor-pre-major`).
+2. The manifest starts at 0.4.0, the latest tag, and `bootstrap-sha` is the commit of v0.4.0 (7405d2f), so the first release pull request lists only what came after it.
+3. A maintainer merges the release pull request. On that push release-please tags `vX.Y.Z` and creates the GitHub release with the changelog as its notes.
+4. The same run calls `.github/workflows/release.yml` with the tag (`release-please.yml:67`). Its build job checks that the tag is `vX.Y.Z` (`release.yml:42`), checks it out with full history, runs GoReleaser 2.20.5 with `--skip=publish` (`release.yml:71`), checks that the linux/amd64 binary prints `cerberus vX.Y.Z` (`release.yml:76`), and attests the archives and `checksums.txt` with `actions/attest-build-provenance` (`release.yml:86`). Its publish job uploads the same files to the release with `gh release upload` and no `--clobber` (`release.yml:125`), so an asset on a release is never replaced.
+
+`release.yml` has no `release` or tag `push` trigger. A release and a tag made with `GITHUB_TOKEN` start no workflow, so such a trigger would never fire on the default setup, and with an App token it would build the same release twice. Calling it from the release-please run works with either token. A failed release is re-run with "Re-run failed jobs" on that run.
+
+**GoReleaser.** `.goreleaser.yaml` builds `./cmd/cerberus` for linux and darwin on amd64 and arm64 with `CGO_ENABLED=0`, `-trimpath` and `mod_timestamp: {{ .CommitTimestamp }}`, runs `go mod verify` first, and writes `tar.gz` archives (the binary, LICENSE, README.md) and a SHA-256 `checksums.txt`. Two snapshot builds of the same commit gave the same `checksums.txt`. GoReleaser writes no changelog (`changelog.disable`) and keeps the notes release-please wrote (`release.mode: keep-existing`). The Go toolchain is the one `go.mod` names, through `setup-go` with its cache off, so no cached module from another run is restored.
+
+Windows is not built. `internal/app/model.go:274` opens the files another job wrote with `O_NOFOLLOW`, which Windows does not have, and the scanner sandbox has no Windows backend. Making it build would mean weakening that read; it is a follow-up.
+
+**The version.** GoReleaser sets `internal/app.version` with `-X` to `v{{ .Version }}` (`.goreleaser.yaml:29`). `app.Version()` (`internal/app/app.go:30`) returns that; without it, the module version the toolchain stamped (`go install ...@v0.5.0` gives `v0.5.0`, a `go build` in a checkout gives a pseudo-version); without that, `(devel)` with the first 12 characters of `vcs.revision` and `-dirty` for a modified tree; and otherwise `(devel)`. `cerberus version`, `cerberus --version` and `cerberus -version` print it. `go install` behaves as before.
+
+**Provenance, not keys.** No signing key exists anywhere. `actions/attest-build-provenance` signs a SLSA build provenance statement with a short-lived Sigstore certificate bound to the workflow's OIDC identity and stores it on the repository. That is the one signing mechanism; cosign keyless would sign the same files a second way and is not added.
+
+**Permissions.**
+
+| Workflow, job | contents | pull-requests | id-token | attestations | Why |
+|---|---|---|---|---|---|
+| release-please.yml, top level | none | none | none | none | `permissions: {}` |
+| release-please.yml `release-please` | write | write | none | none | the release branch, `CHANGELOG.md`, the tag and the release; the release pull request and its labels |
+| release-please.yml `release` (caller of release.yml) | write | none | write | write | the ceiling for the called jobs below; a called job gets at most what its caller grants |
+| release.yml, top level | none | none | none | none | `permissions: {}` |
+| release.yml `build` | read | none | write | write | checkout; the OIDC token Sigstore signs with; storing the attestation. Runs GoReleaser, the toolchain and the module graph, and holds no write token |
+| release.yml `publish` | write | none | none | none | uploads the files; checks out nothing and runs no repository code |
+| ci.yml `goreleaser` | read | none | none | none | `goreleaser check` on every pull request |
+
+Every job runs `step-security/harden-runner` in audit mode and has a timeout. `actions/checkout` keeps `persist-credentials: false`. The tag reaches a shell only through `env`.
+
+**Release pull requests and CI.** A pull request opened with `GITHUB_TOKEN` starts no workflow, so the release pull request gets no CI, Cerberus review included. The default, with no new secret: before merging, a maintainer closes and reopens the release pull request, or pushes an empty commit to its branch (`git commit --allow-empty -s -m "chore: run CI"`), which starts CI as that maintainer. The optional alternative: a GitHub App with Contents and Pull requests write, installed on this repository only, its client ID in the repository variable `RELEASE_APP_CLIENT_ID` and its private key in the secret `RELEASE_APP_PRIVATE_KEY`. The token step runs only when the variable is set (`release-please.yml:47`) and is scoped to this repository and those two permissions; without the variable release-please uses `GITHUB_TOKEN` and nothing fails.
+
+**The action consumers use.** A consumer calls `review.yml@<SHA>` and passes the same SHA as `cerberus-ref`, and each job builds Cerberus from that commit (`review.yml:144`, `:350`, `:431`). That stays: the binary is the exact commit the caller pinned, it needs no release to exist for that commit, and it adds no download and no new host to Reason's egress allowlist. Release binaries are for people and for CI outside the reusable workflow.
+
+**Threats.** T7 (Cerberus's own supply chain) is the one this changes: releases now carry build provenance a user can verify, and the code that builds a release never holds a write token. T2 (exfiltrated secrets): the only new secret is the optional App key, read in one step of a job that runs no repository code, and the App token is scoped to two permissions on one repository. T5 (a pull request disables Cerberus): release-please.yml runs on push to `main` only, so a pull request cannot run it, and release.yml has no trigger but `workflow_call`. The release pull request's missing CI is a gap in T5's coverage until a maintainer starts CI on it, which is why the step above is required before a merge.
+
+## How to verify a binary
+
+```sh
+gh release download v0.5.0 --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+gh attestation verify cerberus_0.5.0_linux_amd64.tar.gz --repo MarselOtska/cerberus \
+  --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml
+```
+
+`--repo` checks that the attestation was made in this repository; `--signer-workflow` also checks that release.yml, the workflow that builds, signed it. `checksums.txt` is attested too, so `gh attestation verify checksums.txt ...` covers every archive it lists.
+
+## What the maintainer must do
+
+1. Settings, Actions, General, Workflow permissions: turn on "Allow GitHub Actions to create and approve pull requests", or release-please cannot open its pull request.
+2. Artifact attestations need a public repository, or GitHub Enterprise Cloud for a private one. While the repository is private on a free plan the attest step fails and nothing is uploaded; make it public before the first release.
+3. Before merging each release pull request, start CI on it (close and reopen, or an empty commit), unless the optional App is set up.
+4. Optionally create the GitHub App and set `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY`.
+
+## Consequences
+
+- A release is a merge of the release pull request; nobody tags by hand.
+- `just release-check` runs `goreleaser check` and a snapshot build into `dist/` (git-ignored); CI runs `goreleaser check` on every pull request (`ci.yml:240`).
+- The changelog depends on commit subjects, which squash merges take from pull request titles, so a pull request title must be a conventional commit.
+
+## Follow-ups
+
+- **SBOM.** Not added. GoReleaser's `sboms` runs syft, and syft is not yet installed pinned and verified in the release job. The plan: `go install github.com/anchore/syft/cmd/syft@<version>` (checked against the Go checksum database, as the scanners are installed in ci.yml), a `sboms: [{artifacts: archive}]` block, and the SBOM files added to the attest step's `subject-path`.
+- **Windows.** A no-follow open on Windows and a statement of what the scanners run without, then `windows` back in `goos` with a `zip` override.
+- **A binary download in review.yml (T3).** Only if building from source becomes too slow. The edit would replace each `go build -trimpath -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus` step (`review.yml:144`, `:350`, `:431`) with `gh release download "$TAG" --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt`, `sha256sum --check --ignore-missing checksums.txt` and `gh attestation verify <archive> --repo MarselOtska/cerberus --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml`, with a new `cerberus-version` input that must match the tag on `cerberus-ref`. It would add the attestation API and Sigstore hosts to Reason's block-mode allowlist (ADR 0003) and needs a T3 review.
+- **`cerberus verify`** (T7's plan) can wrap the three commands above once the first release exists.
+- **The `secrets-outside-env` advice** zizmor gives at the auditor persona for the App key: a `release` environment with a protection rule would gate it, which is a repository setting for the maintainer.
+
+## Alternatives
+
+- **A `release: published` or tag `push` trigger for release.yml.** Never fires with `GITHUB_TOKEN`, and fires a second build with an App token.
+- **GoReleaser publishing itself.** One job would then run build code with `contents: write`. Splitting build and publish costs one artifact upload.
+- **cosign keyless signatures.** A second mechanism over the same files; attestations already bind each file to the workflow run that built it.
+- **A personal access token for release-please.** Tied to one person and wider than an App token scoped to two permissions on one repository.

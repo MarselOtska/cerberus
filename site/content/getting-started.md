@@ -12,7 +12,22 @@ go install github.com/MarselOtska/cerberus/cmd/cerberus@latest
 cerberus doctor    # git, the sandbox and the scanners
 ```
 
-This builds from source with Go 1.26.11 or later. Releases are not signed yet.
+This builds from source with Go 1.26.11 or later.
+
+### Or install a release binary
+
+From the first release on, each [GitHub release](https://github.com/MarselOtska/cerberus/releases) has archives for linux and darwin on amd64 and arm64, a `checksums.txt`, and a build provenance attestation for each of them. Building from source above stays supported. Verify before you run:
+
+```sh
+gh release download v0.5.0 --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt
+sha256sum --check --ignore-missing checksums.txt
+gh attestation verify cerberus_0.5.0_linux_amd64.tar.gz --repo MarselOtska/cerberus \
+  --signer-workflow MarselOtska/cerberus/.github/workflows/release.yml
+tar -xzf cerberus_0.5.0_linux_amd64.tar.gz cerberus
+./cerberus --version
+```
+
+Replace v0.5.0 with the release you want. How releases are built and attested is in [ADR 0016](/docs/adr/0016-release-tooling).
 
 A change that adds or edits a workflow also runs zizmor 1.29.0 and actionlint 1.7.12, which must be installed at those versions: a scanner that is missing, crashes or reports another version stops the scan with an error instead of passing, and `--no-scanners` skips them and says so. Secrets are checked with gitleaks 8.30.1 and dependencies with osv-scanner 2.7.1; `cerberus doctor` reports what is installed.
 
