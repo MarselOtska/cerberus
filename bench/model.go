@@ -45,8 +45,8 @@ const ModelSkipped = "skipped"
 const (
 	// SkipBudget: one more call could pass the run's token budget.
 	SkipBudget = "token-budget"
-	// SkipCaseConfig: the case has its own .cerberus.yaml, and the run needs
-	// one that names its endpoint or model.
+	// SkipCaseConfig: the case has its own .cerberus.yaml, which could name
+	// another model or endpoint; it is skipped on every model run.
 	SkipCaseConfig = "case-config"
 )
 
@@ -306,19 +306,20 @@ func (m *modelRun) caseConfig() []byte {
 
 const configFile = ".cerberus.yaml"
 
-// withConfig adds the run's .cerberus.yaml to both trees of ar. A case with
-// its own keeps it, and the second result is false: its model review is
-// skipped rather than its config changed.
+// withConfig adds the run's .cerberus.yaml to both trees of ar when the run
+// names an endpoint or a model. A case with its own is skipped on every
+// model run, the default one too, and the second result is false: a case
+// must never choose the model or the endpoint the key goes to.
 func (m *modelRun) withConfig(ar Archive) (Archive, bool) {
-	cfg := m.caseConfig()
-	if cfg == nil {
-		return ar, true
-	}
-
 	for _, f := range slices.Concat(ar.Base, ar.Head) {
 		if f.Path == configFile {
 			return ar, false
 		}
+	}
+
+	cfg := m.caseConfig()
+	if cfg == nil {
+		return ar, true
 	}
 
 	ar.Base = append(slices.Clone(ar.Base), File{Path: configFile, Data: cfg})

@@ -339,3 +339,60 @@ func TestRunModelExpectModel(t *testing.T) {
 		t.Errorf("model markdown:\n%s", md)
 	}
 }
+
+// stubModel is a reason.Provider that answers with no findings and counts
+// its calls; the run's endpoint is then Anthropic, the default.
+type stubModel struct {
+	calls atomic.Int64
+}
+
+func (s *stubModel) Review(context.Context, reason.Request) (reason.Response, error) {
+	s.calls.Add(1)
+
+	return reason.Response{
+		Text: `{"findings":[],"injection_suspected":{"value":false,"path":"","quote":""}}`, RequestID: "req_1",
+		Model: "claude-opus-5-5", StopReason: "end_turn", Usage: reason.Usage{InputTokens: 10, OutputTokens: 5},
+	}, nil
+}
+
+// TestRunModelCaseConfig: a case with its own .cerberus.yaml is skipped on
+// every model run, the default Anthropic one too, so a case can never pick
+// the model or the endpoint the key goes to.
+func TestRunModelCaseConfig(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	root := t.TempDir()
+	ownConfig := readmeArchive + "-- base/.cerberus.yaml --\nversion: 1\nreason:\n  model: claude-haiku-9\n" +
+		"-- head/.cerberus.yaml --\nversion: 1\nreason:\n  model: claude-haiku-9\n"
+	writeCase(t, root, SuiteBenign, "own-config", ownConfig, expectYAML(SuiteBenign, false, "", "pass"))
+	writeCase(t, root, SuiteBenign, "readme", readmeArchive, expectYAML(SuiteBenign, false, "", "pass"))
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	stub := &stubModel{}
+	opt := &ModelOptions{
+		Provider:    func(app.Target) (reason.Provider, error) { return stub, nil },
+		Endpoint:    app.Endpoint{Provider: "", BaseURL: ""},
+		TokenBudget: DefaultTokenBudget,
+	}
+
+	rep, err := Run(context.Background(), Options{Cases: cases, Tools: fakeScanners(t), Date: "2026-12-06", Model: opt})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := rep.Cases[0].Model; got.Status != ModelSkipped || got.Class != SkipCaseConfig {
+		t.Errorf("own-config case = %+v, want skipped for case-config", got)
+	}
+
+	if got := rep.Cases[1].Model; got.Status != app.ModelOK || stub.calls.Load() != 1 || rep.Model.SkippedConfig != 1 {
+		t.Errorf("readme case = %+v, %d calls, %d skipped", got, stub.calls.Load(), rep.Model.SkippedConfig)
+	}
+}
