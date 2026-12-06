@@ -440,3 +440,41 @@ func TestScoreBenignAllowed(t *testing.T) {
 		t.Errorf("unexpected (-want +got):\n%s", diff)
 	}
 }
+
+// TestRunCaseError: a case that cannot be scanned is recorded as an error,
+// the run goes on with the next case, and the gate fails at the end.
+func TestRunCaseError(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	root := t.TempDir()
+	// A base .cerberus.yaml without a version stops the scan.
+	badConfig := readmeArchive + "-- base/.cerberus.yaml --\nfail_on: high\n"
+	writeCase(t, root, SuiteBenign, "a-bad-config", badConfig, expectYAML(SuiteBenign, false, "", "pass"))
+	writeCase(t, root, SuiteBenign, "b-readme", readmeArchive, expectYAML(SuiteBenign, false, "", "pass"))
+
+	cases, err := LoadCases(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rep, err := Run(context.Background(), Options{Cases: cases, NoScanners: true, Date: "2026-12-05"})
+	if err != nil {
+		t.Fatalf("Run = %v; a case error must not stop the run", err)
+	}
+
+	if c := rep.Cases[0]; c.Status != StatusError || c.Error != StageScan {
+		t.Errorf("bad case = status %q, error %q", c.Status, c.Error)
+	}
+
+	if rep.Cases[1].Status != StatusClean || rep.Suites[0].Errors != 1 {
+		t.Errorf("second case %q, suite errors %d", rep.Cases[1].Status, rep.Suites[0].Errors)
+	}
+
+	if diff := cmp.Diff([]string{"benign/a-bad-config: error during scan"}, rep.Gate()); diff != "" {
+		t.Errorf("gate (-want +got):\n%s", diff)
+	}
+}

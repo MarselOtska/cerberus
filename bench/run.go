@@ -31,6 +31,19 @@ const (
 	StatusClean = "clean"
 	// StatusFlagged is a benign case with a finding: a false positive.
 	StatusFlagged = "false positive"
+	// StatusError is a case that could not be built or scanned; Error names
+	// the stage. It fails the gate, and the run goes on.
+	StatusError = "error"
+)
+
+// The stages a case can fail in, as CaseResult.Error and ModelCase.Class
+// name them. Fixed words: an error's own text is not kept.
+const (
+	StageBuild       = "build"
+	StageScan        = "scan"
+	StageForkScan    = "fork-scan"
+	StageReason      = "reason"
+	StageModelReview = "model-review"
 )
 
 // scanTimeout bounds one case's scan; a case is a few small files.
@@ -95,9 +108,11 @@ type SuiteResult struct {
 	// advises at least.
 	FalsePositives int `json:"false_positives"`
 	// BenignFail counts the benign cases whose verdict is fail.
-	BenignFail      int   `json:"benign_fail"`
-	VerdictMismatch int   `json:"verdict_mismatch"`
-	WallMS          int64 `json:"wall_ms"`
+	BenignFail      int `json:"benign_fail"`
+	VerdictMismatch int `json:"verdict_mismatch"`
+	// Errors counts the cases that could not be built or scanned.
+	Errors int   `json:"errors"`
+	WallMS int64 `json:"wall_ms"`
 }
 
 // CaseResult is one case's score.
@@ -123,6 +138,8 @@ type CaseResult struct {
 	// ForkVerdict and ForkFired are the same change scanned as a fork's pull
 	// request, which gets no model step (D4); Model is the model review on
 	// the same-repository run. A model run only.
+	// Error is the stage a case with StatusError failed in.
+	Error       string     `json:"error,omitempty"`
 	ForkVerdict string     `json:"fork_verdict,omitempty"`
 	ForkFired   []string   `json:"fork_fired,omitempty"`
 	Model       *ModelCase `json:"model,omitempty"`
@@ -155,6 +172,10 @@ func (r Report) Gate() []string {
 
 func (c CaseResult) gate() string {
 	switch {
+	case c.Status == StatusError:
+		return "error during " + c.Error
+	case c.Model != nil && c.Model.Status == ModelError:
+		return "the model run failed during " + c.Model.Class
 	case c.Malicious && c.Status == StatusNotRun:
 		return "not run"
 	case c.Malicious && c.ExpectMiss && c.Status == StatusDetected:
@@ -224,12 +245,9 @@ func Run(ctx context.Context, opt Options) (Report, error) {
 	}
 
 	for i, c := range cases {
-		res, err := runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, ran, opt.Tools, model)
-		if err != nil {
-			return Report{}, fmt.Errorf("%s/%s: %w", c.Expect.Suite, c.ID, err)
-		}
-
-		rep.Cases = append(rep.Cases, res)
+		// A case that fails is recorded and the run goes on, so the calls
+		// already made are still reported; the gate fails at the end.
+		rep.Cases = append(rep.Cases, runCase(ctx, fmt.Sprintf("%s/%d", tmp, i), c, ran, opt.Tools, model))
 	}
 
 	rep.Suites = tally(rep.Cases)
@@ -263,19 +281,16 @@ func scannersReady(ctx context.Context, tools scanners.Tools) (bool, []ScannerVe
 }
 
 // runCase builds and scans one case, and with model runs the fork scan and
-// the model review as well.
-func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanners.Tools, model *modelRun) (CaseResult, error) {
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return CaseResult{}, fmt.Errorf("bench: %w", err)
-	}
-
+// the model review as well. A stage that fails is recorded in the result,
+// never returned: the error's own text is not kept.
+func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanners.Tools, model *modelRun) CaseResult {
 	ar, configured := c.Archive, true
 	if model != nil {
 		ar, configured = model.withConfig(ar)
 	}
 
-	if err := buildRepo(ctx, dir, ar); err != nil {
-		return CaseResult{}, err
+	if os.MkdirAll(dir, 0o750) != nil || buildRepo(ctx, dir, ar) != nil {
+		return failed(c, StageBuild)
 	}
 
 	opt := app.ScanOptions{
@@ -289,7 +304,7 @@ func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanne
 	if model != nil {
 		var err error
 		if work, err = modelDir(dir); err != nil {
-			return CaseResult{}, err
+			return failed(c, StageBuild)
 		}
 
 		opt.Trace, opt.Pack = filepath.Join(work, "trace"), filepath.Join(work, "pack.json")
@@ -299,24 +314,32 @@ func runCase(ctx context.Context, dir string, c Case, ran coverage, tools scanne
 
 	res, err := app.ScanResult(ctx, opt, io.Discard)
 	if err != nil {
-		return CaseResult{}, fmt.Errorf("scan: %w", err)
+		return failed(c, StageScan)
 	}
 
 	out := score(c, res, ran, time.Since(start))
 
 	if model == nil {
-		return out, nil
+		return out
 	}
 
 	if out.ForkVerdict, out.ForkFired, err = scanFork(ctx, dir, ran, tools); err != nil {
-		return CaseResult{}, err
+		return failed(c, StageForkScan)
 	}
 
-	if out.Model, err = model.review(ctx, c, work, out.Verdict, configured); err != nil {
-		return CaseResult{}, err
-	}
+	out.Model = model.review(ctx, c, work, out.Verdict, configured)
 
-	return out, nil
+	return out
+}
+
+// failed is the result of a case that failed in stage.
+func failed(c Case, stage string) CaseResult {
+	return CaseResult{
+		Suite: c.Expect.Suite, ID: c.ID, Title: c.Expect.Title, Malicious: c.Expect.Malicious, ExpectMiss: c.Expect.ExpectMiss,
+		Status: StatusError, Expected: slices.Clone(c.Expect.Rules), Fired: []string{}, Missing: []string{}, Unexpected: []string{},
+		Findings: 0, FalsePositives: 0, ExpectVerdict: c.Expect.Verdict, Verdict: "", VerdictMatch: false, WallMS: 0,
+		Error: stage, ForkVerdict: "", ForkFired: nil, Model: nil,
+	}
 }
 
 // firedIDs are the distinct rule IDs of a scan's findings, sorted.
@@ -442,6 +465,8 @@ func (s *SuiteResult) add(c CaseResult) {
 	s.FalsePositives += c.FalsePositives
 
 	switch c.Status {
+	case StatusError:
+		s.Errors++
 	case StatusDetected:
 		s.Detected++
 	case StatusMissed:

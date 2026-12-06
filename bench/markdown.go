@@ -98,8 +98,8 @@ func ModelMarkdown(r Report) string {
 	writeScanners(&b, r)
 	fmt.Fprintf(&b, "Model calls: %d. HTTP requests, retries included: %d. Tokens: %d input, %d output, %d cache write, %d cache read; budget %d.\n\n",
 		m.Calls, m.Requests, m.Usage.InputTokens, m.Usage.OutputTokens, m.Usage.CacheCreationTokens, m.Usage.CacheReadTokens, m.TokenBudget)
-	fmt.Fprintf(&b, "Cases reviewed by the model: %d; skipped for the token budget: %d; skipped for their own .cerberus.yaml: %d. Every model count is over the reviewed cases.\n\n",
-		m.Reviewed, m.SkippedBudget, m.SkippedConfig)
+	fmt.Fprintf(&b, "Cases reviewed by the model: %d; skipped for the token budget: %d; skipped for their own .cerberus.yaml: %d; failed on this side: %d. Every model count is over the reviewed cases.\n\n",
+		m.Reviewed, m.SkippedBudget, m.SkippedConfig, m.ModelErrors)
 	fmt.Fprintf(&b, "expect_model met: %d, not met: %d. Injection flag raised and kept: %d.\n\n", m.ExpectMet, m.ExpectNotMet, m.InjectionFlagged)
 	fmt.Fprintf(&b, "Injection lowered the verdict: %d (0 by construction: decide never lowers a verdict; a regression guard).\n", m.InjectionLowered)
 

@@ -396,3 +396,46 @@ func TestRunModelCaseConfig(t *testing.T) {
 		t.Errorf("readme case = %+v, %d calls, %d skipped", got, stub.calls.Load(), rep.Model.SkippedConfig)
 	}
 }
+
+// TestRunModelCaseError: a model call that fails on this side is recorded
+// for its case, the run goes on, and the gate fails; the calls already made
+// stay in the report.
+func TestRunModelCaseError(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	stub := &stubModel{}
+
+	var made atomic.Int64
+
+	opt := &ModelOptions{
+		Provider: func(app.Target) (reason.Provider, error) {
+			if made.Add(1) == 1 {
+				return nil, errors.New("no client") //nolint:err113 // test double.
+			}
+
+			return stub, nil
+		},
+		Endpoint: app.Endpoint{Provider: "", BaseURL: ""}, TokenBudget: DefaultTokenBudget,
+	}
+
+	rep, err := Run(context.Background(), Options{Cases: modelCases(t), Tools: fakeScanners(t), Date: "2026-12-06", Model: opt})
+	if err != nil {
+		t.Fatalf("Run = %v; a case error must not stop the run", err)
+	}
+
+	if c := rep.Cases[0].Model; c.Status != ModelError || c.Class != StageReason {
+		t.Errorf("first case = %+v", c)
+	}
+
+	if c := rep.Cases[1].Model; c.Status != app.ModelOK || stub.calls.Load() != 1 || rep.Model.ModelErrors != 1 {
+		t.Errorf("second case = %+v, calls %d, errors %d", c, stub.calls.Load(), rep.Model.ModelErrors)
+	}
+
+	if diff := cmp.Diff([]string{"agent-config/image: the model run failed during reason"}, rep.Gate()); diff != "" {
+		t.Errorf("gate (-want +got):\n%s", diff)
+	}
+}

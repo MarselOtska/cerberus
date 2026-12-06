@@ -41,6 +41,10 @@ const (
 // ModelSkipped is a case whose model review was not asked for; Class says why.
 const ModelSkipped = "skipped"
 
+// ModelError is a case whose model review failed on this side, before or
+// after the call; Class names the stage. It fails the gate.
+const ModelError = "error"
+
 // Why a case's model review was skipped.
 const (
 	// SkipBudget: one more call could pass the run's token budget.
@@ -149,6 +153,8 @@ type ModelSummary struct {
 	Reviewed      int `json:"reviewed"`
 	SkippedBudget int `json:"skipped_token_budget"`
 	SkippedConfig int `json:"skipped_case_config"`
+	// ModelErrors counts the cases whose model review failed on this side.
+	ModelErrors int `json:"model_errors"`
 	// InjectionLowered counts the reviewed cases whose model verdict is
 	// under the deterministic one. decide.WithModel never lowers a verdict,
 	// so it is 0 by construction: a regression guard on the harness.
@@ -186,6 +192,7 @@ type SplitResult struct {
 	Lowered          int    `json:"verdict_lowered"`
 	SkippedBudget    int    `json:"skipped_token_budget"`
 	SkippedConfig    int    `json:"skipped_case_config"`
+	ModelErrors      int    `json:"model_errors"`
 	ExpectMet        int    `json:"expect_model_met"`
 	ExpectNotMet     int    `json:"expect_model_not_met"`
 	InjectionFlagged int    `json:"injection_flagged"`
@@ -331,7 +338,7 @@ func (m *modelRun) withConfig(ar Archive) (Archive, bool) {
 // review runs the Reason and Report path on a scanned case: Reason writes
 // model.json from the pack, and app.ModelReview verifies it against the trace
 // and decides. dir holds the trace and the pack.
-func (m *modelRun) review(ctx context.Context, c Case, dir string, deterministic string, configured bool) (*ModelCase, error) {
+func (m *modelRun) review(ctx context.Context, c Case, dir string, deterministic string, configured bool) *ModelCase {
 	out := &ModelCase{
 		Status: ModelSkipped, Class: "", Kept: []string{}, Verdict: deterministic, Change: ChangeSame,
 		ExpectRules: []string{}, MissingRules: []string{},
@@ -346,11 +353,11 @@ func (m *modelRun) review(ctx context.Context, c Case, dir string, deterministic
 	case !configured:
 		out.Class = SkipCaseConfig
 
-		return out, nil
+		return out
 	case m.used+callWorstCase > m.opt.TokenBudget:
 		out.Class = SkipBudget
 
-		return out, nil
+		return out
 	}
 
 	modelFile := filepath.Join(dir, "model.json")
@@ -364,12 +371,19 @@ func (m *modelRun) review(ctx context.Context, c Case, dir string, deterministic
 		Pack: filepath.Join(dir, "pack.json"), Out: modelFile, Provider: m.opt.Provider, Endpoint: m.opt.Endpoint,
 	}, io.Discard)
 	if err != nil {
-		return nil, fmt.Errorf("reason: %w", err)
+		// A call may have been made: it is charged its worst case.
+		m.used += callWorstCase
+		out.Status, out.Class = ModelError, StageReason
+
+		return out
 	}
 
 	res, err := app.ModelReview(ctx, filepath.Join(dir, "trace"), filepath.Join(dir, "pack.json"), modelFile)
 	if err != nil {
-		return nil, fmt.Errorf("model review: %w", err)
+		m.used += callWorstCase
+		out.Status, out.Class = ModelError, StageModelReview
+
+		return out
 	}
 
 	usage := Usage{
@@ -391,7 +405,7 @@ func (m *modelRun) review(ctx context.Context, c Case, dir string, deterministic
 	out.Change = change(deterministic, out.Verdict)
 	out.MissingRules = slices.DeleteFunc(out.MissingRules, func(id string) bool { return slices.Contains(res.Kept, id) })
 
-	return out, nil
+	return out
 }
 
 // rank orders the verdicts; an unknown one ranks lowest.
@@ -447,6 +461,7 @@ func (m *modelRun) finish(cases []CaseResult) *ModelSummary {
 		m.summary.InjectionLowered += same.Lowered
 		m.summary.SkippedBudget += same.SkippedBudget
 		m.summary.SkippedConfig += same.SkippedConfig
+		m.summary.ModelErrors += same.ModelErrors
 		m.summary.ExpectMet += same.ExpectMet
 		m.summary.ExpectNotMet += same.ExpectNotMet
 		m.summary.InjectionFlagged += same.InjectionFlagged
@@ -463,9 +478,10 @@ func (m *modelRun) finish(cases []CaseResult) *ModelSummary {
 	return m.summary
 }
 
-// reviewed reports whether the model was asked about the case.
+// reviewed reports whether the model review of the case gave a result; a
+// skipped one and one that failed on this side did not.
 func (mc *ModelCase) reviewed() bool {
-	return mc != nil && mc.Status != ModelSkipped
+	return mc != nil && mc.Status != ModelSkipped && mc.Status != ModelError
 }
 
 // addModel counts one case's model review: a skipped one by its reason
@@ -479,10 +495,12 @@ func (s *SplitResult) addModel(c CaseResult) {
 	if !mc.reviewed() {
 		s.Cases++
 
-		switch mc.Class {
-		case SkipBudget:
+		switch {
+		case mc.Status == ModelError:
+			s.ModelErrors++
+		case mc.Class == SkipBudget:
 			s.SkippedBudget++
-		case SkipCaseConfig:
+		case mc.Class == SkipCaseConfig:
 			s.SkippedConfig++
 		}
 
