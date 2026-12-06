@@ -64,6 +64,8 @@ func AGT008(f changeset.File, base, head Tree) []review.Finding {
 	return agt008(f, addedLines(f), base, head)
 }
 
-func WFAI(f changeset.File, base, head Tree) []review.Finding { return wfai(f, base, head) }
+func WFAI(f changeset.File, base, head Tree) []review.Finding {
+	return wfai(f, newWorkflowActions(base, head))
+}
 
 func DEP001(f changeset.File, base, head Tree) []review.Finding { return dep001(f, base, head) }

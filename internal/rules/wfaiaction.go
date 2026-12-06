@@ -49,6 +49,16 @@ func newLocalActions(tree Tree) *localActions {
 	return &localActions{tree: tree, seen: map[string]localAction{}}
 }
 
+// workflowActions are the local actions of the base and head trees, read
+// once per run: many workflows that use one action parse it once (T8).
+type workflowActions struct {
+	base, head *localActions
+}
+
+func newWorkflowActions(base, head Tree) workflowActions {
+	return workflowActions{base: newLocalActions(base), head: newLocalActions(head)}
+}
+
 // step reads the local action a workflow step uses, if it uses one: uses: ./dir.
 // It returns the action's directory and the line of the uses key, and false
 // when the step does not use a local action.

@@ -105,7 +105,9 @@ type aiStep struct {
 // token. A step the base already had at the same path, with the same job
 // and the same kind of token, is not reported. A workflow that does not
 // parse or uses a form the reader does not model is one finding. High.
-func wfai(f changeset.File, base, head Tree) []review.Finding {
+func wfai(f changeset.File, actions workflowActions) []review.Finding {
+	base, head := actions.base.tree, actions.head.tree
+
 	if f.Status == changeset.StatusDeleted || !workflowFile(f.NewPath.Raw()) {
 		return nil
 	}
@@ -117,7 +119,7 @@ func wfai(f changeset.File, base, head Tree) []review.Finding {
 
 	lines := splitLines(content)
 
-	steps, read, form := workflowSteps(content, head)
+	steps, read, form := workflowSteps(content, actions.head)
 
 	var out []review.Finding
 
@@ -131,7 +133,7 @@ func wfai(f changeset.File, base, head Tree) []review.Finding {
 			out = []review.Finding{unparsed(WFAIID, wfUnchecked, f)}
 		}
 	case readOK:
-		out = newSteps(f, steps, baseSteps(f, base), lines)
+		out = newSteps(f, steps, baseSteps(f, base, actions.base), lines)
 	}
 
 	if len(out) == 0 {
@@ -171,7 +173,7 @@ func newSteps(f changeset.File, steps []aiStep, before map[string]bool, lines []
 
 // baseSteps are the keys of the AI agent steps of the base workflow at f's
 // new path; none when f is new or the base does not have it or read it.
-func baseSteps(f changeset.File, base Tree) map[string]bool {
+func baseSteps(f changeset.File, base Tree, actions *localActions) map[string]bool {
 	out := map[string]bool{}
 
 	if f.Status == changeset.StatusAdded {
@@ -183,7 +185,7 @@ func baseSteps(f changeset.File, base Tree) map[string]bool {
 		return out
 	}
 
-	steps, read, _ := workflowSteps(content, base)
+	steps, read, _ := workflowSteps(content, actions)
 	if read != readOK {
 		return out
 	}
@@ -198,7 +200,7 @@ func baseSteps(f changeset.File, base Tree) map[string]bool {
 // workflowSteps reads a workflow's AI agent steps that run on an outside
 // event with a write or default token. A step that uses a local action,
 // uses: ./dir, is read through dir/action.yml in tree (ADR 0012).
-func workflowSteps(content review.Untrusted, tree Tree) ([]aiStep, hookRead, int) {
+func workflowSteps(content review.Untrusted, actions *localActions) ([]aiStep, hookRead, int) {
 	if content.Len() > maxWorkflowBytes {
 		return nil, readUnchecked, -1
 	}
@@ -220,7 +222,6 @@ func workflowSteps(content review.Untrusted, tree Tree) ([]aiStep, hookRead, int
 	top, topSet := doc.get("permissions")
 	jobs, _ := doc.get("jobs")
 	inherited := passesGitHubToken(doc, githubEnv, "env")
-	actions := newLocalActions(tree)
 
 	var out []aiStep
 

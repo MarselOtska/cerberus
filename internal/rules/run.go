@@ -39,6 +39,7 @@ func Run(in Input) []review.Finding {
 
 	changed := changedPaths(in.Diff)
 	scripts := scanSkillScripts(in.Diff, in.Base, in.Head)
+	actions := newWorkflowActions(in.Base, in.Head)
 
 	var out []review.Finding
 
@@ -56,7 +57,7 @@ func Run(in Input) []review.Finding {
 		out = append(out, agt006(f, in.Base, in.Head, changed)...)
 		out = append(out, agt007(f, added, in.Base, in.Head, scripts)...)
 		out = append(out, agt008(f, added, in.Base, in.Head)...)
-		out = append(out, wfai(f, in.Base, in.Head)...)
+		out = append(out, wfai(f, actions)...)
 		out = append(out, dep001(f, in.Base, in.Head)...)
 	}
 

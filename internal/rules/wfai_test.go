@@ -255,6 +255,35 @@ func (c *countingTree) File(p review.Untrusted) (review.Untrusted, bool) {
 	return c.MapTree.File(p)
 }
 
+// Three workflows that use the same local action, in one run, read its file
+// once.
+func TestWFAICompositeReadOncePerRun(t *testing.T) {
+	t.Parallel()
+
+	step := "      - uses: ./.github/actions/agent\n"
+	wf := "on: issues\npermissions: write-all\njobs:\n  a:\n    steps:\n" + step
+	head := &countingTree{MapTree: rules.MapTree{
+		".github/actions/agent/action.yml": "runs:\n  using: composite\n  steps:\n    - run: codex exec x\n      shell: bash\n",
+	}, reads: map[string]int{}}
+
+	var files []changeset.File
+
+	for _, name := range []string{"a", "b", "c"} {
+		p := ".github/workflows/" + name + ".yml"
+		head.MapTree[p] = wf
+		files = append(files, modified(p, changeset.StatusAdded))
+	}
+
+	got := gotOf(rules.Run(rules.Input{Diff: changeset.Diff{Files: files}, Head: head}), rules.WFAIID)
+	if len(got) != 3 {
+		t.Errorf("got %d findings, want 3", len(got))
+	}
+
+	if n := head.reads[".github/actions/agent/action.yml"]; n != 1 {
+		t.Errorf("action.yml read %d times, want 1", n)
+	}
+}
+
 // Three steps that use the same local action read its file once.
 func TestWFAICompositeReadOnce(t *testing.T) {
 	t.Parallel()

@@ -45,7 +45,7 @@ func yamlCases(deep string) []struct {
 		run  func(f changeset.File, tree Tree) []review.Finding
 	}{
 		{"WF-AI", ".github/workflows/a.yml", "on: [issue_comment]\njobs:\n  a:\n    steps: " + deep + "\n", func(f changeset.File, tree Tree) []review.Finding {
-			return wfai(f, tree, tree)
+			return wfai(f, newWorkflowActions(tree, tree))
 		}},
 		{"AGT-007", ".claude/skills/x/SKILL.md", "---\nname: x\nallowed-tools: " + deep + "\n---\n", func(f changeset.File, tree Tree) []review.Finding {
 			return agt007(f, nil, MapTree{}, tree, skillScripts{dirs: nil, granted: nil})
