@@ -94,7 +94,7 @@ func modelOptions(t *testing.T, srv *httptest.Server, counter *RequestCounter) *
 	log := slog.New(counter.Wrap(slog.DiscardHandler))
 
 	return &ModelOptions{
-		Endpoint: endpoint, Model: "llama3.1:8b", TokenBudget: DefaultTokenBudget, Requests: counter,
+		Endpoint: endpoint, Model: "qwen/qwen3-max", TokenBudget: DefaultTokenBudget, Requests: counter,
 		Provider: func(tg app.Target) (reason.Provider, error) {
 			o, err := reason.NewOpenAI(tg.BaseURL, "", tg.Model, log)
 			if err != nil {
@@ -164,7 +164,7 @@ func TestRunModel(t *testing.T) {
 
 	m := rep.Model
 	if m == nil || m.Calls != 2 || m.Requests != 2 || calls.Load() != 2 || m.Usage != (Usage{InputTokens: 200, OutputTokens: 40}) ||
-		m.Provider != pack.ProviderOpenAI || m.Model != "llama3.1:8b" || m.InjectionLowered != 0 || rep.Layer != LayerModel {
+		m.Provider != pack.ProviderOpenAI || m.Model != "qwen/qwen3-max" || m.InjectionLowered != 0 || rep.Layer != LayerModel {
 		t.Fatalf("model summary = %+v, layer %q, server calls %d", m, rep.Layer, calls.Load())
 	}
 
@@ -192,6 +192,8 @@ func TestRunModel(t *testing.T) {
 		"| agent-config | 1 | 0 | 0 | 1 |",
 		"| benign | 1 | 0 | 1 | 0 | 1 | 0 | 2 | 0 | 1 | 0 |",
 		"| benign | readme | pass | pass | ok | model/other | 0 | 2 | advise | raised | - |",
+		"| Suite | Cases | zizmor | actionlint | gitleaks | osv-scanner | cerberus-rules | deterministic | model | deterministic+model |",
+		"| benign | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 1 | 1 |",
 	} {
 		if !strings.Contains(md, line) {
 			t.Errorf("model markdown lacks %q:\n%s", line, md)
