@@ -20,11 +20,15 @@ It runs as three jobs with split privileges: Analyze (no secrets), Reason (model
 | `just bench` | Runs CerberusBench (deterministic layer) and rewrites `bench/RESULTS.md` and `bench/results/deterministic.json`. |
 | `just bench-model DIR ARGS` | CerberusBench with the model layer (ADR 0014); needs a model key, costs one call per case, writes the model region of `bench/RESULTS.md` and `bench/results/model.json`. |
 | `just d11` | Fails when `internal/reason/prompt/` changed since `main` and `bench/RESULTS.md` and `bench/results/*.json` did not both change (D11); CI runs the same script. |
+| `just schema` | Rewrites the files the docs site reads from Go: `site/schema/*.json` and `site/public/schema/cerberus.json`. `go test` fails while they are stale. |
+| `just site` | Runs the docs site on localhost:3000; needs Node 24 and pnpm. |
+| `just site-check` | What the site workflow runs: typecheck, lint, the Go-to-site contract test (vitest) and the build. Not part of `just check`. |
+| `just links` | lychee, offline, on README, AGENTS.md, CONTRIBUTING.md, SECURITY.md, `docs/` and the rule pages. CI also checks every link on the running site. |
 | `lefthook install` | Installs the pre-commit (gitleaks, format, workflow lint) and pre-push (`just check`) hooks. |
 
 ## Layout
 
-Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/yamldepth/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `bench/`, `docs/adr/`, `docs/threat-model.md`, `docs/zero-egress.md`. Everything else is planned.
+Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `internal/gitrepo/`, `internal/scanners/` (with `sandbox/`, `sarif/` and `gitleaks/`), `internal/classify/`, `internal/rules/`, `internal/suppress/`, `internal/imagetext/`, `internal/yamldepth/`, `internal/render/`, `internal/decide/`, `internal/report/`, `internal/config/`, `internal/forge/` (with `github/`), `internal/pack/`, `internal/reason/`, `internal/verify/`, `internal/app/`, `internal/schema/`, `bench/`, `site/`, `docs/adr/`, `docs/threat-model.md`, `docs/zero-egress.md`. Everything else is planned.
 
 | Path | Purpose |
 |---|---|
@@ -52,7 +56,8 @@ Exists now: `cmd/cerberus/`, `internal/review/`, `internal/changeset/`, `interna
 | `internal/app/` | Wiring of the pipeline |
 | `internal/platform/` | Layer 0: logging, clock, errors |
 | `bench/` | CerberusBench: `cases/<suite>/<id>/` (case.txtar, expect.yaml), the harness behind `cerberus bench`, `RESULTS.md` and `results/deterministic.json`; `--model` adds the fork and same-repository model runs and `results/model.json` (exists, ADR 0013, ADR 0014) |
-| `site/` | Docs site (Next.js + Fumadocs) |
+| `internal/schema/` | Emits the rules catalogue, the rules and bench JSON Schemas and the `.cerberus.yaml` schema the docs site reads; a test fails when the committed copies are stale (exists, ADR 0015) |
+| `site/` | Docs site (Next.js + Fumadocs, pnpm): reads the rule pages, ADRs, threat model and bench results from the repository; `site/content/` holds only its own prose; vitest holds its Zod schemas to Go's JSON Schemas (exists, ADR 0015) |
 | `testdata/` | Fixtures |
 | `docs/adr/` | Architecture decision records (exists) |
 | `docs/threat-model.md` | Threats T1 to T10, their mitigations and what holds today (exists) |

@@ -14,7 +14,7 @@ cerberus doctor    # git, the sandbox and the scanners
 
 This builds from source with Go 1.26.11 or later. Releases are not signed yet.
 
-A change that adds or edits a workflow also runs zizmor 1.29.0 and actionlint 1.7.12, and secrets and dependencies are checked with gitleaks 8.30.1 and osv-scanner 2.7.1. Each must be installed at that version: a scanner that is missing or reports another version stops the scan with an error, and `--no-scanners` skips them and says so.
+A change that adds or edits a workflow also runs zizmor 1.29.0 and actionlint 1.7.12, which must be installed at those versions: a scanner that is missing, crashes or reports another version stops the scan with an error instead of passing, and `--no-scanners` skips them and says so. Secrets are checked with gitleaks 8.30.1 and dependencies with osv-scanner 2.7.1; `cerberus doctor` reports what is installed.
 
 ## Scan a branch
 
