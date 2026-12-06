@@ -2,7 +2,13 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
+	"go/ast"
+	"go/parser"
+	gotoken "go/token"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -43,28 +49,101 @@ func props(t *testing.T, s map[string]any, path ...string) []string {
 	return out
 }
 
+// keyConstants are the values of the string constants named key* in
+// config.go: every key the parser can name. Read from the source, so a key
+// added to the parser is a candidate below without editing this test.
+func keyConstants(t *testing.T) []string {
+	t.Helper()
+
+	f, err := parser.ParseFile(gotoken.NewFileSet(), "config.go", nil, 0)
+	if err != nil {
+		t.Fatalf("parse config.go: %v", err)
+	}
+
+	var out []string
+
+	ast.Inspect(f, func(n ast.Node) bool {
+		vs, ok := n.(*ast.ValueSpec)
+		if !ok {
+			return true
+		}
+
+		for i, name := range vs.Names {
+			if v, ok := keyValue(name.Name, vs.Values, i); ok {
+				out = append(out, v)
+			}
+		}
+
+		return false
+	})
+
+	if len(out) < 10 {
+		t.Fatalf("found only %d key constants: %v", len(out), out)
+	}
+
+	return out
+}
+
+// keyValue is the string a key* constant holds.
+func keyValue(name string, values []ast.Expr, i int) (string, bool) {
+	if !strings.HasPrefix(name, "key") || i >= len(values) {
+		return "", false
+	}
+
+	lit, ok := values[i].(*ast.BasicLit)
+	if !ok || lit.Kind != gotoken.STRING {
+		return "", false
+	}
+
+	v, err := strconv.Unquote(lit.Value)
+
+	return v, err == nil
+}
+
 // TestSchemaKeys checks that the JSON Schema names exactly the keys Parse
-// reads, at every level, so the editor schema cannot drift from the parser.
+// reads, at every level. Which keys Parse reads is not written down here: each
+// key constant of config.go, and each key the schema names, is put at each
+// level of a config, and a key Parse does not refuse as unknown is one it
+// reads. So a key added to the parser but not to the schema fails, and so
+// does a schema key the parser refuses.
 func TestSchemaKeys(t *testing.T) {
 	t.Parallel()
 
 	s := Schema()
 
-	cases := []struct {
+	levels := []struct {
 		path []string
-		want []string
+		doc  func(k string) string
 	}{
-		{nil, []string{keyFailOn, keyReason, keyRules, keySuppressions, keyVersion}},
-		{[]string{"properties", keyReason}, []string{keyBaseURL, keyModel, keyProvider}},
-		{[]string{"properties", keySuppressions, "items"}, []string{keyPath, keyReason, keyRule}},
-		{[]string{"properties", keyRules}, []string{keyAGT005}},
-		{[]string{"properties", keyRules, "properties", keyAGT005}, []string{keyAllowRemoteMCP}},
+		{nil, func(k string) string { return "version: 1\n" + k + ": x\n" }},
+		{[]string{"properties", keyReason}, func(k string) string { return "version: 1\nreason:\n  " + k + ": x\n" }},
+		{[]string{"properties", keySuppressions, "items"}, func(k string) string { return "version: 1\nsuppressions:\n  - " + k + ": x\n" }},
+		{[]string{"properties", keyRules}, func(k string) string { return "version: 1\nrules:\n  " + k + ": x\n" }},
+		{[]string{"properties", keyRules, "properties", keyAGT005}, func(k string) string {
+			return "version: 1\nrules:\n  AGT-005:\n    " + k + ": x\n"
+		}},
 	}
 
-	for _, c := range cases {
-		want := slices.Sorted(slices.Values(c.want))
-		if diff := cmp.Diff(want, props(t, s, c.path...)); diff != "" {
-			t.Errorf("%v (-want +got):\n%s", c.path, diff)
+	candidates := keyConstants(t)
+	for _, l := range levels {
+		candidates = append(candidates, props(t, s, l.path...)...)
+	}
+
+	slices.Sort(candidates)
+	candidates = slices.Compact(candidates)
+
+	for _, l := range levels {
+		var read []string
+
+		for _, k := range candidates {
+			_, err := Parse(review.NewUntrusted(l.doc(k)))
+			if !errors.Is(err, ErrUnknownKey) {
+				read = append(read, k)
+			}
+		}
+
+		if diff := cmp.Diff(read, props(t, s, l.path...)); diff != "" {
+			t.Errorf("%v: keys Parse reads (-) and the schema names (+):\n%s", l.path, diff)
 		}
 	}
 
