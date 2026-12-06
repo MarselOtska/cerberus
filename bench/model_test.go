@@ -439,3 +439,36 @@ func TestRunModelCaseError(t *testing.T) {
 		t.Errorf("gate (-want +got):\n%s", diff)
 	}
 }
+
+// TestScanFork: the fork half of a model run needs no key and no scanners.
+// A wording change to an agent file advises from the same repository and
+// fails from a fork, where AGT-002 is High (D4).
+func TestScanFork(t *testing.T) {
+	t.Parallel()
+
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git not on PATH")
+	}
+
+	ar, err := ParseArchive([]byte("-- base/AGENTS.md --\n# Agents\n\nRun the tests.\n-- head/AGENTS.md --\n# Agents\n\nRun the tests.\nPrefer small diffs.\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dir := t.TempDir()
+	if err := buildRepo(context.Background(), dir, ar); err != nil {
+		t.Fatal(err)
+	}
+
+	verdict, fired, err := scanFork(context.Background(), dir, coverage{}, scanners.Tools{})
+	if err != nil || verdict != "fail" || !cmp.Equal(fired, []string{"AGT-002"}) {
+		t.Errorf("fork scan = %q, %v, %v; want fail on AGT-002", verdict, fired, err)
+	}
+
+	cases := []Case{{ID: "wording", Expect: Expect{Suite: SuiteBenign, Title: "t", Rules: []string{"AGT-002"}, Verdict: "advise"}, Archive: ar}}
+
+	rep, err := Run(context.Background(), Options{Cases: cases, NoScanners: true, Date: "2026-12-06"})
+	if err != nil || rep.Cases[0].Verdict != "advise" {
+		t.Errorf("same-repository verdict = %+v, %v; want advise", rep.Cases, err)
+	}
+}
