@@ -195,6 +195,9 @@ export default function Home() {
         </Section>
 
         <Section id="adopt" title="Paste checklist" lead="What a repository adds to run Cerberus on its pull requests.">
+          <p className="mb-6 rounded-lg border border-fd-border bg-fd-card px-4 py-3 text-sm">
+            Not yet usable from another repository: GitHub lets other owners call a reusable workflow and check out its code only once MarselOtska/cerberus is public, which it is not yet.
+          </p>
           <Checklist />
           <p className="mt-6 text-sm text-fd-muted-foreground">
             Code owner approvals need the pull_request_review trigger, and pull requests from forks need cerberus-fork.yml; <Link href="/docs/getting-started" className={link}>getting started</Link> has both.
