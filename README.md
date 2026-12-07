@@ -157,7 +157,7 @@ Design goal: prompt injection in a pull request cannot suppress Cerberus's deter
 go install github.com/MarselOtska/cerberus/cmd/cerberus@latest
 ```
 
-This builds from source with Go 1.26.11 or later. From the first release on, each [GitHub release](https://github.com/MarselOtska/cerberus/releases) also has archives for linux and darwin on amd64 and arm64, with `checksums.txt` and build provenance (ADR 0016). Windows is not built yet.
+This builds from source with Go 1.26.11 or later. From the first release on, each [GitHub release](https://github.com/MarselOtska/cerberus/releases) also has archives for linux, darwin and windows on amd64 and arm64 (`zip` for windows), with `checksums.txt` and build provenance (ADR 0016). On Windows the scanners run without a sandbox, so a change that needs one fails with an error and `--require-sandbox` fails before anything runs; run Cerberus in CI on Linux.
 
 ### Verify a release
 
