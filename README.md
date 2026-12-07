@@ -236,3 +236,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Design decisi
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+`internal/scanners/gitleaks.toml` is the default gitleaks v8.30.1 configuration, embedded unchanged, under the MIT License. See [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
