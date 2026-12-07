@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
-	"syscall"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -539,7 +538,7 @@ func TestReadTrace(t *testing.T) {
 		},
 		{
 			name: "FIFO", replace: fileDiff,
-			with: func(t *testing.T, p string) { t.Helper(); check(t, syscall.Mkfifo(p, 0o600)) },
+			with: func(t *testing.T, p string) { t.Helper(); check(t, mkfifo(p)) },
 			want: ErrTraceFile,
 		},
 		{

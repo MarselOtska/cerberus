@@ -2,6 +2,7 @@ package app
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -248,4 +249,21 @@ func TestWriteOutputsRemovesSARIF(t *testing.T) {
 	if _, err := os.Lstat(sarifPath); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("SARIF file after a failed run: Lstat error = %v, want fs.ErrNotExist", err)
 	}
+}
+
+// rewriteTraceFile decodes a trace file, lets mutate change it and writes it
+// back.
+func rewriteTraceFile(t *testing.T, traceDir, name string, mutate func(map[string]any)) {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join(traceDir, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var v map[string]any
+	check(t, json.Unmarshal(data, &v))
+	mutate(v)
+	check(t, os.Remove(filepath.Join(traceDir, name)))
+	writeTestFile(t, traceDir, name, mustJSON(v))
 }

@@ -1070,3 +1070,25 @@ jobs:
 		})
 	}
 }
+
+// A zizmor that fails on everything must not pass for one that refused a file.
+func TestRunCanaryMustAudit(t *testing.T) {
+	t.Parallel()
+
+	for _, fake := range []string{"refuse-all", "refuse-canary-clean"} {
+		t.Run(fake, func(t *testing.T) {
+			t.Parallel()
+
+			tools := Tools{Zizmor: bin(t, fake), Actionlint: bin(t, "clean"), Timeout: 30 * time.Second}
+
+			got, err := Run(context.Background(), tools, input())
+			if !errors.Is(err, ErrScannerFailed) {
+				t.Fatalf("Run() error = %v, want %v", err, ErrScannerFailed)
+			}
+
+			if len(got.Findings) != 0 {
+				t.Errorf("a failed run returned %d findings", len(got.Findings))
+			}
+		})
+	}
+}
