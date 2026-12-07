@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -740,5 +741,281 @@ func TestRealOSVScanner(t *testing.T) {
 	broken := Input{Changed: changed("package-lock.json"), Renames: nil, Texts: nil, Base: mapTree{}, Head: mapTree{"package-lock.json": "not json\n"}}
 	if got, err := Run(context.Background(), tools, broken); !errors.Is(err, ErrScannerFailed) {
 		t.Errorf("Run(unreadable lockfile) = %v, %v; want ErrScannerFailed", got, err)
+	}
+}
+
+// A report naming a package the lockfile does not hold is malformed: the
+// scanner cannot invent a finding, and Cerberus does not guess which hits to
+// keep.
+func TestRunOSVRejectsUnlistedPackages(t *testing.T) {
+	t.Parallel()
+
+	db := osvDB(t, nil, "npm")
+
+	tests := []struct {
+		name, lockfile string
+		want           error
+	}{
+		{"a package the lockfile does not name", `{"packages":{"node_modules/left-pad":{"version":"1.3.0"}}}`, ErrMalformedOutput},
+		{"the same report for a lockfile that names it", `{"packages":{"node_modules/invented-pkg":{"version":"6.6.6"}}}`, nil},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			in := Input{
+				Changed: changed("package-lock.json"), Renames: nil, Texts: nil,
+				Base: mapTree{},
+				Head: mapTree{"package-lock.json": tc.lockfile + "\n"},
+			}
+
+			got, err := Run(context.Background(), depTools(t, "osv-invent", db), in)
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("Run() = %v, %v; want %v", leakRows(got.Findings), err, tc.want)
+			}
+
+			if tc.want == nil && len(got.Findings) != 1 {
+				t.Errorf("Run() = %v, want the one invented finding", leakRows(got.Findings))
+			}
+		})
+	}
+}
+
+func TestCheckListed(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		lockfile     string
+		content      string
+		pkg, version string
+		listed       bool
+	}{
+		{"package-lock.json key", "package-lock.json", `"node_modules/left-pad": {"version": "1.3.0"}`, "left-pad", "1.3.0", true},
+		{"nested scoped package", "package-lock.json", `"node_modules/a/node_modules/@s/p": {"version": "2.0.0"}`, "@s/p", "2.0.0", true},
+		{"yarn.lock", "yarn.lock", "\"@babel/core@^7.0.0\":\n  version \"7.1.0\"\n", "@babel/core", "7.1.0", true},
+		{"pnpm-lock.yaml", "pnpm-lock.yaml", "  /lodash@4.17.21:\n", "lodash", "4.17.21", true},
+		{"pnpm-lock.yaml v5 peer suffix", "pnpm-lock.yaml", "  /react-dom/18.0.0_react@18.0.0:\n", "react-dom", "18.0.0", true},
+		{"bun.lock", "bun.lock", `"lodash": ["lodash@4.17.21", "", {}]`, "lodash", "4.17.21", true},
+		{"go.mod version without v", "go.mod", "require example.com/m v1.2.3\n", "example.com/m", "1.2.3", true},
+		{"go.mod incompatible", "go.mod", "require github.com/x/y v2.0.0+incompatible\n", "github.com/x/y", "2.0.0+incompatible", true},
+		{"go.mod pseudo-version", "go.mod", "\texample.com/m v0.0.0-20260101000000-abcdef123456\n", "example.com/m", "0.0.0-20260101000000-abcdef123456", true},
+		{"Cargo.lock", "Cargo.lock", "[[package]]\nname = \"serde\"\nversion = \"1.0.0\"\n", "serde", "1.0.0", true},
+		{"requirements.txt in PEP 503 form", "requirements.txt", "Django_REST.Framework==3.0.0\n", "django-rest-framework", "3.0.0", true},
+		{"Pipfile.lock", "Pipfile.lock", `"requests": {"version": "==2.0.0"}`, "requests", "2.0.0", true},
+		{"poetry.lock", "poetry.lock", "[[package]]\nname = \"requests\"\nversion = \"2.0.0\"\n", "requests", "2.0.0", true},
+		{"uv.lock", "uv.lock", "[[package]]\nname = \"requests\"\nversion = \"2.0.0\"\n", "requests", "2.0.0", true},
+		{"pdm.lock", "pdm.lock", "[[package]]\nname = \"requests\"\nversion = \"2.0.0\"\n", "requests", "2.0.0", true},
+		{"pylock.toml", "pylock.toml", "[[packages]]\nname = \"requests\"\nversion = \"2.0.0\"\n", "requests", "2.0.0", true},
+		{"a PyPI version written with v", "requirements.txt", "baz==v2.0\n", "baz", "2.0", true},
+		{"yarn berry", "yarn.lock", "\"evil-pkg@npm:^1.0.0\":\n  version: 1.0.0\n", "evil-pkg", "1.0.0", true},
+		{"pnpm-lock.yaml v9 peer suffix", "pnpm-lock.yaml", "  evil-pkg@1.0.4(react@18.0.0):\n", "evil-pkg", "1.0.4", true},
+		{"package-lock.json v1 alias", "package-lock.json", `"my-alias": {"version": "npm:evil-pkg@1.0.3"}`, "evil-pkg", "1.0.3", true},
+		{"go.mod replace", "go.mod", "replace example.com/x => example.com/y v1.5.0\n", "example.com/y", "1.5.0", true},
+		{"a one-byte name", "package-lock.json", `"node_modules/q": {"version": "1.5.1"}`, "q", "1.5.1", true},
+
+		{"a name the lockfile does not hold", "package-lock.json", `"node_modules/left-pad": {"version": "1.3.0"}`, "evil-pkg", "1.3.0", false},
+		{"a version the lockfile does not hold", "package-lock.json", `"node_modules/left-pad": {"version": "1.3.0"}`, "left-pad", "1.3.1", false},
+		{"a name inside a longer name", "package-lock.json", `"node_modules/my-pad": {"version": "1.3.0"}`, "pad", "1.3.0", false},
+		{"a name before a dot", "package-lock.json", `"node_modules/lodash.merge": {"version": "1.3.0"}`, "lodash", "1.3.0", false},
+		{"a version inside a longer version", "package-lock.json", `"node_modules/left-pad": {"version": "1.3.0-beta"}`, "left-pad", "1.3.0", false},
+		{"a version after another digit", "package-lock.json", `"node_modules/left-pad": {"version": "11.3.0"}`, "left-pad", "1.3.0", false},
+		{"a name after a lone v", "package-lock.json", `"node_modules/vue": {"version": "1.0.0"}`, "ue", "1.0.0", false},
+		{"a digit name after a lone v", "package-lock.json", `"node_modules/v8flags": {"version": "1.0.0"}`, "8flags", "1.0.0", false},
+		{"a one-byte name inside a longer one", "package-lock.json", `"node_modules/qs": {"version": "1.5.1"}`, "q", "1.5.1", false},
+		{"npm names keep their case", "package-lock.json", `"node_modules/Left-Pad": {"version": "1.3.0"}`, "left-pad", "1.3.0", false},
+		{"a JSON-escaped name", "package-lock.json", `"node_modules/evil\u002dpkg": {"version": "1.0.0"}`, "evil-pkg", "1.0.0", false},
+		{"a TOML-escaped name", "Cargo.lock", "[[package]]\nname = \"evil\\u002dcrate\"\nversion = \"1.0.0\"\n", "evil-crate", "1.0.0", false},
+		{"a Go version with an underscore after it", "go.mod", "require example.com/m v1.2.3_x\n", "example.com/m", "1.2.3", false},
+		{"go.mod version after a word", "go.mod", "require example.com/m xv1.2.3\n", "example.com/m", "1.2.3", false},
+		{"an empty lockfile", "go.mod", "", "example.com/m", "1.2.3", false},
+	}
+
+	for _, tc := range tests {
+		k, ok := lockfileOf(tc.lockfile)
+		if !ok {
+			t.Fatalf("lockfileOf(%q) is not a lockfile", tc.lockfile)
+		}
+
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			files := map[string]depFile{"0/" + k.parseAs: {path: tc.lockfile, kind: k, content: tc.content}}
+			hits := []depHit{{path: tc.lockfile, ecosystem: k.ecosystem, name: tc.pkg, version: tc.version, id: "MAL-2026-1"}}
+
+			want := error(nil)
+			if !tc.listed {
+				want = ErrMalformedOutput
+			}
+
+			if err := checkListed(hits, files); !errors.Is(err, want) {
+				t.Errorf("checkListed(%q@%q in %q) = %v, want %v", tc.pkg, tc.version, tc.content, err, want)
+			}
+		})
+	}
+}
+
+// Each hit is checked against its own lockfile: a package one lockfile holds
+// does not vouch for a hit reported in another.
+func TestCheckListedPerLockfile(t *testing.T) {
+	t.Parallel()
+
+	npm := lockfileKind{parseAs: "package-lock.json", ecosystem: "npm"}
+	files := map[string]depFile{
+		"0/package-lock.json": {path: "a/package-lock.json", kind: npm, content: `"node_modules/left-pad": {"version": "1.3.0"}`},
+		"1/package-lock.json": {path: "b/package-lock.json", kind: npm, content: `"node_modules/evil-pkg": {"version": "1.0.0"}`},
+	}
+	left := depHit{path: "a/package-lock.json", ecosystem: "npm", name: "left-pad", version: "1.3.0", id: "GHSA-aaaa-bbbb-cccc"}
+	evil := depHit{path: "b/package-lock.json", ecosystem: "npm", name: "evil-pkg", version: "1.0.0", id: "MAL-2026-1"}
+	misplaced := depHit{path: "a/package-lock.json", ecosystem: "npm", name: "evil-pkg", version: "1.0.0", id: "MAL-2026-1"}
+	elsewhere := depHit{path: "c/package-lock.json", ecosystem: "npm", name: "left-pad", version: "1.3.0", id: "MAL-2026-1"}
+
+	tests := []struct {
+		name string
+		hits []depHit
+		want error
+	}{
+		{"every hit listed", []depHit{left, evil, evil}, nil},
+		{"no hits", nil, nil},
+		{"one hit in the wrong lockfile", []depHit{left, misplaced, evil}, ErrMalformedOutput},
+		{"a lockfile that was not scanned", []depHit{elsewhere}, ErrMalformedOutput},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if err := checkListed(tc.hits, files); !errors.Is(err, tc.want) {
+				t.Errorf("checkListed() = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
+
+// presentTerms stays linear in the lockfile: a real lockfile with many hits
+// fits its budget, and a lockfile crafted to make it try many term lengths at
+// many places stops with ErrTooLarge instead of running for minutes.
+func TestPresentTermsBudget(t *testing.T) {
+	t.Parallel()
+
+	var lock strings.Builder
+
+	var names, versions []string
+
+	// Names start with any of 26 letters and have 60 lengths; every 25th
+	// entry is a hit, 800 in all.
+	for i := range 20000 {
+		name := fmt.Sprintf("%c%s-%d", 'a'+i%26, strings.Repeat("x", i%60), i)
+		version := fmt.Sprintf("%d.%d.%d", i%7, i%13, i)
+		fmt.Fprintf(&lock, "    \"node_modules/%s\": {\n      \"version\": \"%s\",\n      \"integrity\": \"sha512-abc\"\n    },\n", name, version)
+
+		if i%25 == 0 {
+			names = append(names, name)
+			versions = append(versions, version)
+		}
+	}
+
+	names = append(names, "missing-name")
+
+	for _, terms := range [][]string{names, versions} {
+		found, err := presentTerms(lock.String(), terms, true, notTermByte)
+		if err != nil {
+			t.Fatalf("presentTerms(real lockfile) error = %v", err)
+		}
+
+		if len(found) < len(terms)-1 {
+			t.Errorf("presentTerms(real lockfile) found %d of %d terms", len(found), len(terms))
+		}
+	}
+
+	var crafted []string
+	for n := 1; n <= maxPackageLen; n++ {
+		crafted = append(crafted, "1.0.0-"+strings.Repeat("b", n))
+	}
+
+	if _, err := presentTerms(strings.Repeat("1. ", 1<<20), crafted, true, notTermByte); !errors.Is(err, ErrTooLarge) {
+		t.Errorf("presentTerms(crafted lockfile) error = %v, want ErrTooLarge", err)
+	}
+}
+
+func TestReportedName(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		ecosystem, in, want string
+	}{
+		{"PyPI", "Django_REST.Framework", "django-rest-framework"},
+		{"PyPI", "zope.interface", "zope-interface"},
+		{"PyPI", "a__-..b", "a-b"},
+		{"PyPI", "Requests==2.0.0", "requests==2-0-0"},
+		{"PyPI", "", ""},
+		{"npm", "Left_Pad.js", "Left_Pad.js"},
+		{"Go", "github.com/X/y", "github.com/X/y"},
+		{"crates.io", "serde_json", "serde_json"},
+	}
+
+	for _, tc := range tests {
+		if got := reportedName(tc.ecosystem, tc.in); got != tc.want {
+			t.Errorf("reportedName(%q, %q) = %q, want %q", tc.ecosystem, tc.in, got, tc.want)
+		}
+	}
+}
+
+// osvPrefixes are the ID prefixes of OSV schema 1.9.2
+// (validation/schema.json, $defs.prefix), with SUSE-[SRFO]U spelled out.
+var osvPrefixes = []string{ //nolint:gochecknoglobals // fixed table
+	"ASB-A", "PUB-A", "ALPINE", "ALSA", "ALBA", "ALEA", "AZL", "BELL", "BIT", "BREW", "CGA", "CLEANSTART", "CLSA",
+	"CURL", "CVE", "DEBIAN", "DHI", "DRUPAL", "DSA", "DLA", "ELA", "DTSA", "ECHO", "EEF", "FreeBSD", "GHSA", "GO",
+	"GSD", "HSEC", "JLSEC", "KUBE", "LBSEC", "LSN", "MAL", "MINI", "MGASA", "OESA", "OSEC", "OSV", "openSUSE-SU",
+	"PHSA", "PSF", "PYSEC", "RHBA", "RHEA", "RHLW", "RHSA", "RLSA", "RXSA", "RPI", "RSEC", "ROOT", "RUSTSEC",
+	"SUSE-SU", "SUSE-RU", "SUSE-FU", "SUSE-OU", "UBUNTU", "USN", "V8", "VCPKG",
+}
+
+func TestValidOSVID(t *testing.T) {
+	t.Parallel()
+
+	for _, p := range osvPrefixes {
+		if id := p + "-2026-1"; !validOSVID(id) {
+			t.Errorf("validOSVID(%q) = false, want true for schema prefix %s", id, p)
+		}
+	}
+
+	tests := []struct {
+		id   string
+		want bool
+	}{
+		// The IDs the Go, PyPI, crates.io and npm data use.
+		{"GHSA-jfh8-c2jp-5v3q", true},
+		{"GO-2026-1234", true},
+		{"PYSEC-2026-12", true},
+		{"RUSTSEC-2026-0001", true},
+		{"MAL-2026-123456", true},
+		{"PSF-2026-1", true},
+		{"CVE-2026-12345", true},
+		{"UBUNTU-CVE-2026-12345", true},
+		{"CURL-CVE-2026-1234", true},
+		{strings.Repeat("A", maxIDLen), true},
+
+		// Distribution advisories and private IDs, which none of those use.
+		{"RHSA-2026:1234", false},
+		{"SUSE-SU-2026:1234-1", false},
+		{"x_foo-1", false},
+		{"GO.2026.1", false},
+
+		{"", false},
+		{strings.Repeat("A", maxIDLen+1), false},
+		{"GHSA 1", false},
+		{"MAL-1\n", false},
+		{"MAL\u001b[2J", false},
+		{"GHSA‐aaaa", false},
+		{"../MAL-1", false},
+		{"MAL-1/x", false},
+	}
+
+	for _, tc := range tests {
+		if got := validOSVID(tc.id); got != tc.want {
+			t.Errorf("validOSVID(%q) = %v, want %v", tc.id, got, tc.want)
+		}
 	}
 }

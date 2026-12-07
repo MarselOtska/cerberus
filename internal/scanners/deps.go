@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -496,6 +497,10 @@ func (s *depSide) run(ctx context.Context, bin, db string) error {
 		return fmt.Errorf("%s: exit code disagrees with the report: %w", nameOSVScanner, ErrMalformedOutput)
 	}
 
+	if err := checkListed(hits, s.files); err != nil {
+		return fmt.Errorf("%s: %w", nameOSVScanner, err)
+	}
+
 	s.hits = hits
 
 	return nil
@@ -586,6 +591,9 @@ func parseOSV(data []byte, dir string, files map[string]depFile) ([]depHit, erro
 	return hits, nil
 }
 
+// packageHits checks one package of the report. It takes the name and version
+// as osv-scanner gives them; checkListed later rejects a report that names a
+// package the lockfile does not.
 func packageHits(file depFile, p osvPackage) ([]depHit, error) {
 	pkg := p.Package
 	if pkg.Ecosystem != file.kind.ecosystem || !validPackageText(pkg.Name) || !validPackageText(pkg.Version) {
@@ -611,8 +619,258 @@ func validPackageText(s string) bool {
 	return s != "" && len(s) <= maxPackageLen && utf8.ValidString(s)
 }
 
+// checkListed is ErrMalformedOutput unless every hit names a package and a
+// version that appear in the lockfile it was reported for, so a confused or
+// crafted report cannot invent a finding. It fails rather than drop the hit: a
+// name the check cannot see, such as one written with a JSON or TOML escape,
+// may be a real package, and dropping it would hide the finding.
+//
+// A name or version must appear as a whole term, not inside a longer one. The
+// check does not prove that the name and the version belong together, and a
+// name may still be a whole term inside a longer name that has a "/" or "@"
+// (core in @babel/core).
+//
+// osv-scanner 2.7.1 reports a Go version without go.mod's "v" (v1.2.3 is
+// 1.2.3), and a PyPI name in its PEP 503 form (Django_REST.Framework is
+// django-rest-framework), so both are matched that way. It reports no stdlib
+// package for a go.mod go or toolchain line.
+func checkListed(hits []depHit, files map[string]depFile) error {
+	byPath := make(map[string]depFile, len(files))
+	for _, f := range files {
+		byPath[f.path] = f
+	}
+
+	names := map[string][]string{}
+	versions := map[string][]string{}
+
+	for _, h := range hits {
+		names[h.path] = append(names[h.path], reportedName(h.ecosystem, h.name))
+		versions[h.path] = append(versions[h.path], h.version)
+	}
+
+	// In path order, so the same report always fails with the same error.
+	for _, p := range slices.Sorted(maps.Keys(names)) {
+		if err := checkFile(byPath[p], names[p], versions[p]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// checkFile is ErrMalformedOutput unless every name and every version is a
+// whole term in the lockfile f. A path no lockfile has is empty, so it fails.
+func checkFile(f depFile, names, versions []string) error {
+	foundNames, err := presentTerms(reportedName(f.kind.ecosystem, f.content), names, false, notTermByte)
+	if err != nil {
+		return err
+	}
+
+	foundVersions, err := presentTerms(f.content, versions, true, versionEnd(f.kind.ecosystem))
+	if err != nil {
+		return err
+	}
+
+	for _, n := range names {
+		if !foundNames[n] {
+			return ErrMalformedOutput
+		}
+	}
+
+	for _, v := range versions {
+		if !foundVersions[v] {
+			return ErrMalformedOutput
+		}
+	}
+
+	return nil
+}
+
+// versionEnd reports whether c can follow a version. An npm version cannot
+// hold "_", so it also ends one: pnpm lockfile v5 writes a package with peer
+// dependencies as /foo/1.0.0_react@18.0.0.
+func versionEnd(ecosystem string) func(byte) bool {
+	if ecosystem == "npm" {
+		return func(c byte) bool { return c == '_' || !termByte(c) }
+	}
+
+	return notTermByte
+}
+
+// reportedName puts text in the form osv-scanner reports names in: PEP 503
+// for PyPI, as written for the other ecosystems.
+func reportedName(ecosystem, s string) string {
+	if ecosystem != "PyPI" {
+		return s
+	}
+
+	var b strings.Builder
+
+	b.Grow(len(s))
+
+	inRun := false
+
+	for i := range len(s) {
+		c := s[i]
+
+		switch {
+		case c == '-' || c == '_' || c == '.':
+			if !inRun {
+				b.WriteByte('-')
+			}
+
+			inRun = true
+
+			continue
+		case c >= 'A' && c <= 'Z':
+			c += 'a' - 'A'
+		}
+
+		inRun = false
+
+		b.WriteByte(c)
+	}
+
+	return b.String()
+}
+
+// termWork bounds the work presentTerms may do per byte of text. A real 1 MB
+// package-lock.json with every one of its packages a hit needs under 5 units
+// per byte; a lockfile crafted with many terms that share their first two
+// bytes would need hundreds.
+const termWork = 32
+
+// presentTerms reports which terms appear in text as whole terms: where
+// termStart allows one to start, and with a byte endsTerm accepts (or the end
+// of text) just after. afterV lets a term start at the digit after a lone "v",
+// as a go.mod version does. It reads text once, trying at each start only the
+// lengths of the terms that begin with the same two bytes, so a report naming
+// many packages does not cost one pass per package. Past termWork units per
+// byte it stops with ErrTooLarge.
+func presentTerms(text string, terms []string, afterV bool, endsTerm func(byte) bool) (map[string]bool, error) {
+	ix := newTermIndex(terms)
+	found := make(map[string]bool, len(ix.want))
+	budget := termWork * (len(text) + maxPackageLen)
+
+	for i := 0; i < len(text) && len(found) < len(ix.want); i++ {
+		if !ix.first[text[i]] || !termStart(text, i, afterV) {
+			continue
+		}
+
+		if ix.one[text[i]] && (i+1 == len(text) || endsTerm(text[i+1])) {
+			found[text[i:i+1]] = true
+		}
+
+		if i+1 < len(text) {
+			budget -= 1 + matchAt(text, i, ix.lengths[pairAt(text, i)], ix.want, found, endsTerm)
+		}
+
+		if budget < 0 {
+			return nil, ErrTooLarge
+		}
+	}
+
+	return found, nil
+}
+
+// termIndex holds the terms presentTerms looks for. first and one let it skip,
+// in one read, most places a term can start (spaces, quotes); lengths, keyed by
+// a term's first two bytes, holds the lengths a longer term starting there can
+// have, sorted.
+type termIndex struct {
+	want       map[string]bool
+	first, one [256]bool
+	lengths    [][]int
+}
+
+func newTermIndex(terms []string) *termIndex {
+	ix := &termIndex{want: make(map[string]bool, len(terms)), lengths: make([][]int, 1<<16)}
+
+	for _, t := range terms {
+		if t == "" || ix.want[t] {
+			continue
+		}
+
+		ix.want[t] = true
+		ix.first[t[0]] = true
+
+		if len(t) == 1 {
+			ix.one[t[0]] = true
+
+			continue
+		}
+
+		k := pairAt(t, 0)
+		ix.lengths[k] = append(ix.lengths[k], len(t))
+	}
+
+	for k, ls := range ix.lengths {
+		if len(ls) > 1 {
+			slices.Sort(ls)
+			ix.lengths[k] = slices.Compact(ls)
+		}
+	}
+
+	return ix
+}
+
+// pairAt is the two bytes at s[i], as an index into presentTerms' lengths.
+func pairAt(s string, i int) int { return int(s[i])<<8 | int(s[i+1]) }
+
+// matchAt records each wanted term that starts at text[i] and ends before a
+// byte endsTerm accepts. lengths is sorted. It returns the work done: one unit
+// per length tried, and one per byte looked up.
+func matchAt(text string, i int, lengths []int, want, found map[string]bool, endsTerm func(byte) bool) int {
+	work := 0
+
+	for _, n := range lengths {
+		end := i + n
+		if end > len(text) {
+			break
+		}
+
+		work++
+
+		if end < len(text) && !endsTerm(text[end]) {
+			continue
+		}
+
+		work += n
+
+		if s := text[i:end]; want[s] {
+			found[s] = true
+		}
+	}
+
+	return work
+}
+
+// termStart reports whether a term can start at text[i]: at the start, after a
+// byte that is not part of a term, or, if afterV, at the digit after a lone
+// "v".
+func termStart(text string, i int, afterV bool) bool {
+	if i == 0 || !termByte(text[i-1]) {
+		return true
+	}
+
+	return afterV && text[i-1] == 'v' && (i == 1 || !termByte(text[i-2])) && text[i] >= '0' && text[i] <= '9'
+}
+
+// notTermByte reports whether c cannot be part of a package name or version.
+func notTermByte(c byte) bool { return !termByte(c) }
+
+// termByte reports whether c can be part of a package name or version: an
+// ASCII letter or digit, or one of - . _ +.
+func termByte(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
+		c == '-' || c == '.' || c == '_' || c == '+'
+}
+
 // validOSVID accepts the IDs of the OSV ecosystems Cerberus reads: ASCII
-// letters, digits and dashes. IDs are printed as trusted text.
+// letters, digits and dashes. Every prefix the OSV schema 1.9.2 lists fits. The
+// schema also allows ":", "_" and ".", which only distribution advisories (such
+// as RHSA-2026:1234) and the private x_ prefix use; neither is in the Go, PyPI,
+// crates.io or npm data. IDs are printed as trusted text.
 func validOSVID(s string) bool {
 	if s == "" || len(s) > maxIDLen {
 		return false
