@@ -143,18 +143,16 @@ jobs:
         working-directory: tool
         run: go build -trimpath -o "$RUNNER_TEMP/cerberus" ./cmd/cerberus
 
-      # The title and body are the pull request author's words, so they reach
-      # the tool as files written from the environment, never spliced into
-      # the script.
+      # The title and body are the pull request author's words. jq copies them
+      # from the event file into files the tool reads, so they are never
+      # spliced into the script, and never set in the step's environment,
+      # which the runner prints to the public log.
       - name: Write the pull request text
         shell: bash
-        env:
-          PR_TITLE: ${{ github.event.pull_request.title }}
-          PR_BODY: ${{ github.event.pull_request.body }}
         run: |
           mkdir "$RUNNER_TEMP/pr-text" "$RUNNER_TEMP/pack"
-          printf '%s' "$PR_TITLE" > "$RUNNER_TEMP/pr-text/title"
-          printf '%s' "$PR_BODY" > "$RUNNER_TEMP/pr-text/body"
+          jq --join-output '.pull_request.title // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/pr-text/title"
+          jq --join-output '.pull_request.body // ""' "$GITHUB_EVENT_PATH" > "$RUNNER_TEMP/pr-text/body"
 
       # Exit 1 means findings blocked the change. That is the Report job's
       # verdict to give, from the trace, so Analyze passes it on; only an
