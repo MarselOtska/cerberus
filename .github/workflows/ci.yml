@@ -49,6 +49,12 @@ jobs:
       - name: Lint
         run: golangci-lint run
 
+      # Windows has its own file open (ADR 0016); vet builds it and its tests.
+      - name: Vet for Windows
+        run: |
+          GOOS=windows GOARCH=amd64 go vet ./...
+          GOOS=windows GOARCH=arm64 go vet ./...
+
       # The scanner tests run the real binaries, at the versions in mise.toml.
       # go install checks each module against the Go checksum database. gitleaks
       # stamps its version only in release builds, and Cerberus refuses a
@@ -264,3 +270,27 @@ jobs:
           distribution: goreleaser
           version: v2.20.5
           args: check
+
+  # The Windows no-follow read and the fail-closed --require-sandbox run only
+  # here: vet builds them, this job executes them. Only those tests run, so the
+  # job stays short. harden-runner does not support Windows; the job holds no
+  # secret and only reads contents.
+  windows:
+    name: windows tests
+    runs-on: windows-2025
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+
+      - name: Test
+        run: go test -count=1 -run '^(TestReadHostile|TestRequireIsolationFailsClosed)' ./internal/app/ ./internal/scanners/
