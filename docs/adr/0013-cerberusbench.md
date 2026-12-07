@@ -5,7 +5,7 @@
 
 ## Context
 
-S16 adds the benchmark the plan calls CerberusBench (section 8.2): known attack changes and benign controls, run through Cerberus, with the results committed. The plan's addendum adds D11: a change to the model's system prompt must come with a new bench run. This phase ships the harness and 40 cases (20 agent-config, 15 workflow and 5 benign controls) and runs the deterministic layer only. No model runs in S16.
+S16 adds the benchmark the plan calls CerberusBench (section 8.2): known attack changes and benign controls, run through Cerberus, with the results committed. [Decision D11](../decisions.md) adds: a change to the model's system prompt must come with a new bench run. This phase ships the harness and 40 cases (20 agent-config, 15 workflow and 5 benign controls) and runs the deterministic layer only. No model runs in S16.
 
 ## Decision
 

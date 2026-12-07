@@ -83,7 +83,7 @@ Rules for T3:
 
 1. Declare the tier before the first edit.
 2. Check the change against threats T1 to T10 and say which ones it touches. The threats are in `docs/threat-model.md`.
-3. A different model reviews the change than the one that wrote it. Opus builds; Fable 5.2 reviews.
+3. A different model or person reviews the change than the one that wrote it.
 4. A change to a system prompt needs a new bench run and an updated `bench/RESULTS.md` and `bench/results/*.json` (D11).
 
 ## Hard rules
