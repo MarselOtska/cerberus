@@ -156,6 +156,20 @@ export const BenchReport = z.strictObject({
 });
 export type BenchReport = z.infer<typeof BenchReport>;
 
+// The landing page's scan demo, written by TestSiteDemo (bench/demo_test.go)
+// from a bench case: one file before and after, and the real scan output.
+export const ScanDemo = z.strictObject({
+  case: z.string(),
+  title: z.string(),
+  path: z.string(),
+  before: z.string(),
+  after: z.string(),
+  command: z.string(),
+  output: z.string(),
+  exit: int,
+});
+export type ScanDemo = z.infer<typeof ScanDemo>;
+
 // The part of the .cerberus.yaml JSON Schema the configuration page reads.
 // Nodes are loose: the schema carries keywords the page does not render.
 export interface ConfigNode {
