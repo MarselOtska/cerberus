@@ -38,11 +38,10 @@ S18 adds the docs site. The plan sets three constraints on it. D14: one docs sys
 
 - Submit `site/public/schema/cerberus.json` to SchemaStore for `.cerberus.yaml` (a manual step, once the site has a stable URL).
 - S19: `next/og` images per rule page, Storybook or Ladle, and the `cmdk` rule palette. The landing page, the three-job diagram, the VHS tape and the site's Open Graph image landed in S19b (below).
-- A deployment target and its URL; until then the site runs locally and in CI only.
+- A custom domain. The site is deployed on Vercel at https://cerberus-liart.vercel.app (`siteURL`, `site/lib/source.ts:12`), from the repository root with `site` as the root directory.
 - Code highlighting (Shiki at render time) was left out to keep pages fast; add it if the pages need it.
 - An accessibility lint for JSX once a plugin supports ESLint 10.
 - Render `bench/demo.tape` with `vhs` and commit the GIF if it is under about 1 MB.
-- Set `metadataBase` once the site has a URL, so the Open Graph image's URL is absolute.
 - Replace `CERBERUS_SHA` in the paste checklist with the first release's commit once it exists.
 - No `bench/results/model.json` exists yet, so `ModelCase` and `ModelSummary` in `site/lib/contract.ts` are shape-checked against Go's schema but never parsed against real output. Commit the file, or a fixture, when the model bench runs.
 - The markdown pipeline keeps `data:` link targets. Browsers block top-level `data:` navigation and React blocks `javascript:`, so the risk is low; a URL-scheme allowlist on links would close it.

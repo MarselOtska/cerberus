@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { CopyButton } from '@/components/copy-button';
 import { JobsDiagram } from '@/components/jobs-diagram';
 import { LightSculpture } from '@/components/light-sculpture';
+import { Logo } from '@/components/logo';
 import { SearchButton } from '@/components/search-button';
 import { checklist } from '@/lib/checklist';
 import { benchRows, diffLines, ruleCards } from '@/lib/landing';
@@ -27,15 +28,6 @@ function Chapter({ id, title, line, children }: { id: string; title: string; lin
       </div>
       <div className="mt-12 sm:mt-16">{children}</div>
     </section>
-  );
-}
-
-function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" className="size-6" aria-hidden="true">
-      <path d="M16 5 7 8.5v7c0 5.6 3.8 9.6 9 11.5 5.2-1.9 9-5.9 9-11.5v-7L16 5z" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinejoin="round" />
-      <path d="M12 16.2l2.8 2.8 5.2-5.6" fill="none" stroke="#ff6363" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 
@@ -262,9 +254,6 @@ function Bench() {
 function Checklist() {
   return (
     <div className="mx-auto max-w-[880px]">
-      <p className="glass mb-8 rounded-xl px-5 py-4 text-sm leading-relaxed text-secondary-text">
-        <span className="text-white">Not yet usable from another repository.</span> GitHub lets other owners call a reusable workflow and check out its code only once MarselOtska/cerberus is public, which it is not yet.
-      </p>
       <ol className="grid gap-6">
         {checklist.map((s, i) => (
           <li key={s.title} className="feature-card min-w-0 p-6">
@@ -404,7 +393,15 @@ function Footer() {
             </div>
           ))}
         </nav>
-        <p className="mx-auto max-w-[1064px] border-t border-rule px-6 py-8 font-mono text-xs text-muted-text">Cerberus, a security gate for pull requests that coding agents work on.</p>
+        <div className="mx-auto flex max-w-[1064px] flex-wrap justify-between gap-2 border-t border-rule px-6 py-8 font-mono text-xs text-muted-text">
+          <p>Cerberus, a security gate for pull requests that coding agents work on.</p>
+          <p>
+            Built by{' '}
+            <a href="https://github.com/MarselOtska" className="focus-ring rounded-sm text-secondary-text transition-colors hover:text-white">
+              Marsel Otska
+            </a>
+          </p>
+        </div>
       </div>
     </footer>
   );

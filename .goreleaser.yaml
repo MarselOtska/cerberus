@@ -53,6 +53,8 @@ archives:
           mtime: "{{ .CommitDate }}"
       - src: README.md
         info: *fileinfo
+      - src: NOTICE
+        info: *fileinfo
 
 checksum:
   name_template: checksums.txt
