@@ -37,6 +37,8 @@ func TestReadHostile(t *testing.T) {
 		{name: "too large", path: big, wantErr: errTooLarge},
 		{name: "directory", path: dir, wantErr: errNotRegular},
 		{name: "missing", path: filepath.Join(dir, "none"), wantErr: os.ErrNotExist},
+		// A character device: /dev/null on Unix, NUL (not a disk file) on Windows.
+		{name: "device", path: os.DevNull, wantErr: errNotRegular},
 		{name: "symlink", path: link, needLink: true, wantErr: errAny},
 	}
 
