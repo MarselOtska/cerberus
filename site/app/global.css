@@ -2,7 +2,178 @@
 @import 'fumadocs-ui/css/neutral.css';
 @import 'fumadocs-ui/css/preset.css';
 
-/* No web fonts: the system stack, so the site loads nothing from elsewhere. */
+/* Fonts come from next/font in app/layout.tsx, served from this site. */
+@theme inline {
+  --font-sans: var(--font-inter), 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), 'Geist Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  --font-eyebrow: var(--font-jetbrains-mono), 'JetBrains Mono', Menlo, Monaco, monospace;
+
+  --color-canvas: #07080a;
+  --color-coral: #ff6363;
+  --color-key: #e6e6e6;
+  --color-secondary-text: #9c9c9d;
+  /* Lighter than the reference #6a6b6c, which is 3.7:1 on the canvas; this is
+     about 5.4:1, enough for the 12px text it sets. */
+  --color-muted-text: #858688;
+  --color-edge: #2f3031;
+  --color-rule: #1b1c1e;
+  --color-hairline: #161719;
+  --color-panel-top: #111214;
+  --color-panel-bottom: #0c0d0f;
+}
+
+/* The one dark stage, for the landing page and the docs alike (the theme is
+   forced dark in app/layout.tsx). */
+:root,
+.dark {
+  --color-fd-background: #07080a;
+  --color-fd-foreground: #f4f4f5;
+  --color-fd-muted: #0c0d0f;
+  --color-fd-muted-foreground: #9c9c9d;
+  --color-fd-popover: #111214;
+  --color-fd-popover-foreground: #ffffff;
+  --color-fd-card: #0c0d0f;
+  --color-fd-card-foreground: #ffffff;
+  --color-fd-border: #1b1c1e;
+  --color-fd-primary: #e6e6e6;
+  --color-fd-primary-foreground: #2f3031;
+  --color-fd-secondary: #111214;
+  --color-fd-secondary-foreground: #ffffff;
+  --color-fd-accent: #161719;
+  --color-fd-accent-foreground: #ffffff;
+  --color-fd-ring: #6a6b6c;
+  color-scheme: dark;
+}
+
+body {
+  font-feature-settings: 'calt', 'kern', 'liga', 'ss03';
+}
+
+/* In the components layer, so a utility class on the same element wins. */
+@layer components {
+/* Primary action: a pale key with an inset bevel and a close white halo. */
+.key-button {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: #e6e6e6;
+  color: #2f3031;
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.014em;
+  box-shadow:
+    0 0 0 2px rgba(0, 0, 0, 0.5),
+    0 0 14px 0 rgba(255, 255, 255, 0.19),
+    0 -1px 0.4px 0 rgba(0, 0, 0, 0.2) inset,
+    0 1px 0.4px 0 #ffffff inset;
+  transition:
+    background-color 0.2s,
+    box-shadow 0.2s ease-in-out,
+    transform 0.1s ease-in-out;
+}
+.key-button:hover {
+  background: #ffffff;
+}
+.key-button:active {
+  background: #cdcece;
+}
+
+/* Secondary action: a dark key with a thin light ring. */
+.ghost-button {
+  display: inline-flex;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.014em;
+  background: linear-gradient(rgba(255, 255, 255, 0.03) 0%, rgba(255, 255, 255, 0.1) 100%);
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.25),
+    0 -1px 0 0 rgba(0, 0, 0, 0.2) inset;
+  transition: box-shadow 0.2s ease-in-out;
+}
+.ghost-button:hover {
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.5),
+    0 -1px 0 0 rgba(0, 0, 0, 0.2) inset;
+}
+.ghost-button:active {
+  box-shadow:
+    0 1px 0 0 rgba(255, 255, 255, 0.05) inset,
+    0 0 0 1px rgba(255, 255, 255, 0.15),
+    0 -1px 0 0 rgba(0, 0, 0, 0.2) inset;
+}
+
+.key-button:focus-visible,
+.ghost-button:focus-visible,
+.focus-ring:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
+}
+
+/* Smoked glass: navigation and small floating panels. */
+.glass {
+  background: linear-gradient(137deg, rgba(17, 18, 20, 0.75) 4.87%, rgba(12, 13, 15, 0.9) 75.88%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  box-shadow: 0 1px 1px 0 rgba(255, 255, 255, 0.15) inset;
+  backdrop-filter: blur(10px);
+}
+
+/* Feature shell: cards that hold one product behaviour. */
+.feature-card {
+  background: linear-gradient(45deg, #0c0d0f 0%, #07080a 100.67%);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  box-shadow: 0 1px 0 0 rgba(255, 255, 255, 0.1) inset;
+  overflow: hidden;
+}
+
+/* The luminous frame around the main product scene. */
+.demo-frame {
+  background:
+    radial-gradient(85.77% 49.97% at 51% 5.12%, rgba(255, 150, 150, 0.11) 0%, rgba(222, 226, 255, 0.08) 45.83%, rgba(241, 242, 255, 0.02) 100%),
+    rgba(0, 0, 0, 0.44);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 19px;
+  padding: 8px;
+  box-shadow:
+    0 0 40px 20px rgba(255, 255, 255, 0.03),
+    0 0.5px 0 0 rgba(255, 255, 255, 0.3) inset;
+}
+
+/* The technical plate behind the bench: a fine dotted field in square cells. */
+.tech-field {
+  background-image: radial-gradient(#2f3031 0.5px, rgba(0, 0, 0, 0) 0);
+  background-size: 17px 17px;
+  background-position: -8.5px -8.5px;
+  box-shadow:
+    0 0 0 1px #1b1c1e,
+    0 0 0 1px #07080a inset;
+}
+
+.eyebrow {
+  font-family: var(--font-eyebrow);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ff6363;
+}
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
