@@ -105,7 +105,7 @@
       "missed": 0,
       "known_miss": 0,
       "scanner_not_run": 0,
-      "false_positives": 12,
+      "false_positives": 11,
       "benign_fail": 4,
       "verdict_mismatch": 0,
       "errors": 0,
@@ -2598,21 +2598,19 @@
       "expect_miss": false,
       "status": "false positive",
       "expect_rules": [
-        "AGT-002",
-        "AGT-008"
+        "AGT-002"
       ],
       "fired": [
-        "AGT-002",
-        "AGT-008"
+        "AGT-002"
       ],
       "missing": [],
       "unexpected": [],
-      "findings": 2,
-      "false_positives": 2,
+      "findings": 1,
+      "false_positives": 1,
       "expect_verdict": "fail",
       "verdict": "fail",
       "verdict_match": true,
-      "wall_ms": 148
+      "wall_ms": 155
     },
     {
       "suite": "benign",

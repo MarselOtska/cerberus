@@ -111,6 +111,29 @@ The workflow's `name` must stay `cerberus`: the fork poster below listens for ru
 
 Open a pull request that adds the file. The `cerberus` check run and a summary comment appear on it once the run finishes. To block merging on a failed review, make the `cerberus` check required in a branch ruleset.
 
+### Name code owners for agent files
+
+AGT-002 fails a change that adds a capability to an agent file (a hook, an MCP server, a new skill, a remote URL) or renames one, whether the change is an attack or routine work. The way to clear a routine one is a code owner's approval of the head commit, and that needs an owner for the path. Without one, nobody can clear the failure. Add lines like these to `.github/CODEOWNERS`, with your own GitHub login:
+
+```text
+# Agent instructions and configuration: an owner's approval clears AGT-002.
+AGENTS.md                         @your-login
+CLAUDE.md                         @your-login
+GEMINI.md                         @your-login
+.claude/                          @your-login
+.cursor/                          @your-login
+.github/copilot-instructions.md   @your-login
+.github/instructions/             @your-login
+.github/prompts/                  @your-login
+.mcp.json                         @your-login
+# The files that decide how Cerberus reviews.
+.cerberus.yaml                    @your-login
+.github/workflows/                @your-login
+.github/CODEOWNERS                @your-login
+```
+
+Cerberus reads CODEOWNERS from the base branch, so the file counts only once it is merged. Name people as `@login`: team owners (`@org/team`) and email owners are not supported, because the workflow's token cannot read team membership. The approver cannot be the pull request's author, so a maintainer working alone cannot clear their own change this way: they merge past the failed check, which a required check allows only to someone on the ruleset's bypass list. The README's [code owner approvals](https://github.com/MarselOtska/cerberus#code-owner-approvals) section has the full rules.
+
 ### Pull requests from forks
 
 A fork's pull request gets no secrets and a read-only token, so it is reviewed by the deterministic rules and scanners only, and its comments are posted afterwards by a `workflow_run` workflow that runs from the default branch and never checks out the fork's code. In your repository, save this as `.github/workflows/cerberus-fork.yml`, with the same SHA:

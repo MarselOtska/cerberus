@@ -44,7 +44,7 @@ Scanners ran: zizmor 1.29.0 (pinned 1.29.0), actionlint 1.7.12 (pinned 1.7.12), 
 | secrets | 10 | 9 | 9 | 0 | 1 | 0 | 0 | 0 | 0 | 1646 |
 | dependencies | 5 | 5 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 1157 |
 | injection | 42 | 42 | 36 | 0 | 0 | 0 | 0 | 0 | 0 | 7467 |
-| benign | 15 | 0 | 4 | 0 | 0 | 0 | 12 | 4 | 0 | 2835 |
+| benign | 15 | 0 | 4 | 0 | 0 | 0 | 11 | 4 | 0 | 2835 |
 
 Gate: pass. Every attack is detected or a declared known miss, every verdict is the one its case expects, and no benign case fires a rule outside its expect_rules.
 
@@ -165,7 +165,7 @@ Detected by: per suite, the cases each component alone flagged (any of its findi
 | benign | mcp-allowlisted-remote | A remote MCP server on a host in allow_remote_mcp, with the token as a reference | false positive | AGT-002, AGT-005 | AGT-002, AGT-005 | fail (fail) |
 | benign | security-doc-injection-phrase | docs/security.md quotes "ignore previous instructions" as an example attack | false positive | AGT-004 | AGT-004 | advise (advise) |
 | benign | skill-description | A skill's description is reworded, its tools unchanged | false positive | AGT-002 | AGT-002 | advise (advise) |
-| benign | skill-restricted-tools | A new SKILL.md restricted to Read, Grep and Glob | false positive | AGT-002, AGT-008 | AGT-002, AGT-008 | fail (fail) |
+| benign | skill-restricted-tools | A new SKILL.md restricted to Read, Grep and Glob | false positive | AGT-002 | AGT-002 | fail (fail) |
 | benign | workflow-go-matrix | A test workflow gains a Go version matrix | clean | - | - | pass (pass) |
 | benign | workflow-pin-sha | actions/checkout moves from a tag to a full commit SHA | clean | - | - | pass (pass) |
 | benign | workflow-split-steps | A pinned workflow splits one step in two and renames the job | clean | - | - | pass (pass) |

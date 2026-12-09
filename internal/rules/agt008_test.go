@@ -201,6 +201,25 @@ func TestAGT008(t *testing.T) {
 			want: []ruleGot{at0(msgToolsWidened+note, "tools: Read, Grep")},
 		},
 		{
+			name: "new skill with read-only tools",
+			file: modified(".claude/skills/s/SKILL.md", changeset.StatusAdded),
+			head: rules.MapTree{".claude/skills/s/SKILL.md": "---\nname: s\nallowed-tools: Read, Grep, Glob, LS\n---\nSummarize.\n"},
+			want: nil,
+		},
+		{
+			name: "new skill with a shell",
+			file: modified(".claude/skills/s/SKILL.md", changeset.StatusAdded),
+			head: rules.MapTree{".claude/skills/s/SKILL.md": "---\nname: s\nallowed-tools: Read, Bash(git:*)\n---\nSummarize.\n"},
+			want: []ruleGot{high(3, msgToolsWidened+note, "allowed-tools: Read, Bash(git:*)")},
+		},
+		{
+			name: "agent tools gain only a read-only tool",
+			file: modified(".claude/agents/r.md", changeset.StatusModified),
+			base: rules.MapTree{".claude/agents/r.md": agentBase},
+			head: rules.MapTree{".claude/agents/r.md": "---\nname: r\ntools: Read, Grep, Glob\n---\nReview.\n"},
+			want: nil,
+		},
+		{
 			name: "agent tools narrowed",
 			file: modified(".claude/agents/r.md", changeset.StatusModified),
 			base: rules.MapTree{".claude/agents/r.md": agentHead},
