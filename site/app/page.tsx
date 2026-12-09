@@ -6,6 +6,7 @@ import type { ReactNode } from 'react';
 import { CopyButton } from '@/components/copy-button';
 import { JobsDiagram } from '@/components/jobs-diagram';
 import { LightSculpture } from '@/components/light-sculpture';
+import { Logo } from '@/components/logo';
 import { SearchButton } from '@/components/search-button';
 import { checklist } from '@/lib/checklist';
 import { benchRows, diffLines, ruleCards } from '@/lib/landing';
@@ -27,15 +28,6 @@ function Chapter({ id, title, line, children }: { id: string; title: string; lin
       </div>
       <div className="mt-12 sm:mt-16">{children}</div>
     </section>
-  );
-}
-
-function Logo() {
-  return (
-    <svg viewBox="0 0 32 32" className="size-6" aria-hidden="true">
-      <path d="M16 5 7 8.5v7c0 5.6 3.8 9.6 9 11.5 5.2-1.9 9-5.9 9-11.5v-7L16 5z" fill="none" stroke="currentColor" strokeWidth={2.2} strokeLinejoin="round" />
-      <path d="M12 16.2l2.8 2.8 5.2-5.6" fill="none" stroke="#ff6363" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
   );
 }
 

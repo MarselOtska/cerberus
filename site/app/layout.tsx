@@ -14,6 +14,8 @@ const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], weight: '500', variab
 export const metadata: Metadata = {
   title: { default: 'Cerberus', template: '%s | Cerberus' },
   description: 'A security gate for pull requests in repositories that coding agents work on.',
+  authors: [{ name: 'Marsel Otska', url: 'https://github.com/MarselOtska' }],
+  creator: 'Marsel Otska',
 };
 
 export default async function Layout({ children }: { children: ReactNode }) {

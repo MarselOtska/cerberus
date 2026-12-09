@@ -1,3 +1,5 @@
+<img src="site/app/icon.svg" width="88" alt="Cerberus logo: three dog heads in red on black">
+
 # Cerberus
 
 [![CI](https://github.com/MarselOtska/cerberus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MarselOtska/cerberus/actions/workflows/ci.yml)
@@ -292,6 +294,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md). Design decisi
 
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0, copyright 2026 Marsel Otska. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 `internal/scanners/gitleaks.toml` is the default gitleaks v8.30.1 configuration, embedded unchanged, under the MIT License. See [THIRD_PARTY_NOTICES](THIRD_PARTY_NOTICES).
