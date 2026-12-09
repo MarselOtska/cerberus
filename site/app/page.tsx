@@ -404,7 +404,15 @@ function Footer() {
             </div>
           ))}
         </nav>
-        <p className="mx-auto max-w-[1064px] border-t border-rule px-6 py-8 font-mono text-xs text-muted-text">Cerberus, a security gate for pull requests that coding agents work on.</p>
+        <div className="mx-auto flex max-w-[1064px] flex-wrap justify-between gap-2 border-t border-rule px-6 py-8 font-mono text-xs text-muted-text">
+          <p>Cerberus, a security gate for pull requests that coding agents work on.</p>
+          <p>
+            Built by{' '}
+            <a href="https://github.com/MarselOtska" className="focus-ring rounded-sm text-secondary-text transition-colors hover:text-white">
+              Marsel Otska
+            </a>
+          </p>
+        </div>
       </div>
     </footer>
   );
