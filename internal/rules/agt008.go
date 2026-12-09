@@ -339,6 +339,18 @@ func toolsWidened(f changeset.File, s weakSide, base, head Tree) []review.Findin
 	return widenedKeys(s.path, fm.doc, was, lines, baseLines)
 }
 
+// readOnlyTool reports the Claude Code tools that only read the working tree. A
+// list that gains only these lets the agent change nothing, so it does not
+// widen anything; a network tool such as WebFetch is not one of them.
+func readOnlyTool(name string) bool {
+	switch name {
+	case "Read", "Grep", "Glob", "LS":
+		return true
+	default:
+		return false
+	}
+}
+
 // widenedKeys compares the tool lists of two front matters.
 func widenedKeys(p review.Untrusted, now, was ynode, lines, baseLines []textLine) []review.Finding {
 	var out []review.Finding
@@ -361,7 +373,7 @@ func widenedKeys(p review.Untrusted, now, was ynode, lines, baseLines []textLine
 		}
 
 		for _, e := range toolEntries(cur.strings()) {
-			if !prev[e] && cur.at >= 0 && cur.at < len(lines) {
+			if !prev[e] && !readOnlyTool(e) && cur.at >= 0 && cur.at < len(lines) {
 				out = append(out, citeFinding(AGT008ID, weakTools, p, lines, cur.at, -1))
 
 				break
