@@ -448,23 +448,6 @@ func withheldTrace(t *testing.T) string {
 	return traceDir
 }
 
-// rewriteTraceFile decodes a trace file, lets mutate change it and writes it
-// back.
-func rewriteTraceFile(t *testing.T, traceDir, name string, mutate func(map[string]any)) {
-	t.Helper()
-
-	data, err := os.ReadFile(filepath.Join(traceDir, name))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	var v map[string]any
-	check(t, json.Unmarshal(data, &v))
-	mutate(v)
-	check(t, os.Remove(filepath.Join(traceDir, name)))
-	writeTestFile(t, traceDir, name, mustJSON(v))
-}
-
 func b64(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
 
 // TestReplayChecksWithheld: the withheld list in scanners.json comes from the

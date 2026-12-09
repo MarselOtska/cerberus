@@ -17,6 +17,11 @@ lint:
 test:
     go test -race -shuffle=on -count=1 ./...
 
+# Windows has its own file open (ADR 0016); vet builds it and its tests.
+windows:
+    GOOS=windows GOARCH=amd64 go vet ./...
+    GOOS=windows GOARCH=arm64 go vet ./...
+
 # Known vulnerabilities reachable from our code.
 vuln:
     go run golang.org/x/vuln/cmd/govulncheck@v1.9.0 ./...
@@ -100,4 +105,4 @@ release-tag-test:
     sh scripts/release-tag_test.sh
 
 # The same checks CI runs, in the same order.
-check: fmt-check lint test vuln caps release-tag-test workflows secrets
+check: fmt-check lint windows test vuln caps release-tag-test workflows secrets

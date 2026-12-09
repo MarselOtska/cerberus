@@ -80,7 +80,7 @@ Status says what holds in the code on the date of this document. "Planned" names
 - **Vector:** a fork PR uploads crafted `pack.json` or `llm.json` for the poster that runs with a write token in the base repository.
 - **Mitigation:** fixed artifact names, a strict schema, size caps, nothing executed, and PR code never checked out in the poster.
 - **Status today:** Report reads the trace through the replay checks and, when Reason ran, `cerberus-pack` and `cerberus-reason`, each downloaded into a fresh directory (`.github/workflows/review.yml:432`). A download that fails does not fail the job; the review then says the model review did not run.
-  - `internal/app/model.go:233` `readHostile` opens both with `O_NOFOLLOW` and `O_NONBLOCK`, refuses anything but a regular file and caps the read. `internal/verify/decode.go:213` decodes `model.json` strictly: at most 1 MiB, format 1, no unknown or duplicate keys, closed sets; `FuzzDecodeResult` exercises it. A model result or pack whose head commit is not the trace's, or a pack whose base commit is not, is rejected whole (`internal/verify/verify.go:12`, `:16`): Report drops the model findings and writes the rules' review marked partial, so a bad model artifact cannot cost the deterministic review (D6).
+  - `internal/app/hostile_unix.go:14` `readHostile` opens both with `O_NOFOLLOW` and `O_NONBLOCK` (on Windows, `internal/app/hostile_windows.go:17`, `CreateFile` with `FILE_FLAG_OPEN_REPARSE_POINT`, refusing a reparse point), refuses anything but a regular file and caps the read. `internal/verify/decode.go:213` decodes `model.json` strictly: at most 1 MiB, format 1, no unknown or duplicate keys, closed sets; `FuzzDecodeResult` exercises it. A model result or pack whose head commit is not the trace's, or a pack whose base commit is not, is rejected whole (`internal/verify/verify.go:12`, `:16`): Report drops the model findings and writes the rules' review marked partial, so a bad model artifact cannot cost the deterministic review (D6).
   - `internal/pack/decode.go:40` decodes `pack.json` strictly: at most 2 MiB (`:16`), format 1, full-length SHAs, a model name that matches the config's pattern, no unknown fields, no trailing data. `FuzzDecode` exercises it. A pack that fails writes no `model.json` and exits 2.
   - A pack cannot choose where the model key goes. Reason compares the pack's `provider` and `base_url` with its own `--provider` and `--base-url` and refuses a mismatch with exit 2, before it reads a key or sends a request (`internal/app/reason.go:87`, testscript `57`). Verify checks the model name in `model.json` against the pack's provider (`internal/verify/verify.go:132`).
   - The poster never reads `cerberus-pack` or `cerberus-reason`; it downloads `cerberus-analyze` only and passes `--model-skipped fork` (`.github/workflows/post-fork.yml:132`).
@@ -121,7 +121,7 @@ Status says what holds in the code on the date of this document. "Planned" names
   - `internal/scanners/sandbox/run_posix.go:270` applies Landlock; `:291` sets the CPU, file size, process and core limits.
   - `internal/scanners/inspect.go:227` refuses a scanner whose version is not the pinned one; `inspect.go:236` `RequireIsolation` backs `--require-sandbox`.
   - `internal/gitrepo/gitrepo.go:1` runs git with fixed flags; `gitrepo.go:138` rejects refs git could read as options.
-- **Limit:** macOS has no network sandbox; there the scan degrades to the timeout and rlimits and says so (D5).
+- **Limit:** macOS has no network sandbox; there the scan degrades to the timeout and rlimits and says so (D5). Windows has no sandbox backend: every scanner run there fails closed, and so does `--require-sandbox` (ADR 0016).
 
 ### T7: Cerberus's own supply chain
 
@@ -129,13 +129,13 @@ Status says what holds in the code on the date of this document. "Planned" names
 - **Mitigation:** actions pinned by full commit SHA, few Go dependencies, govulncheck, signed releases with cosign, SLSA provenance, an SBOM and `cerberus verify`.
 - **Status today:**
   - `.github/workflows/ci.yml` pins every action by SHA and runs govulncheck.
-  - `.github/workflows/ci.yml:147` runs `pinact run --check`, which fails on any action or remote reusable workflow not pinned to a full commit SHA; `just workflows` runs it too.
+  - `.github/workflows/ci.yml:153` runs `pinact run --check`, which fails on any action or remote reusable workflow not pinned to a full commit SHA; `just workflows` runs it too.
   - `review.yml:110`, `:326`, `:398` and `post-fork.yml:76` turn the setup-go cache off, so no run restores a cache entry another pull request wrote.
   - `internal/report/sarif.go` writes SARIF in-house instead of adding go-sarif and its dependencies to the job that holds the write token (ADR 0007).
   - The config parser adds one YAML library with no dependencies of its own (ADR 0004).
   - `internal/forge/github` is written on `net/http` instead of go-github, so the job that holds the write token links no third-party code for it (ADR 0008); S10 added no module dependency.
-  - `.github/workflows/ci.yml:134` runs `scripts/capslock-check.sh` (capslock 0.3.4; `just caps` in `just check`). It fails if `internal/review`, `rules`, `decide`, `report`, `render`, `classify` or `imagetext` gains NETWORK, EXEC, MODIFY_SYSTEM_STATE, CGO or UNSAFE_POINTER. Today they show only FILES, REFLECT and UNANALYZED, or nothing. The script first requires NETWORK in `internal/forge/github`, so a capslock that saw nothing would fail the check instead of passing it.
-  - Releases carry SLSA build provenance from `actions/attest-build-provenance`, signed through Sigstore with no long-lived key, over every archive and `checksums.txt`; `gh attestation verify` checks it (ADR 0016). The job that runs GoReleaser holds no write token (`.github/workflows/release.yml:28`), and the job that uploads runs no repository code (`.github/workflows/release.yml:117`).
+  - `.github/workflows/ci.yml:140` runs `scripts/capslock-check.sh` (capslock 0.3.4; `just caps` in `just check`). It fails if `internal/review`, `rules`, `decide`, `report`, `render`, `classify` or `imagetext` gains NETWORK, EXEC, MODIFY_SYSTEM_STATE, CGO or UNSAFE_POINTER. Today they show only FILES, REFLECT and UNANALYZED, or nothing. The script first requires NETWORK in `internal/forge/github`, so a capslock that saw nothing would fail the check instead of passing it.
+  - Releases carry SLSA build provenance from `actions/attest-build-provenance`, signed through Sigstore with no long-lived key, over every archive and `checksums.txt`; `gh attestation verify` checks it (ADR 0016). The job that runs GoReleaser holds no write token (`.github/workflows/release.yml:28`), and the job that uploads runs no repository code (`.github/workflows/release.yml:119`).
 - **Planned:** an SBOM per archive and `cerberus verify` (ADR 0016 follow-ups).
 
 ### T8: cost or denial of service

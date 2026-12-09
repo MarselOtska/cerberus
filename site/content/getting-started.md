@@ -16,7 +16,7 @@ This builds from source with Go 1.26.11 or later.
 
 ### Or install a release binary
 
-From the first release on, each [GitHub release](https://github.com/MarselOtska/cerberus/releases) has archives for linux and darwin on amd64 and arm64, a `checksums.txt`, and a build provenance attestation for each of them. Building from source above stays supported. Verify before you run:
+From the first release on, each [GitHub release](https://github.com/MarselOtska/cerberus/releases) has archives for linux, darwin and windows on amd64 and arm64 (`zip` for windows), a `checksums.txt`, and a build provenance attestation for each of them. Building from source above stays supported. On Windows the scanners run without a sandbox, so a change that needs one fails with an error and `--require-sandbox` fails before anything runs; run Cerberus in CI on Linux. Verify before you run:
 
 ```sh
 gh release download v0.5.0 --repo MarselOtska/cerberus --pattern 'cerberus_*_linux_amd64.tar.gz' --pattern checksums.txt
