@@ -54,11 +54,102 @@ The review runs as the reusable workflow `.github/workflows/review.yml`, in thre
 - it passes `cerberus-ref`, a full commit SHA, so the pull request under review cannot choose the tool that reviews it;
 - it passes the `ANTHROPIC_API_KEY` secret on as `anthropic-api-key`. Without it the review is the deterministic rules alone.
 
-A repository that calls the workflow from this one names it as `MarselOtska/cerberus/.github/workflows/review.yml@<commit SHA>` and passes the same SHA as `cerberus-ref`.
+A repository that calls the workflow from this one names it as `MarselOtska/cerberus/.github/workflows/review.yml@<commit SHA>` and passes the same SHA as `cerberus-ref`. Pin a full 40-character commit SHA of this repository, not a branch or tag, and use the same one everywhere below. To move to a newer Cerberus, change that SHA in a pull request of its own.
+
+### Add it to your repository
+
+This needs the Cerberus repository to be public: the review builds the tool by checking out `MarselOtska/cerberus` with your repository's own `GITHUB_TOKEN`, which can read public repositories only.
+
+Save this as `.github/workflows/cerberus.yml`. Replace both `<CERBERUS_SHA>` with the commit you pin:
+
+```yaml
+name: cerberus
+
+on:
+  pull_request:
+  pull_request_review:
+    types: [submitted, dismissed]
+
+permissions:
+  contents: read
+
+# Runs that post for one pull request share a group, so they never race on the
+# summary comment; a review event that does not re-run gets a group of its own.
+concurrency:
+  group: >-
+    cerberus-${{ github.event.pull_request.number }}${{
+    github.event_name == 'pull_request_review' &&
+    !(github.event.pull_request.head.repo.full_name == github.repository &&
+    (github.event.action == 'dismissed' || github.event.review.state == 'approved' ||
+    github.event.review.state == 'changes_requested')) &&
+    format('-skip-{0}', github.run_id) || '' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  review:
+    # A review event re-runs only for an approval, a changes-requested review
+    # or a dismissal on a same-repository pull request, so a code owner's
+    # approval can override a finding.
+    if: >-
+      github.event_name == 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action == 'dismissed' || github.event.review.state == 'approved' ||
+      github.event.review.state == 'changes_requested'))
+    permissions:
+      contents: read
+      pull-requests: write
+      checks: write
+    uses: MarselOtska/cerberus/.github/workflows/review.yml@<CERBERUS_SHA>
+    with:
+      cerberus-ref: <CERBERUS_SHA>
+      review-rerun: ${{ github.event_name == 'pull_request_review' }}
+    secrets:
+      anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+```
+
+The workflow's `name` must stay `cerberus`: the fork poster below listens for runs of a workflow with that name. This repository's own `.github/workflows/cerberus.yml` is the same file with `uses: ./...`, because it reviews itself with the tool at the base commit.
+
+Open a pull request that adds the file. The `cerberus` check run and a summary comment appear on it once the run finishes. To block merging on a failed review, make the `cerberus` check required in a branch ruleset.
 
 ### Pull requests from forks
 
-A fork's pull request gets no secrets and a read-only token, so it is reviewed by the deterministic rules and scanners only, and its comments are posted afterwards by `.github/workflows/cerberus-fork.yml`, a `workflow_run` workflow that runs from the default branch and never checks out the fork's code. Copy that file too.
+A fork's pull request gets no secrets and a read-only token, so it is reviewed by the deterministic rules and scanners only, and its comments are posted afterwards by a `workflow_run` workflow that runs from the default branch and never checks out the fork's code. In your repository, save this as `.github/workflows/cerberus-fork.yml`, with the same SHA:
+
+```yaml
+name: cerberus fork
+
+on:
+  # zizmor: ignore[dangerous-triggers] -- the fork's code is never checked out or run; the poster verifies the artifact and binds it to the head SHA before it posts.
+  workflow_run:
+    workflows: [cerberus]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  group: cerberus-fork-${{ github.event.workflow_run.head_repository.full_name }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  post:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.full_name != github.repository &&
+      github.event.workflow_run.conclusion != 'cancelled'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: write
+      checks: write
+    uses: MarselOtska/cerberus/.github/workflows/post-fork.yml@<CERBERUS_SHA>
+    with:
+      run-id: ${{ github.event.workflow_run.id }}
+      head-sha: ${{ github.event.workflow_run.head_sha }}
+      head-repository: ${{ github.event.workflow_run.head_repository.full_name }}
+      cerberus-ref: <CERBERUS_SHA>
+```
+
+GitHub runs a `workflow_run` workflow only from the default branch, so this file takes effect once the pull request that adds it is merged. A repository that never takes pull requests from forks can leave it out.
 
 Because a fork can edit the workflow of its own run, a fork's passing result shows as a neutral check, not a green one; a failing result still fails. To close that gap, require the workflow with a repository or organization ruleset ("Require workflows to pass before merging"), so the workflow that runs comes from the ruleset's source and not from the pull request.
 

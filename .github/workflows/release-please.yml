@@ -11,6 +11,10 @@ name: release-please
 # push an empty commit to its branch, before merging. With the repository
 # variable RELEASE_APP_CLIENT_ID and the secret RELEASE_APP_PRIVATE_KEY set,
 # a GitHub App token is used instead and CI runs on its own.
+#
+# With GITHUB_TOKEN, release-please fails with "GitHub Actions is not
+# permitted to create or approve pull requests" until Settings, Actions,
+# General, "Allow GitHub Actions to create and approve pull requests" is on.
 on:
   push:
     branches: [main]
