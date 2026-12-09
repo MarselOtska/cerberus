@@ -1,4 +1,4 @@
-<img src="site/app/icon.svg" width="88" alt="Cerberus logo: three dog heads in red on black">
+<img src="site/app/icon.svg" width="88" alt="Cerberus logo: three red dog heads turned about one center">
 
 # Cerberus
 
