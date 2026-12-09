@@ -26,6 +26,10 @@ On a private repository, a fork's pull request needs these settings under Settin
 - "Send write tokens to workflows from fork pull requests": off.
 - "Send secrets and variables to workflows from fork pull requests": off.
 
+## Use it on your pull requests
+
+Add two workflow files to your repository, `.github/workflows/cerberus.yml` and, if you take pull requests from forks, `.github/workflows/cerberus-fork.yml`. Both call this repository's reusable workflows pinned to one commit SHA. The files are ready to copy in [getting started](site/content/getting-started.md#add-it-to-your-repository). Do not copy this repository's own `cerberus.yml` and `cerberus-fork.yml`: they call `./.github/workflows/...` and build the tool from their own commits, which only works inside this repository.
+
 ## Enabling the model step
 
 The Reason job runs only when the repository has an `ANTHROPIC_API_KEY` secret (Settings, Secrets and variables, Actions) and the caller passes it on, as `.github/workflows/cerberus.yml` does:
