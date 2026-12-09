@@ -4,7 +4,7 @@ import { pageTree, repoURL } from '@/lib/source';
 
 export default function Layout({ children }: { children: ReactNode }) {
   return (
-    <DocsLayout tree={pageTree()} nav={{ title: 'Cerberus' }} githubUrl={repoURL}>
+    <DocsLayout tree={pageTree()} nav={{ title: 'Cerberus' }} githubUrl={repoURL} themeSwitch={{ enabled: false }}>
       {children}
     </DocsLayout>
   );

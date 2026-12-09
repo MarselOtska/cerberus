@@ -74,16 +74,16 @@ function Diagram({ orientation: o, className }: { orientation: Orientation; clas
       </desc>
       <defs>
         <marker id={`${id}-arrow`} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-          <path d="M0 0 L10 5 L0 10 z" className="fill-fd-muted-foreground" />
+          <path d="M0 0 L10 5 L0 10 z" className="fill-muted-text" />
         </marker>
       </defs>
       {flows.map((f, i) => {
         const e = edge(o, f);
         return (
           <g key={f.label.join()}>
-            <path d={e.d} fill="none" strokeWidth={1.5} className="stroke-fd-muted-foreground" markerEnd={`url(#${id}-arrow)`} />
-            <circle r={4} className="jobs-particle fill-fd-primary" style={{ offsetPath: `path('${e.d}')`, animationDelay: `${i * 0.8}s` }} />
-            <text x={e.lx} y={e.ly} textAnchor={e.anchor} className="fill-fd-foreground font-mono text-[13px]">
+            <path d={e.d} fill="none" strokeWidth={1} className="stroke-muted-text" markerEnd={`url(#${id}-arrow)`} />
+            <circle r={4} className="jobs-particle fill-coral" style={{ offsetPath: `path('${e.d}')`, animationDelay: `${i * 0.8}s` }} />
+            <text x={e.lx} y={e.ly} textAnchor={e.anchor} className="fill-secondary-text font-mono text-[12px]">
               {(o === 'row' ? [f.label.join(', ')] : f.label).map((l, k, all) => (
                 <tspan key={l} x={e.lx} dy={k === 0 ? -(all.length - 1) * 8 : 16}>
                   {l}
@@ -97,14 +97,14 @@ function Diagram({ orientation: o, className }: { orientation: Orientation; clas
         const { x, y } = box(o, i);
         return (
           <g key={j.name}>
-            <rect x={x} y={y} width={W} height={H} rx={10} strokeWidth={1.5} className="fill-fd-card stroke-fd-border" />
-            <text x={x + 16} y={y + 32} className="fill-fd-foreground text-[18px] font-semibold">
+            <rect x={x} y={y} width={W} height={H} rx={10} strokeWidth={1.5} className="fill-panel-top stroke-white/10" />
+            <text x={x + 16} y={y + 32} className="fill-white text-[18px] font-medium">
               {j.name}
             </text>
-            <text x={x + 16} y={y + 56} className="fill-fd-primary text-[13px] font-medium">
+            <text x={x + 16} y={y + 56} className="fill-coral font-mono text-[12px] uppercase tracking-[0.08em]">
               {j.holds}
             </text>
-            <text x={x + 16} y={y + 78} className="fill-fd-muted-foreground text-[13px]">
+            <text x={x + 16} y={y + 78} className="fill-secondary-text text-[13px]">
               {j.does}
             </text>
           </g>
@@ -116,7 +116,7 @@ function Diagram({ orientation: o, className }: { orientation: Orientation; clas
 
 export function JobsDiagram() {
   return (
-    <figure className="mx-auto w-full max-w-3xl">
+    <figure className="mx-auto w-full max-w-3xl px-2 py-8 sm:px-8">
       <Diagram orientation="row" className="hidden h-auto w-full sm:block" />
       <Diagram orientation="column" className="mx-auto h-auto w-full max-w-xs sm:hidden" />
     </figure>
