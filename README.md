@@ -10,7 +10,7 @@ A security gate for pull requests in repositories that coding agents work on.
 
 Coding agents follow the files a repository gives them: `AGENTS.md`, `CLAUDE.md`, skills, hooks and MCP configs. One line added in a pull request can change what every agent does from the next run on. Cerberus reviews each pull request for that, and for hidden Unicode, unsafe workflows and new secrets, before it is merged.
 
-Built and maintained by [Marsel Otska](https://github.com/MarselOtska).
+Docs: [cerberus-liart.vercel.app](https://cerberus-liart.vercel.app). Built and maintained by [Marsel Otska](https://github.com/MarselOtska).
 <!-- Contact and availability line goes here, for example: "Open to security engineering roles: you@example.com". -->
 
 ## What it catches

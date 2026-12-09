@@ -8,6 +8,9 @@ import { BenchReport, ConfigSchema, RulesCatalogue, ScanDemo, type RuleDoc } fro
 
 export const repoURL = 'https://github.com/MarselOtska/cerberus';
 
+// Where the site is deployed (Vercel). Canonical links and the sitemap use it.
+export const siteURL = 'https://cerberus-liart.vercel.app';
+
 // The site runs from site/, so the repository is its parent.
 export const repoRoot = path.resolve(process.cwd(), '..');
 

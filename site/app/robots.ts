@@ -1,7 +1,7 @@
 import type { MetadataRoute } from 'next';
+import { siteURL } from '@/lib/source';
 
-// Every page is public documentation. A sitemap line needs the deployed URL,
-// which ADR 0015 leaves open; add it here once the site has a domain.
+// Every page is public documentation.
 export default function robots(): MetadataRoute.Robots {
-  return { rules: { userAgent: '*', allow: '/' } };
+  return { rules: { userAgent: '*', allow: '/' }, sitemap: `${siteURL}/sitemap.xml` };
 }

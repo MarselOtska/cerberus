@@ -254,9 +254,6 @@ function Bench() {
 function Checklist() {
   return (
     <div className="mx-auto max-w-[880px]">
-      <p className="glass mb-8 rounded-xl px-5 py-4 text-sm leading-relaxed text-secondary-text">
-        <span className="text-white">Not yet usable from another repository.</span> GitHub lets other owners call a reusable workflow and check out its code only once MarselOtska/cerberus is public, which it is not yet.
-      </p>
       <ol className="grid gap-6">
         {checklist.map((s, i) => (
           <li key={s.title} className="feature-card min-w-0 p-6">

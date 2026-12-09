@@ -49,5 +49,5 @@ export default async function Page({ params }: Props) {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const doc = getDoc((await params).slug);
   if (!doc) notFound();
-  return { title: doc.title, description: doc.description };
+  return { title: doc.title, description: doc.description, alternates: { canonical: doc.url } };
 }
